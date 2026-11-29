@@ -222,6 +222,17 @@ const expect = (label, res, want, stderrHas) => {
 const truth = (value, detail = '') => ({ status: value ? 0 : 1, stderr: detail });
 
 const cleanups = [];
+// Nothing here reaches the person's own gh: a signed-in one in /usr/bin once filed a test's report as a
+// real issue (#105). A stand-in that isn't signed in comes first on PATH, and a test that needs gh puts
+// its own before it.
+const signedOut = mkdtempSync(join(tmpdir(), 'code-kit-no-gh-'));
+cleanups.push(signedOut);
+writeFileSync(
+  join(signedOut, 'gh'),
+  '#!/bin/sh\necho "gh: not signed in (a stand-in for the tests)" >&2\nexit 1\n',
+);
+chmodSync(join(signedOut, 'gh'), 0o755);
+process.env.PATH = `${signedOut}:${process.env.PATH}`;
 try {
   // --- a project without the kit ---------------------------------------------------------------
   const bare = newRepo(false);
@@ -1966,7 +1977,10 @@ try {
       2,
       "the person's own act",
     );
-    const noGh = rKit(['report', 'send', 'R-1'], '/usr/bin:/bin');
+    // No gh at all: a PATH of one empty folder, since /usr/bin is where Linux keeps gh (#105).
+    const emptyBin = mkdtempSync(join(tmpdir(), 'code-kit-empty-'));
+    cleanups.push(emptyBin);
+    const noGh = rKit(['report', 'send', 'R-1'], emptyBin);
     expect(
       'REPORT-3 without gh nothing is sent, and the person gets the link to file it',
       truth(
