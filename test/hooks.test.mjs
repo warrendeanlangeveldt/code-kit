@@ -6402,10 +6402,64 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
       'MQ-1 a lockfile in a subfolder that differs gets its own install, run in that folder',
       truth(
         nested.status === 0 &&
-          nested.stdout.includes("installed with `(cd 'workers/py' && uv sync --frozen)`") &&
+          nested.stdout.includes('installed with `uv sync --frozen (in workers/py)`') &&
           stateOf('backend/st-35') === 'merged' &&
           !existsSync(join(m.dir, 'workers/py/.venv')),
         nested.stdout + nested.stderr,
+      ),
+      0,
+    );
+    // #148: several installs, each started in its own folder, with no shell to change folder or quote a
+    // path (cmd.exe reads neither as a POSIX shell does). A stand-in pnpm fails if it would have to ask
+    // before taking the copied node_modules away, as the real one does with nobody to answer.
+    writeFileSync(
+      join(bin, 'pnpm'),
+      '#!/bin/sh\ncase " $* " in\n  *" --config.confirmModulesPurge=false "*) mkdir -p node_modules && touch "node_modules/unasked-$(cat pnpm-lock.yaml)" ;;\n  *) echo "pnpm would ask before removing node_modules" >&2; exit 1 ;;\nesac\n',
+    );
+    chmodSync(join(bin, 'pnpm'), 0o755);
+    writeFileSync(
+      join(m.dir, '.claude/code-kit.json'),
+      JSON.stringify(
+        mConfig({
+          anyActor: ['pnpm-lock.yaml', 'workers/py/uv.lock', 'workers/data sync/uv.lock'],
+          checks: [
+            {
+              name: 'service tests',
+              files: ['workers/**'],
+              run: [
+                'test -f "node_modules/unasked-$(cat pnpm-lock.yaml)"',
+                'test -f "workers/py/.venv/synced-$(cat workers/py/uv.lock)"',
+                'test -f "workers/data sync/.venv/synced-$(cat "workers/data sync/uv.lock")"',
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    m.git('commit', '-q', '-am', 'three installs');
+    laneTree('backend/st-35b', {
+      'pnpm-lock.yaml': 'v4\n',
+      'workers/py/uv.lock': 'u3\n',
+      'workers/data sync/pyproject.toml': '[project]\nname = "sync"\n',
+      'workers/data sync/uv.lock': 'd1\n',
+    });
+    mKit(m.dir, 'queue', 'add', 'backend/st-35b');
+    const several = spawnSync('node', [kitCli, 'queue', 'merge', '--delegated'], {
+      cwd: m.dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    expect(
+      'MQ-1 several installs each run in their own folder, one with a space in its name, and pnpm is told not to ask',
+      truth(
+        several.status === 0 &&
+          several.stdout.includes(
+            'pnpm install --frozen-lockfile --prefer-offline --config.confirmModulesPurge=false',
+          ) &&
+          several.stdout.includes('uv sync --frozen (in workers/py)') &&
+          several.stdout.includes('uv sync --frozen (in workers/data sync)') &&
+          stateOf('backend/st-35b') === 'merged',
+        several.stdout + several.stderr,
       ),
       0,
     );

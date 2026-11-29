@@ -378,9 +378,14 @@ const JS = [
   'npm-shrinkwrap.json',
   'yarn.lock',
 ];
-const shellQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 const INSTALLERS = [
-  ['pnpm-lock.yaml', 'pnpm install --frozen-lockfile --prefer-offline', JS],
+  // The installs copied in may be ones pnpm wants to take away first: it asks, and with nobody to answer
+  // it stops, so it's told not to ask.
+  [
+    'pnpm-lock.yaml',
+    'pnpm install --frozen-lockfile --prefer-offline --config.confirmModulesPurge=false',
+    JS,
+  ],
   ['package-lock.json', 'npm ci --prefer-offline --no-audit --no-fund', JS],
   ['npm-shrinkwrap.json', 'npm ci --prefer-offline --no-audit --no-fund', JS],
   ['yarn.lock', 'yarn install --frozen-lockfile', JS],
@@ -396,7 +401,7 @@ const INSTALLERS = [
  * where the project sets one, else the install its lockfile calls for, when the files that differ are
  * that lockfile's ecosystem's. `{ differ, copied, lockfile, command, failed }`: `differ`, the files that
  * differ; `copied`, whether any installs were copied in; `lockfile`, whether a lockfile code-kit knows
- * is there; `command`, the install run (null when none was needed or none is known); `failed`,
+ * is there; `command`, the install run, in words (null when none was needed or none is known); `failed`,
  * { missing, output } when it didn't succeed.
  */
 export function matchInstalls(dir, from, { prepare = null, timeout = 900000 } = {}) {
@@ -411,18 +416,34 @@ export function matchInstalls(dir, from, { prepare = null, timeout = 900000 } = 
         ([lock, , files]) => files.includes(basename(f)) && existsSync(join(dir, folder, lock)),
       );
       if (found) {
-        const run = folder === '.' ? found[1] : `(cd ${shellQuote(folder)} && ${found[1]})`;
-        if (!installs.includes(run)) installs.push(run);
+        if (!installs.some((i) => i.folder === folder && i.run === found[1]))
+          installs.push({ folder, run: found[1] });
         break;
       }
       if (folder === '.') break;
     }
   }
   const present = INSTALLERS.some(([lock]) => existsSync(join(dir, lock))) || installs.length > 0;
-  const command = differ.length ? (prepare ?? (installs.join(' && ') || null)) : null;
+  const steps = !differ.length ? [] : prepare ? [{ folder: '.', run: prepare }] : installs;
+  const command =
+    steps.map((s) => (s.folder === '.' ? s.run : `${s.run} (in ${s.folder})`)).join(' && ') || null;
   const facts = { differ, copied, lockfile: present };
   if (!command) return { ...facts, command: null, failed: null };
-  const res = spawnSync(command, { cwd: dir, shell: true, encoding: 'utf8', timeout });
+  // Each install is a process of its own, started in its folder, and the first to fail ends them. No
+  // shell changes folder or quotes a path: cmd.exe and a POSIX shell don't agree on how (#148).
+  const until = Date.now() + timeout;
+  let res;
+  let printed = '';
+  for (const s of steps) {
+    res = spawnSync(s.run, {
+      cwd: join(dir, s.folder),
+      shell: true,
+      encoding: 'utf8',
+      timeout: Math.max(1, until - Date.now()),
+    });
+    printed += `${res.stdout ?? ''}${res.stderr ?? ''}`;
+    if (res.status !== 0) break;
+  }
   const stamp = stampOf(dir);
   if (res.status === 0) {
     // A kept checkout's installs now match this tree.
@@ -437,7 +458,7 @@ export function matchInstalls(dir, from, { prepare = null, timeout = 900000 } = 
     rmSync(stamp, { force: true });
     for (const rel of installsOf(dir)) rmSync(join(dir, rel), { recursive: true, force: true });
   }
-  const output = `${res.stdout ?? ''}${res.stderr ?? ''}`.trim().split('\n').slice(-20).join('\n');
+  const output = printed.trim().split('\n').slice(-20).join('\n');
   return {
     ...facts,
     command,
