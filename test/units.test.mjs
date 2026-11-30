@@ -2770,6 +2770,44 @@ test('REG-2 a deleted test is weakened unless its cases moved; a rewritten snaps
   );
 });
 
+test('REG-2 a moved test is judged where it went, and a snapshot that moves unchanged is not deleted', async () => {
+  const { weakenedTests } = await import('../hooks/lib/regression.mjs');
+  const whole = "it('x', () => { expect(1).toBe(1); expect(2).toBe(2); });\nit('y', () => {});\n";
+  const cut = whole.replace(' expect(2).toBe(2);', '');
+  const before = (f) => ({ 'a.test.ts': whole, 's/__snapshots__/a.snap': 'old' })[f] ?? null;
+  const moves = [
+    { status: 'D', file: 'a.test.ts' },
+    { status: 'A', file: 'b/a.test.ts' },
+  ];
+  // Deleted, with every case in an added test that asserts less: weakened there, as a rename would be.
+  assert.deepEqual(
+    weakenedTests(moves, before, (f) => (f === 'b/a.test.ts' ? cut : null), {}),
+    [{ file: 'b/a.test.ts', from: 'a.test.ts', reasons: ['has 1 fewer assertion (2 → 1)'] }],
+  );
+  assert.deepEqual(
+    weakenedTests(
+      [{ status: 'M', from: 'a.test.ts', file: 'b/a.test.ts' }],
+      before,
+      (f) => (f === 'b/a.test.ts' ? cut : null),
+      {},
+    ),
+    [{ file: 'b/a.test.ts', from: 'a.test.ts', reasons: ['has 1 fewer assertion (2 → 1)'] }],
+  );
+  // A snapshot added elsewhere with the same content moved; with other content, the old one is gone.
+  const snapshots = [
+    { status: 'D', file: 's/__snapshots__/a.snap' },
+    { status: 'A', file: 't/__snapshots__/a.snap' },
+  ];
+  assert.deepEqual(
+    weakenedTests(snapshots, before, (f) => (f === 't/__snapshots__/a.snap' ? 'old' : null), {}),
+    [],
+  );
+  assert.deepEqual(
+    weakenedTests(snapshots, before, (f) => (f === 't/__snapshots__/a.snap' ? 'new' : null), {}),
+    [{ file: 's/__snapshots__/a.snap', reasons: ['deletes a snapshot'] }],
+  );
+});
+
 test('REG-1 a failure that only says the test cannot reach what the fix adds proves nothing', async () => {
   const { onlyUnreachable } = await import('../hooks/lib/regression.mjs');
   assert.equal(

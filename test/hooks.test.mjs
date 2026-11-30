@@ -11029,6 +11029,137 @@ else process.exit(1);
       truth(!said(gVerify()).includes('Weakened tests')),
       0,
     );
+    // REG-2 (#172): a test the branch moved is still the base's where it went. The commit hook and
+    // verify pair it the same way, so what verify flags there, a commit can have approved and logged.
+    const logOf = () =>
+      (existsSync(join(g.dir, '.claude/approval-log.jsonl'))
+        ? readFileSync(join(g.dir, '.claude/approval-log.jsonl'), 'utf8')
+        : ''
+      )
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    const fewer = twoCases.replace('assert.ok(true); ', '');
+    gPut('apps/office/sub.test.mjs', fewer);
+    res = gBash('git add -A && git commit -m cut', 'web-engineer');
+    expect(
+      'REG-2 a later commit that weakens a test the branch moved is refused, at its new path',
+      truth(
+        res.status === 2 &&
+          res.stderr.includes('apps/office/sub.test.mjs is a weakened test') &&
+          res.stderr.includes('1 fewer assertion'),
+        res.stderr,
+      ),
+      0,
+    );
+    gCommit('ST-7 cut outside the hooks');
+    res = gVerify();
+    expect(
+      'REG-2 verify flags it there when no commit logged an approval',
+      truth(said(res).includes('apps/office/sub.test.mjs has 1 fewer assertion'), said(res)),
+      0,
+    );
+    g.git('reset', '-q', '--hard', 'HEAD~1');
+    gPut('apps/office/sub.test.mjs', fewer);
+    gPut('.claude/approvals/web/tests', 'That assertion checked nothing');
+    res = gBash('git add -A && git commit -m cut', 'web-engineer');
+    expect(
+      "REG-2 with the approval the commit logs it at its new path, with the base's",
+      truth(
+        res.status === 0 &&
+          logOf().some(
+            (e) =>
+              e.approval === 'tests' &&
+              e.file === 'apps/office/sub.test.mjs' &&
+              e.movedFrom === 'apps/office/old.test.mjs' &&
+              e.weakened?.[0]?.includes('fewer assertion'),
+          ),
+        res.stderr + JSON.stringify(logOf()),
+      ),
+      0,
+    );
+    gCommit('ST-7 cut with approval');
+    res = gVerify();
+    expect(
+      'REG-2 and verify accepts the moved test the log shows approved',
+      truth(!said(res).includes('Weakened tests'), said(res)),
+      0,
+    );
+    expect(
+      "REG-2 deleting a test the branch moved is refused: it's the base's, not one the branch added",
+      gBash('git rm -q apps/office/sub.test.mjs && git commit -m drop', 'web-engineer'),
+      2,
+      'apps/office/sub.test.mjs is a weakened test (it deletes the test file',
+    );
+    // Moved again after its approval: verify knows it by the path the base has it at.
+    g.git('mv', 'apps/office/sub.test.mjs', 'apps/office/again.test.mjs');
+    expect(
+      'REG-2 moving it on, unchanged, is not refused',
+      gBash('git commit -m "move again"', 'web-engineer'),
+      0,
+    );
+    g.git('commit', '-q', '-m', 'ST-7 move again');
+    res = gVerify();
+    expect(
+      'REG-2 and its approval still stands where it went next',
+      truth(!said(res).includes('Weakened tests'), said(res)),
+      0,
+    );
+
+    // Moved and weakened in one commit: refused at the new path, where verify would flag it.
+    g.git('checkout', '-q', 'main');
+    g.git('checkout', '-q', '-b', 'web/st-70');
+    g.git('mv', 'apps/office/old.test.mjs', 'apps/office/moved.test.mjs');
+    gPut('apps/office/moved.test.mjs', fewer);
+    res = gBash('git add -A && git commit -m "move and cut"', 'web-engineer');
+    expect(
+      'REG-2 a test moved and weakened in one commit is refused, at its new path',
+      truth(
+        res.status === 2 &&
+          res.stderr.includes('apps/office/moved.test.mjs is a weakened test') &&
+          res.stderr.includes('1 fewer assertion'),
+        res.stderr,
+      ),
+      0,
+    );
+    gPut('.claude/approvals/web/tests', 'That assertion checked nothing');
+    res = gBash('git add -A && git commit -m "move and cut"', 'web-engineer');
+    gCommit('ST-70 move and cut with approval');
+    const movedVerify = gVerify();
+    expect(
+      'REG-2 approved, it is logged there and verify accepts the branch',
+      truth(
+        res.status === 0 &&
+          logOf().some(
+            (e) =>
+              e.approval === 'tests' &&
+              e.branch === 'web/st-70' &&
+              e.file === 'apps/office/moved.test.mjs' &&
+              e.movedFrom === 'apps/office/old.test.mjs',
+          ) &&
+          !existsSync(join(g.dir, '.claude/approvals/web/tests')) &&
+          !said(movedVerify).includes('Weakened tests'),
+        res.stderr + said(movedVerify),
+      ),
+      0,
+    );
+    // A snapshot that moves with its test, unchanged, isn't a deleted snapshot.
+    mkdirSync(join(g.dir, 'apps/office/sub/__snapshots__'), { recursive: true });
+    g.git('mv', 'apps/office/__snapshots__/old.snap', 'apps/office/sub/__snapshots__/old.snap');
+    expect(
+      'REG-2 a snapshot moved unchanged is not refused as deleted',
+      gBash('git commit -m "move the snapshot"', 'web-engineer'),
+      0,
+    );
+    g.git('commit', '-q', '-m', 'ST-70 move the snapshot');
+    gPut('apps/office/sub/__snapshots__/old.snap', 'rewritten\n');
+    expect(
+      'REG-2 and rewriting it where it went is refused',
+      gBash('git add -A && git commit -m "rewrite"', 'web-engineer'),
+      2,
+      'apps/office/sub/__snapshots__/old.snap is a weakened test (it rewrites a snapshot)',
+    );
+    g.git('checkout', '-q', '--', '.');
   }
 
   // --- verify: a file the branch holds exactly as the base now does isn't the branch's change -----
