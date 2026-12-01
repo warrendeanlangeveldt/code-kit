@@ -15716,7 +15716,7 @@ sys.exit(os.WEXITSTATUS(status))
           services()[0] === 'services delete code-kit-terminal' &&
           services()[1].startsWith('services create code-kit-terminal --cmd ') &&
           services()[1].includes(
-            `--args -p,7681,-W,-O,-I,${clone}/.claude/state/cloud/terminal.html,-t,titleFixed=${basename(clone)},-t,disableLeaveAlert=true,${startFile} `,
+            `--args -p,7681,-W,-O,-I,${clone}/.claude/state/cloud/terminal.html,-t,titleFixed=${basename(clone)},-t,disableLeaveAlert=true,-t,disableReconnect=true,${startFile} `,
           ) &&
           services()[1].endsWith(`--dir ${clone} --http-port 7681 --no-stream`),
         services().join('\n'),

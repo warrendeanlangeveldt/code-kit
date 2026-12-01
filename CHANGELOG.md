@@ -2,6 +2,10 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 0.42.1 (2026-12-04)
+
+- **A stop stays stopped with the terminal open.** Stopping a cloud machine ends its lead's session, and a browser that still had the machine's terminal open connected again by itself within seconds, which opened the session again and kept the machine awake. ttyd's page reconnects after a connection closes in any way but the normal one, and the platform's proxy can pass a session's end on that way. The terminal is now served with that turned off: a closed connection waits for Enter, and the page still joins the session again when you come back to it. A machine gets this when `up` runs again.
+
 ## 0.42.0 (2026-12-03)
 
 - **A file a branch moves is the same file.** Rules about a file now follow it when it moves (`git mv`): a test's approval, a standard's recorded breach, and a screen's approved design. Rules about a place don't: who owns a path, what's protected and the layer rules still read a move as a change to both paths.

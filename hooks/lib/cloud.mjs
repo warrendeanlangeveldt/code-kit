@@ -860,6 +860,10 @@ function serveTerminal({ adapter, name, run, main, clone, io }) {
       ...['-p', String(TERMINAL_PORT), '-W', '-O'],
       ...['-I', `${home}/${TERMINAL_PAGE}`],
       ...['-t', `titleFixed=${folderOf(main)}`, '-t', 'disableLeaveAlert=true'],
+      // ttyd's page connects again by itself after any close but a normal one, and the platform's proxy
+      // may pass a session's end on as another: a page left open would open the session the hub or the
+      // watcher just ended. Off, every close waits for Enter, which the page presses when it's come back to.
+      ...['-t', 'disableReconnect=true'],
       `${home}/${TERMINAL_START}`,
     ],
     dir: home,
