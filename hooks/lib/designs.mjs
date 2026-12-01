@@ -56,6 +56,48 @@ export function freshEntries(entries, ...olds) {
   return entries.filter((e) => !known.has(canonical(e)));
 }
 
+/**
+ * HAND-13: the entries that still name the path a branch moved their screen from: [{ entry, to }].
+ * `to` maps each path a file had to the path it has now (moves.mjs).
+ */
+export function strandedEntries(entries, to) {
+  return entries.filter((e) => to.has(e?.file)).map((entry) => ({ entry, to: to.get(entry.file) }));
+}
+
+/**
+ * HAND-13: whether a change to the register only gives moved screens' entries their new paths: each
+ * entry as it was, but for the `file` of those whose screen moved (`was(file)` gives a file's earlier
+ * paths). Such a change approves nothing new, so any agent may commit it. Unreadable text on either
+ * side isn't one, and nor is a change that moves no entry.
+ */
+export function registerFollows(beforeText, afterText, was) {
+  let before;
+  let after;
+  try {
+    before = JSON.parse(beforeText);
+    after = JSON.parse(afterText);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(before?.screens) || !Array.isArray(after?.screens)) return false;
+  if (canonical({ ...before, screens: null }) !== canonical({ ...after, screens: null }))
+    return false;
+  const left = before.screens.map(canonical);
+  let followed = 0;
+  for (const entry of after.screens) {
+    let at = left.indexOf(canonical(entry));
+    if (at < 0) {
+      at = was(entry?.file)
+        .map((old) => left.indexOf(canonical({ ...entry, file: old })))
+        .find((i) => i >= 0);
+      if (at === undefined) return false;
+      followed++;
+    }
+    left.splice(at, 1);
+  }
+  return left.length === 0 && followed > 0;
+}
+
 /** HAND-2: whether an entry's design is files in the repository rather than only in a design tool. */
 export const handedOver = (entry) => Array.isArray(entry?.states) && entry.states.length > 0;
 
@@ -176,18 +218,29 @@ export function atViewport(size, viewport) {
 /**
  * HAND-7: the approved states of the screens a branch builds (`files`, the screen files it changed)
  * that the review recorded no screenshot for: [{ entry, state }]. `records` are the branch's evidence
- * records; `current(record)` says whether one still stands for the branch as it is (its file unchanged
- * since).
+ * records; `current(record, file)` says whether one still stands for the screen as the branch has it
+ * (unchanged since). HAND-13: a record taken before the branch moved the screen names a path it had
+ * (`was(file)`).
  */
-export function statesWithoutEvidence(entries, files, records, current = () => true) {
+export function statesWithoutEvidence(
+  entries,
+  files,
+  records,
+  current = () => true,
+  was = () => [],
+) {
   const changed = new Set(files);
   const missing = [];
   for (const entry of entries) {
     if (!changed.has(entry.file) || !handedOver(entry)) continue;
     for (const state of entry.states) {
       const name = String(state?.name ?? '').toLowerCase();
+      const paths = [entry.file, ...was(entry.file)];
       const seen = records.some(
-        (r) => r.file === entry.file && String(r.state).toLowerCase() === name && current(r),
+        (r) =>
+          paths.includes(r.file) &&
+          String(r.state).toLowerCase() === name &&
+          current(r, entry.file),
       );
       if (!seen) missing.push({ entry, state });
     }

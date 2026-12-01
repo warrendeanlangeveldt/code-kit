@@ -4349,6 +4349,101 @@ test('ONB-8 the instructions version is raised whenever what they say changes', 
   );
 });
 
+test('a moved file keeps what is recorded of it: its breaches, its design and its screenshots', async () => {
+  const { movesOf } = await import('../hooks/lib/moves.mjs');
+  const { breachesGained, conformProblems, followMoves, strandedBreaches, withBreach } =
+    await import('../hooks/lib/conform.mjs');
+  const { baselineShrinks } = await import('../hooks/lib/baseline.mjs');
+  const { registerFollows, statesWithoutEvidence, strandedEntries } =
+    await import('../hooks/lib/designs.mjs');
+  // The pairings together: every path a file had, and where each path that's gone went.
+  const dir = mkdtempSync(join(tmpdir(), 'ck-moves-'));
+  for (const f of ['c.ts', 'kept.ts', 'copy.ts']) writeFileSync(join(dir, f), '');
+  const { was, to } = movesOf(
+    dir,
+    new Map([['c.ts', 'a.ts']]),
+    new Map([
+      ['c.ts', ['a.ts', 'b.ts']],
+      ['copy.ts', ['kept.ts']],
+      ['gone.ts', ['old.ts']],
+    ]),
+  );
+  rmSync(dir, { recursive: true });
+  assert.deepEqual(was('c.ts'), ['a.ts', 'b.ts']);
+  assert.deepEqual(was('a.ts'), []);
+  assert.deepEqual(
+    [...to],
+    [
+      ['a.ts', 'c.ts'],
+      ['b.ts', 'c.ts'],
+    ],
+    'a path still there, and a file moved and then taken away, went nowhere',
+  );
+  // CONF-10: a breach under the path its file moved to came with the file; any other is gained.
+  const before = withBreach(withBreach({}, 'PAT-1', 'a.ts', 'line 1'), 'PAT-1', 'a.ts', 'line 9');
+  const moved = { 'PAT-1': { 'c.ts': ['line 1', 'line 9'] } };
+  assert.deepEqual(breachesGained(before, moved, new Set(), 'the baseline', was), []);
+  assert.equal(breachesGained(before, moved, new Set(), 'the baseline').length, 2);
+  assert.equal(
+    breachesGained(before, withBreach(moved, 'PAT-1', 'c.ts', 'line 20'), new Set(), 'it', was)
+      .length,
+    1,
+  );
+  const text = (standards) => JSON.stringify({ layers: {}, standards });
+  assert.equal(baselineShrinks(text(before), text(moved), was), true);
+  assert.equal(baselineShrinks(text(before), text(moved)), false);
+  assert.equal(
+    baselineShrinks(text(before), text(withBreach(moved, 'PAT-1', 'c.ts', 'line 20')), was),
+    false,
+  );
+  // … and is put there, but for one the move itself fixes (CONF-9).
+  const recorded = withBreach(before, 'ARC-1', 'a.ts', 'belongs with the others [move: c.ts]');
+  assert.equal(strandedBreaches(recorded, to).length, 3);
+  const followed = followMoves(recorded, to);
+  assert.deepEqual(followed.breaches, moved);
+  assert.deepEqual([followed.carried.length, followed.done.map((b) => b.id)], [2, ['ARC-1']]);
+  assert.deepEqual(followMoves(moved, to), { breaches: moved, carried: [], done: [] });
+  const standards = [{ id: 'PAT-1' }];
+  const gone = (f) => f !== 'a.ts';
+  assert.match(
+    conformProblems(standards, before, gone, (f) => to.get(f) ?? null)[0],
+    /^a\.ts moved to c\.ts, .* run conform moved/,
+  );
+  assert.match(conformProblems(standards, before, gone)[0], /no longer exists.*conform fixed/);
+  // HAND-13: a register that gives a moved screen's entry its new path, and nothing more.
+  const screen = { file: 'a.ts', screen: 'A', states: [{ name: 'default', image: 'a.png' }] };
+  const other = { file: 'x.ts', screen: 'X', states: [{ name: 'default', image: 'x.png' }] };
+  const register = (...screens) => JSON.stringify({ screens });
+  assert.deepEqual(strandedEntries([screen, other], to), [{ entry: screen, to: 'c.ts' }]);
+  const there = { screen: 'A', states: screen.states, file: 'c.ts' };
+  assert.equal(registerFollows(register(screen, other), register(other, there), was), true);
+  assert.equal(
+    registerFollows(register(screen, other), register(other, there), () => []),
+    false,
+  );
+  assert.equal(
+    registerFollows(register(screen, other), register(other, screen), was),
+    false,
+    'a change that moves no entry is the person’s, as any other',
+  );
+  assert.equal(
+    registerFollows(register(screen, other), register({ ...there, screen: 'B' }, other), was),
+    false,
+  );
+  assert.equal(registerFollows(register(screen, other), register(there), was), false);
+  assert.equal(
+    registerFollows(register(screen), register(there, { ...other, file: 'c.ts' }), was),
+    false,
+  );
+  assert.equal(registerFollows('{not json', register(there), was), false);
+  // … and a screenshot taken of it at a path it had still stands, while its content is the same.
+  const shot = [{ file: 'b.ts', state: 'default' }];
+  const same = (r, file) => r.file === 'b.ts' && file === 'c.ts';
+  assert.deepEqual(statesWithoutEvidence([there], ['c.ts'], shot, same, was), []);
+  assert.equal(statesWithoutEvidence([there], ['c.ts'], shot, same).length, 1);
+  assert.equal(statesWithoutEvidence([there], ['c.ts'], shot, () => false, was).length, 1);
+});
+
 test('CONF-2 to CONF-6 the breaches: adopted, only shrinking, fixed where touched, and the pathway', async () => {
   const {
     adoptedStandards,

@@ -21,6 +21,7 @@ The design tool's connection is the lead's, in the lead's session, so the approv
 | 2026-11-02 | The review records each screenshot it compared, and verify checks every approved state has one         | The skill asked for the comparison, but nothing showed it happened, so a state could merge never compared                                             |
 | 2026-11-02 | Lanes that build screens, and the QA lane, get the design tool's read-only tools, for reference only   | The export can't carry everything the tool shows; the register's files stay the approved record, and the gate and the review hold the build to them   |
 | 2026-11-02 | A screen name resolves to the spec screen of exactly that name, or is reported as ambiguous            | Matching any line that mentioned the name gave one screen another's states                                                                            |
+| 2026-12-01 | An approved design stays with its screen when a branch moves the file                                  | The design is approved for the screen, not for a path: a moved screen read as one never designed, and nobody but the person could put its entry right |
 
 ## In scope
 
@@ -175,6 +176,17 @@ The commit hook and `verify` hold a branch only to register entries it adds or c
 **Acceptance**
 
 - Given main holds an entry only in Paper and web/st-2 merges main, then concluding the merge is allowed, and `verify` on the branch doesn't report that entry.
+
+### HAND-13 A design stays with a moved screen
+
+A screen a branch moves keeps its approved design. Which file moved where is git's pairing of the branch's changes, the checkout's uncommitted ones included (spec 30, CONF-10). The gate lets the lane write a screen whose entry still names the path it had, and `verify` takes it as designed; a screen written anew at another path isn't a move, and its refusal says to move the file instead. `code-kit designs moved` gives each such entry its screen's new path and changes nothing else of the register. `verify` reports a register that still names the old path, with that command, so the next branch finds the design. A register change that only follows the branch's moves approves nothing new: any agent may make and commit it without the design approval, and `verify` doesn't count it against the lane's paths or ask the log for it; the entry is still checked against its files (HAND-2). A screenshot the review took before the move stands while the screen's content is what it was (HAND-7).
+
+**Acceptance**
+
+- Given the bookings list at `apps/office/app/bookings/page.tsx` with an approved design, when the web lane moves it to `apps/office/app/reservations/page.tsx`, then its write there is allowed, and `verify` reports only that the register names the old path.
+- Given the lane runs `designs moved` and commits the register, then the commit passes with no approval, and `verify` accepts the branch and asks for the review's screenshots at the new path.
+- Given both states compared and the screen then moved again unchanged, then `verify` asks for none; given it changed, both again.
+- Given a register change that also renames a screen, then the commit waits for the design approval.
 
 ## Open questions
 

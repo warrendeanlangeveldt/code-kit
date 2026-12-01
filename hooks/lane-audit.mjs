@@ -6,6 +6,9 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:f
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BASELINE_FILE, baselineShrinks } from './lib/baseline.mjs';
+import { registerFollows } from './lib/designs.mjs';
+import { movedOnBranch } from './lib/moves.mjs';
 import {
   APPROVAL_LOG,
   LANE_FILE,
@@ -25,6 +28,30 @@ function appendedOnly(root, rel) {
   } catch {
     return false; // deleted
   }
+}
+
+/**
+ * Whether an uncommitted change is one of code-kit's own records kept in step, which is anyone's to
+ * make, as it is to commit: a baseline with entries only taken out (`conform fixed`, CONF-5), or a
+ * baseline or design register that only follows the files the branch moved (`conform moved`,
+ * `designs moved`; CONF-10, HAND-13).
+ */
+function keptInStep(root, rel, config) {
+  const register = config.designGate?.register;
+  if (rel !== BASELINE_FILE && rel !== register) return false;
+  const head = spawnSync('git', ['-C', root, 'show', `HEAD:${rel}`], { encoding: 'utf8' });
+  if (head.status !== 0) return false;
+  let now;
+  try {
+    now = readFileSync(join(root, rel), 'utf8');
+  } catch {
+    return false; // deleted
+  }
+  // The branch's moves are only looked for when the change isn't a plain shrink.
+  const was = (file) => movedOnBranch(root, config.branches?.protected?.[0]).was(file);
+  return rel === BASELINE_FILE
+    ? baselineShrinks(head.stdout, now) || baselineShrinks(head.stdout, now, was)
+    : registerFollows(head.stdout, now, was);
 }
 
 export function changedFiles(root) {
@@ -111,6 +138,7 @@ export function auditProblems(input, config) {
       .filter((rel) => !(rel === APPROVAL_LOG && appendedOnly(root, rel)))
       // Mid-merge, the incoming branch's changes are its own, not this actor's writes.
       .filter((rel) => !arrivesWithMerge(root, rel))
+      .filter((rel) => !keptInStep(root, rel, config))
       .map((rel) => [rel, writeProblem(actor, rel, root, config)])
       .filter(([, problem]) => problem)
       .map(([rel, problem]) => `${rel}: ${problem.split('\n')[0]}`)
