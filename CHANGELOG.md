@@ -2,6 +2,10 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 0.41.3 (2026-12-01)
+
+- **Pairing a cloud machine with a hub works on npm 12.** Saying yes to the pairing installed the hub's companion with `npm install -g` and the hub's address. npm 12, which a Sprite has, no longer fetches a package from an address, so the install was refused, the machine wasn't paired, and the lead's session opened without it. code-kit now fetches the companion to a file first and installs it from there. A machine gets this when its workflow file is printed again (`code-kit cloud workflow --write`), committed, and `up` runs; its next visit offers the pairing again.
+
 ## 0.41.2 (2026-11-24)
 
 - **`cloud up` again on a machine that's already up.** Making a machine ready a second time, which is how a machine gets a newer code-kit, often stopped at "ttyd there didn't give its page", and a workflow's run failed there. `up` read the terminal's page from the machine through the platform's command, which keeps only the last of what a command printed, and a terminal that was already warm printed the page before the read began. The machine now makes its own page, and nothing that large crosses.
