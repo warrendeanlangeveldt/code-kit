@@ -14698,7 +14698,10 @@ if (a[0] === 'auth' && a[1] === 'setup-git') { if (!login) process.exit(1); fs.w
       dirs.there,
       'curl',
       `${head}if (a.some((x) => x.startsWith('http://127.0.0.1:'))) { return process.stdout.write('<!DOCTYPE html><html><head><title>ttyd - Terminal</title></head><body><script>/* the terminal' + ' '.repeat(200000) + '*/</script></body></html>', () => process.exit(0)); }
-fs.appendFileSync(path.join(h, 'curl.log'), a.join(' ') + '\\n'); process.stdout.write('200');\n`,
+fs.appendFileSync(path.join(h, 'curl.log'), a.join(' ') + '\\n');
+const o = a.indexOf('-o');
+if (o >= 0) { fs.writeFileSync(a[o + 1], 'package'); process.exit(0); }
+process.stdout.write('200');\n`,
     );
     // The terminal a machine serves in a browser: its image has none until it's installed, which the
     // machine's own package source does. The platform's services are noted as they're made and removed.
@@ -14723,15 +14726,18 @@ if (a[1] === 'create') fs.writeFileSync(path.join(kept, a[2]), '');
 if (a[1] === 'delete') fs.rmSync(path.join(kept, a[2]), { force: true });
 `,
     );
-    // A hosted provider's companion (CLOUD-16): npm installs it from the provider's own address into its
-    // own folder, which isn't on the machine's PATH, its setup pairs the machine, and it says what a
-    // session is started with once the machine is paired.
+    // A hosted provider's companion (CLOUD-16): npm installs it into its own folder, which isn't on the
+    // machine's PATH, its setup pairs the machine, and it says what a session is started with once the
+    // machine is paired. npm 12 fetches nothing from an address, so it installs only a package fetched
+    // to a file first.
     stub(
       dirs.there,
       'npm',
       `${head}const prefix = path.join(h, 'npm-global');
 if (a[0] === 'prefix') { console.log(prefix); process.exit(0); }
 fs.appendFileSync(path.join(h, 'npm.log'), a.join(' ') + '\\n');
+if (a[0] === 'install' && /^https?:/.test(a[2] ?? '')) { console.error('npm error code EALLOWREMOTE'); console.error('npm error Fetching packages of type "remote" have been disabled'); process.exit(1); }
+if (a[0] === 'install' && a[1] === '-g' && !fs.existsSync(a[2] ?? '')) { console.error('npm error code ENOENT'); process.exit(1); }
 if (a[0] === 'install' && a[1] === '-g') {
   fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
   fs.copyFileSync(path.join(process.env.FAKE_SPRITES, '_companion'), path.join(prefix, 'bin', 'code-kit-companion'));
@@ -16452,7 +16458,10 @@ sys.exit(os.WEXITSTATUS(status))
           'CLOUD-16 the provider asking again is offered again; a pairing that doesn’t finish says so, and the session opens without it',
           truth(
             !existsSync(join(clone2, '.claude/state/cloud/provider.json')) &&
-              log('npm.log').join() === `install -g ${HUB}/companion/code-kit-companion.tgz` &&
+              log('curl.log').some((l) =>
+                l.endsWith(`code-kit-companion.tgz ${HUB}/companion/code-kit-companion.tgz`),
+              ) &&
+              /^install -g \/\S+\/code-kit-companion\.tgz$/.test(log('npm.log').join()) &&
               both(failed).includes('Your pairing code is ABCD-EFGH') &&
               both(failed).includes(`${machine2} isn't paired with code-kit hub (see above)`) &&
               !lastLead().includes('--plugin-dir') &&

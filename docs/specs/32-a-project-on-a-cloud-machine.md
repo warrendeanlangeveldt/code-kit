@@ -436,6 +436,7 @@ Tried on 23 November 2026 on the spike's Sprite, with the hub's companion packed
 - `sprite-env services get` exits with an error for a service that isn't there, which is how `keep` knows whether to make one.
 - `npm install -g` of the companion's package took two seconds and put its command in the folder of the Sprite's Node version, which isn't on the `PATH` there. The hub adapter finds the command by `npm prefix -g`.
 - The installed companion found Node, Claude Code, git and the code-kit plugin, and said the machine isn't set up. Its adapter plugin passed `claude plugin validate`.
+- On 1 December 2026 the first real pairing failed at the install: the Sprite's Node then came with npm 12, whose `allow-remote` is `none`, so `npm install -g <address>` was refused with `EALLOWREMOTE`. npm 12 still installs a package from a file (`allow-file` is `all`), and runs no install scripts, which the companion has none of. The hub adapter fetches the package with curl to a folder of its own, installs it from there, and takes the folder away.
 
 ## GitHub Codespaces, tried as a second platform
 
