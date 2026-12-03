@@ -9,14 +9,15 @@ A brownfield project gets a baseline of the layer violations its code already ha
 
 ## Decisions
 
-| Date       | Decision                                                                              | Why                                                                                                          |
-| ---------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 2026-11-08 | Refactor stories go in a conformance milestone of their own, per standard             | The person decides when the refactoring runs against feature work; feature milestones stay features          |
-| 2026-11-08 | A story that changes a file with a recorded breach fixes it before it merges          | The code converges as it's worked on, and no change makes a breached file harder to fix later                |
-| 2026-11-08 | Breaches are recorded in the baseline, beside the layer violations, and only shrink   | One record of what existing code is excused, with the rule it already had: only the adopting change grows it |
-| 2026-11-08 | Refactor stories cite their standard in `**Conforms:**`, not `**Requirements:**`      | A standard isn't a spec's requirement; trace keeps its rules for requirements                                |
-| 2026-11-08 | Structure is measured, not guessed: size, import cycles, dead code, environment reads | Evidence the person can check; the audit agents judge what a measure can't (responsibilities, duplication)   |
-| 2026-11-08 | A target architecture is a config change, adopted on its branch like a standard       | The layer rules hold new code at once, and their violations are recorded and planned like breaches           |
+| Date       | Decision                                                                              | Why                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-08 | Refactor stories go in a conformance milestone of their own, per standard             | The person decides when the refactoring runs against feature work; feature milestones stay features                              |
+| 2026-11-08 | A story that changes a file with a recorded breach fixes it before it merges          | The code converges as it's worked on, and no change makes a breached file harder to fix later                                    |
+| 2026-11-08 | Breaches are recorded in the baseline, beside the layer violations, and only shrink   | One record of what existing code is excused, with the rule it already had: only the adopting change grows it                     |
+| 2026-11-08 | Refactor stories cite their standard in `**Conforms:**`, not `**Requirements:**`      | A standard isn't a spec's requirement; trace keeps its rules for requirements                                                    |
+| 2026-11-08 | Structure is measured, not guessed: size, import cycles, dead code, environment reads | Evidence the person can check; the audit agents judge what a measure can't (responsibilities, duplication)                       |
+| 2026-11-08 | A target architecture is a config change, adopted on its branch like a standard       | The layer rules hold new code at once, and their violations are recorded and planned like breaches                               |
+| 2026-12-01 | A breach stays with its file when a branch moves it                                   | A breach is about the file, not where it is: a moved file read as a new breach, and its record was left under a path nothing has |
 
 ## In scope
 
@@ -68,7 +69,7 @@ A refactor story in the plan:
 
 ### CONF-3 Where the code stands
 
-`code-kit conform` shows each standard with recorded breaches: how many, in how many files, its refactor stories and their states, and the breached files no open story covers. `--json` gives the same. It reports breaches of a standard the file doesn't have, of a file that's gone, and a story conforming to an unknown standard. `code-kit next` says when a project with code has no standards, and when a standard has breaches no story covers.
+`code-kit conform` shows each standard with recorded breaches: how many, in how many files, its refactor stories and their states, and the breached files no open story covers. `--json` gives the same. It reports breaches of a standard the file doesn't have, of a file that's gone or that the branch moved (CONF-10), and a story conforming to an unknown standard. `code-kit next` says when a project with code has no standards, and when a standard has breaches no story covers.
 
 **Acceptance**
 
@@ -124,6 +125,19 @@ The skill proposes the layers the code should have, what each may import, and th
 **Acceptance**
 
 - Given a breach to be fixed by moving `a.ts` to `b.ts`, then its story names both files, and `conform fixed` is refused while `a.ts` is there or `b.ts` isn't.
+
+### CONF-10 A breach stays with a moved file
+
+A file a branch moves is the same file, so its recorded breaches are still its own. Which file moved where is git's pairing of the branch's changes (a rename, by content), read in one place for every rule about a file rather than a place: the branch as a whole against where it left the base, each of its commits, and what the checkout holds uncommitted. `code-kit conform moved` puts each moved file's breaches under its new path, in the words they had, and takes out one the move itself fixes (CONF-9: its `[move: …]` names where the file went). verify refuses a branch that moved a file and left its breaches under the old path, naming the command, so the record never names a path nothing has. A breach under the path its file moved to isn't gained (CONF-2), and a baseline change that only follows moves excuses nothing new: any agent may make and commit it, as one that only shrinks (CONF-5). `code-kit conform` says a recorded file moved, and where, rather than that it's gone.
+
+A move doesn't ask the branch to fix the breach (CONF-5 holds a branch to the breaches under the paths it changes, and the old path is gone). The layer rules' violations don't follow a move: they're about where a file is, and a file in a new place is held to that place's rules.
+
+**Acceptance**
+
+- Given `apps/office/src/orders.ts` recorded as breaking PAT-1, when a web lane's branch moves it to `apps/office/src/orders/list.ts`, then verify names both paths and `conform moved`; once the lane runs it and commits the baseline, the commit passes and verify accepts the branch, with no breach gained.
+- Given that file moved again before the baseline is committed, then `conform moved` follows it from the path in between.
+- Given the branch also records a breach for a file that didn't move, then the commit is refused and verify says that breach is gained.
+- Given a breach recorded with `--move apps/office/src/domain/pricing.ts`, when the branch moves its file there, then `conform moved` takes it out.
 
 ## Quality targets
 

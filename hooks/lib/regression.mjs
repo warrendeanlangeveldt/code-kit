@@ -10,6 +10,7 @@ import { freshCheckout, matchInstalls } from './checkout.mjs';
 import { runChecks } from './checks.mjs';
 import { isDependencyFile } from './dependencies.mjs';
 import { literalPath, matchesAny } from './glob.mjs';
+import { changesBetween, movesIn } from './moves.mjs';
 import { readStories } from './plan.mjs';
 import { isNamedTest, isTestFile } from './testfiles.mjs';
 
@@ -98,7 +99,8 @@ export function weakenings(before, after) {
 /**
  * Where each deleted file of `changes` went, when the same changes add it elsewhere: Map of the deleted
  * path to the added one. A test went to the added test that holds every one of its cases; a snapshot,
- * to the added snapshot with its content. git pairs most moves as renames itself; these are the rest.
+ * to the added snapshot with its content. git pairs most moves itself (moves.mjs); these are the rest,
+ * which only a test's own content tells.
  */
 function movedFiles(changes, before, after, config) {
   const moved = new Map();
@@ -192,22 +194,10 @@ const showAt = (root, ref, rel) => {
   }
 };
 
-/** What a branch changed since `from`, as weakenedTests takes it: a rename git pairs is one change. */
-const changesSince = (root, from) =>
-  git(root, 'diff', '--name-status', '-M', from, 'HEAD')
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => {
-      const [status, a, b] = l.split('\t');
-      return status.startsWith('R')
-        ? { status: 'M', from: a, file: b }
-        : { status: status[0] === 'D' ? 'D' : status[0] === 'A' ? 'A' : 'M', file: a };
-    });
-
 /** REG-2 for a branch: what it weakened since `from` (where it left the base), judged from git. */
 export function branchWeakenings(root, from, config) {
   return weakenedTests(
-    changesSince(root, from),
+    changesBetween(root, from),
     (rel) => showAt(root, from, rel),
     (rel) => showAt(root, 'HEAD', rel),
     config,
@@ -220,10 +210,9 @@ export function branchWeakenings(root, from, config) {
  * verify know a moved test as the same one.
  */
 function carriedOn(root, from, config) {
-  const changes = changesSince(root, from);
+  const changes = changesBetween(root, from);
   const tested = (rel) => SNAPSHOT.test(rel) || isTestFile(rel, config);
-  const pairs = new Map();
-  for (const c of changes) if (c.from && tested(c.from)) pairs.set(c.file, c.from);
+  const pairs = new Map([...movesIn(changes)].filter(([, was]) => tested(was)));
   const moved = movedFiles(
     changes,
     remembering((rel) => showAt(root, from, rel)),

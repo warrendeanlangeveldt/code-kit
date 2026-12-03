@@ -18,6 +18,8 @@
 //                         every state, for the lane's brief; or every entry and what's wrong with it
 //   designs evidence <story> <screen file or name> <state> <screenshot.png>
 //                         the review records its screenshot of a built state beside its design (HAND-7)
+//   designs moved [--base ref]  the register follows the screens this branch moved (HAND-13)
+//   conform moved [--base ref]  the recorded breaches follow the files this branch moved (CONF-10)
 //   next [--base ref] [--json]
 //                         the step to take now (spec-design, init, dispatch, review…), from the project's state
 //   approve <name>... --reason "…" [--lane name]
@@ -94,6 +96,7 @@ import {
   conformProblems,
   conformance,
   factBreaches,
+  followMoves,
   namedModules,
   nextStoryNumber,
   refactorPathway,
@@ -163,8 +166,10 @@ import {
   pngSize,
   readRegister,
   sha256Of,
+  strandedEntries,
   toolOf,
 } from '../hooks/lib/designs.mjs';
+import { movedOnBranch } from '../hooks/lib/moves.mjs';
 import { evidenceDir, recordEvidence, recordSentBack } from '../hooks/lib/reviews.mjs';
 import {
   SECURITY_AGENT,
@@ -3489,7 +3494,8 @@ function worktreesCommand() {
 // Spec 30: the code against the project's standards. With nothing more, where each standard stands:
 // its recorded breaches, the refactor stories conforming to it, and what's left to plan (CONF-3).
 // `record` and `fixed` keep the breaches (CONF-2); `plan` drafts the conformance milestone (CONF-4);
-// `--for <path>...` and `--story <id>` say what a lane must fix (CONF-5, CONF-4).
+// `--for <path>...` and `--story <id>` say what a lane must fix (CONF-5, CONF-4); `moved` keeps each
+// breach with a file the branch moved (CONF-10).
 function conformCommand() {
   const { config } = load();
   const root = resolve('.');
@@ -3513,6 +3519,8 @@ function conformCommand() {
     return rel;
   };
   const cli = 'code-kit';
+  // What this branch moved since it left its base, the checkout's uncommitted moves included.
+  const movedHere = () => movedOnBranch(root, findBase(config, false)).to;
   // CONF-7: the code's structure, measured: the evidence for the structural standards.
   const measure = () => {
     const limit = linesGiven === undefined ? LARGE_LINES : Number(linesGiven);
@@ -3653,6 +3661,29 @@ function conformCommand() {
       `Took ${removed} breach${removed === 1 ? '' : 'es'} of ${ids[0]} in ${rel} out of ${BASELINE_FILE}. Commit it with the fix; the review checks the file now meets ${ids[0]}.`,
     );
   }
+  if (sub === 'moved') {
+    if (ids.length) die('Usage: code-kit conform moved [--base ref]');
+    // CONF-10: a breach is the file's, wherever the branch moves it.
+    const { breaches: next, carried, done } = followMoves(breaches, movedHere());
+    if (!carried.length && !done.length)
+      return out(
+        'No breach is recorded under a path this branch moved a file from. A move counts once git has it: the file itself moved (`git mv`, or deleted and added with most of its content), not written anew.',
+      );
+    saveBaseline('.', { standards: next });
+    const listed = (list) =>
+      [...new Set(list.map((b) => `${b.file} → ${b.to} (${b.id})`))].join(', ');
+    return out(
+      [
+        carried.length
+          ? `Moved ${carried.length} breach${carried.length === 1 ? '' : 'es'} with ${carried.length === 1 ? 'its file' : 'their files'}: ${listed(carried)}.`
+          : null,
+        done.length ? `Took out ${done.length} that the move itself fixed: ${listed(done)}.` : null,
+        `Commit ${BASELINE_FILE} with the move; a baseline that only follows a move is anyone's to commit.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+  }
   if (sub === 'plan') {
     const chosen = ids.length
       ? ids.map(named)
@@ -3713,8 +3744,11 @@ function conformCommand() {
     stories,
   );
   const known = new Set(standards.map((s) => s.id));
+  // CONF-10: a file that's gone may have moved; the branch's moves are only looked for when one is.
+  let went = null;
+  const wentTo = (f) => (went ??= movedHere()).get(f) ?? null;
   const problems = [
-    ...conformProblems(standards, breaches, (f) => existsSync(f)),
+    ...conformProblems(standards, breaches, (f) => existsSync(f), wentTo),
     ...stories
       .filter((s) => s.conforms.some((id) => !known.has(id)))
       .map(
@@ -3842,6 +3876,7 @@ function designsCommand() {
   const { entries, error } = readRegister(root, config);
   if (error) die(error);
   if (rest[0] === 'evidence') return designEvidence(root, config, entries);
+  if (rest[0] === 'moved') return designsMoved(root, config, entries);
   const story = rest[0];
   const stories = config.docs?.plan ? readStories(root, config.docs.plan) : [];
   const shown = (story ? storyDesigns(root, config, entries, story, stories) : entries).map(
@@ -3869,6 +3904,42 @@ function designsCommand() {
     if (e.tokens) out(`  tokens: ${e.tokens}`);
     for (const p of e.handedOver ? e.problems : []) out(`  ✗ ${p}`);
   }
+}
+
+/**
+ * HAND-13: `designs moved`: each register entry whose screen this branch moved is given the screen's
+ * new path, and nothing else of the register changes, so the approved design stays with its screen.
+ */
+function designsMoved(root, config, entries) {
+  if (rest.length > 1) die('Usage: code-kit designs moved [--base ref]');
+  const register = config.designGate.register;
+  const stranded = strandedEntries(entries, movedOnBranch(root, findBase(config, false)).to);
+  if (!stranded.length)
+    return out(
+      'No approved design is under a path this branch moved a screen from. A move counts once git has it: the file itself moved (`git mv`, or deleted and added with most of its content), not written anew.',
+    );
+  const file = join(root, register);
+  const quoted = (v) => JSON.stringify(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // The entries' `file` only, where it stands in the text, so the register reads as it did otherwise.
+  let text = readFileSync(file, 'utf8');
+  for (const { entry, to } of stranded)
+    text = text.replace(
+      new RegExp(`("file"\\s*:\\s*)${quoted(entry.file)}`, 'g'),
+      (_, key) => `${key}${JSON.stringify(to)}`,
+    );
+  // Written another way (an escape this doesn't write): the register as JSON, each entry re-keyed.
+  const went = new Map(stranded.map(({ entry, to }) => [entry.file, to]));
+  const raw = JSON.parse(text);
+  if (raw.screens.some((e) => went.has(e?.file))) {
+    raw.screens = raw.screens.map((e) =>
+      went.has(e?.file) ? { ...e, file: went.get(e.file) } : e,
+    );
+    text = `${JSON.stringify(raw, null, 2)}\n`;
+  }
+  writeFileSync(file, text);
+  out(
+    `${register} follows ${stranded.length} moved screen${stranded.length === 1 ? '' : 's'}: ${stranded.map(({ entry, to }) => `${entry.file} → ${to}`).join(', ')}. Commit it with the move; a register that only follows a move is anyone's to commit.`,
+  );
 }
 
 /**
@@ -4521,6 +4592,7 @@ function usage() {
       '              | conform record <standard> <path> --breach "…" [--split "<path>, …" | --move <path>]\n' +
       '              | conform record <standard> --measured <large|cycles|unused|env> [--lines N]\n' +
       '              | conform fixed <standard> <path> [--breach "…"] | conform measure [--json] [--lines N]\n' +
+      '              | conform moved [--base ref] | designs moved [--base ref]\n' +
       '              | designs evidence <story> <screen file or name> <state> <screenshot.png>\n' +
       '              | worktrees [--json] | worktrees release|discard <branch> | worktrees prune [--quiet]\n' +
       '              | approve <name>... --reason "…" [--lane name]   [--config file]\n' +

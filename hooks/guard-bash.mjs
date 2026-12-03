@@ -32,7 +32,8 @@ import { block, start } from './lib/hook.mjs';
 import { CONFIG_FILE, committedConfig } from './lib/config.mjs';
 import { BASELINE_FILE, baselineShrinks } from './lib/baseline.mjs';
 import { laneOfBranch, storyOfBranch, teamOf, teamProvider, whoami } from './lib/team.mjs';
-import { entryProblems, freshEntries, readRegister } from './lib/designs.mjs';
+import { entryProblems, freshEntries, readRegister, registerFollows } from './lib/designs.mjs';
+import { movedOnBranch } from './lib/moves.mjs';
 import { globToRegExp, matchesAny } from './lib/glob.mjs';
 import { noteBefore } from './lane-audit.mjs';
 import { historyWrites, storyMerges } from './lib/queue.mjs';
@@ -591,6 +592,13 @@ function committedFiles() {
   return { files: [...new Set([...staged, ...added, ...removed, ...reset])], gone, git };
 }
 
+/**
+ * The paths each file of the checkout had before the branch moved it: where the branch left its base,
+ * at each commit since and at its last, since what's recorded of a file may be under any of them.
+ */
+let movesHere = null;
+const movedHere = () => (movesHere ??= movedOnBranch(root, config.branches.protected[0]).was);
+
 /** The approval log's last entry for each file, as the checkout has the log. */
 function lastEntries(root) {
   const last = new Map();
@@ -705,11 +713,26 @@ function recordApprovals() {
     if (arrivesWithMerge(root, file, { staged: true })) continue;
     // CONF-5: a baseline with entries only taken out (a breach fixed) excuses nothing new: anyone
     // commits it. Both what's staged and what a later `git add` in the command would stage count.
+    // CONF-10: so does one that puts a breach under the path the branch moved its file to. One the
+    // commit holds as HEAD has it is there by a reset (#76), which commits what HEAD's own commit
+    // changed: that isn't judged here as a change that shrinks.
     if (file === BASELINE_FILE) {
       const head = git('show', `HEAD:${file}`);
+      const staged = git('show', `:${file}`);
       const now = existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '';
-      if (head && baselineShrinks(head, git('show', `:${file}`)) && baselineShrinks(head, now))
+      const shrinks = (was) =>
+        baselineShrinks(head, staged, was) && baselineShrinks(head, now, was);
+      if (head && (staged !== head || now !== head) && (shrinks() || shrinks(movedHere())))
         continue;
+    }
+    // HAND-13: a register that only gives the screens the branch moved their new paths approves
+    // nothing new: anyone commits it.
+    if (file === config.designGate?.register) {
+      const head = git('show', `HEAD:${file}`);
+      const staged = git('show', `:${file}`);
+      const now = existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '';
+      const follows = (text) => text === head || registerFollows(head, text, movedHere());
+      if (head && (staged !== head || now !== head) && follows(staged) && follows(now)) continue;
     }
     // A weakened standards file is the person's even where the config doesn't protect it.
     const entry =
