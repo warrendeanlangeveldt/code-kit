@@ -2,7 +2,15 @@
 // the baseline and the packages a command adds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -4347,6 +4355,37 @@ test('ONB-8 the instructions version is raised whenever what they say changes', 
     { version: 16, rendered: 'be8dc80aca6cdce21824211bd685bdd952422325938627aba3cd482aacef1402' },
     'The instructions changed: raise INSTRUCTIONS_VERSION in hooks/lib/instructions.mjs, then set this version and hash.',
   );
+});
+
+// A value that isn't quoted ends at ": " (YAML reads a nested mapping) or " #" (a comment). A strict
+// parser then refuses the frontmatter and the skill doesn't load (#148).
+test("every skill's frontmatter is a name and a description any YAML parser reads", () => {
+  const skills = join(dirname(fileURLToPath(import.meta.url)), '../skills');
+  for (const skill of readdirSync(skills)) {
+    const front = readFileSync(join(skills, skill, 'SKILL.md'), 'utf8').match(
+      /^---\n([\s\S]*?)\n---\n/,
+    );
+    assert.ok(front, `skills/${skill}/SKILL.md has no frontmatter`);
+    const fields = {};
+    for (const line of front[1].split('\n')) {
+      const [, key, value] = line.match(/^([a-z][\w-]*): (\S.*)$/) ?? [];
+      assert.ok(key, `skills/${skill}/SKILL.md: "${line.slice(0, 60)}" isn't a "key: value" line`);
+      const at = value.search(/: | #|:$/);
+      assert.equal(
+        at,
+        -1,
+        `skills/${skill}/SKILL.md: ${key} isn't quoted, so YAML ends it at "${value.slice(Math.max(0, at - 30), at + 2)}". Reword it without ": " or " #".`,
+      );
+      assert.doesNotMatch(
+        value,
+        /^[[\]{}>|*&!%@`"'#,?-]/,
+        `skills/${skill}/SKILL.md: ${key} opens with a character YAML reads as its own`,
+      );
+      fields[key] = value;
+    }
+    assert.equal(fields.name, skill);
+    assert.ok(fields.description, `skills/${skill}/SKILL.md has no description`);
+  }
 });
 
 test('a moved file keeps what is recorded of it: its breaches, its design and its screenshots', async () => {
