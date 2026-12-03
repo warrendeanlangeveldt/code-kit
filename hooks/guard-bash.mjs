@@ -815,6 +815,8 @@ ${approvalHowTo(TESTS_APPROVAL, actor, root, 'weakening tests in one commit', pe
         reason: granted.reason,
         grantedAt: granted.grantedAt,
         weakened: w.reasons,
+        // A test the branch moved: the path the base has it at, which verify may know it by.
+        ...(w.from ? { movedFrom: w.from } : {}),
       });
     useApproval(root, TESTS_APPROVAL, actor);
   }

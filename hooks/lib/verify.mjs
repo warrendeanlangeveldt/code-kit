@@ -484,9 +484,14 @@ export function verifyBranch({
         );
   }
 
-  // REG-2: a test weakened on the branch needs the person's `tests` approval, logged by the commit.
+  // REG-2: a test weakened on the branch needs the person's `tests` approval, logged by the commit. A
+  // test the branch moved is logged under the path it had at that commit, with the base's (`movedFrom`).
   for (const w of branchWeakenings(root, from, config)) {
-    const approved = entries.some((e) => e.file === w.file && e.approval === TESTS_APPROVAL);
+    const paths = [w.file, w.from].filter(Boolean);
+    const approved = entries.some(
+      (e) =>
+        e.approval === TESTS_APPROVAL && (paths.includes(e.file) || paths.includes(e.movedFrom)),
+    );
     if (!approved)
       found.tests.push(
         `${w.file} ${w.reasons.join(', and ')}. A weakened test can hide a regression, so it needs the person's tests approval, which the commit records in ${APPROVAL_LOG}. Restore the test and fix the code, or ask the person.`,
