@@ -2,7 +2,15 @@
 // the baseline and the packages a command adds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5101,14 +5109,25 @@ test('CLOUD-16 the hosted provider’s part on a machine: what a session is star
     sh: machineSays(''),
   };
   assert.equal(machine.pair(given), true);
+  // npm 12 installs no package from an address, so it's fetched to a file and installed from there.
+  const file = ran[0].match(/ -o (\S+code-kit-companion\.tgz) /)?.[1];
+  assert.ok(file, ran[0]);
   assert.deepEqual(ran, [
-    'npm install -g https://hub.example/companion/code-kit-companion.tgz',
+    `curl -fsSL -o ${file} https://hub.example/companion/code-kit-companion.tgz`,
+    `npm install -g ${file}`,
     `${at} setup --hub https://hub.example --workspace /home/kim/projects --name ck-app-1a2b3c4d --machine acme/app`,
   ]);
-  // An install that fails pairs nothing.
+  assert.equal(existsSync(dirname(file)), false, 'the fetched package is taken away');
+  // A fetch that fails pairs nothing, nor does an install that fails.
   ran.length = 0;
   assert.equal(machine.pair({ ...given, typed: (cmd) => (ran.push(cmd), 1) }), false);
-  assert.deepEqual(ran, ['npm']);
+  assert.deepEqual(ran, ['curl']);
+  ran.length = 0;
+  assert.equal(
+    machine.pair({ ...given, typed: (cmd) => (ran.push(cmd), cmd === 'npm' ? 1 : 0) }),
+    false,
+  );
+  assert.deepEqual(ran, ['curl', 'npm']);
   assert.match(machine.offer(url), /installs the hub's companion from https:\/\/hub\.example/);
 });
 

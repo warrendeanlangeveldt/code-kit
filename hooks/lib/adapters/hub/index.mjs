@@ -4,6 +4,8 @@
 // state on disk) and the person's sign-in. In preview (HUBR-8): nothing outside this folder names it,
 // and code-kit only says its name for a project whose config does.
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recordPresence, startDaemon, stopDaemon } from './client.mjs';
@@ -25,7 +27,17 @@ const machine = {
   offer: (url) =>
     `Paired, the hub shows this machine on the project's Cloud page, and starts and stops work here when you ask it to. Pairing installs the hub's companion from ${url} and shows a code, which you confirm on the hub as the person who created the machine. The companion tells the hub what the machine says of itself and takes its commands. Your sign-ins stay on the machine.`,
   pair({ url, name, workspace, remote, typed, sh }) {
-    if (typed('npm', ['install', '-g', `${url}/companion/${COMPANION}.tgz`]) !== 0) return false;
+    // npm 12 fetches no package from an address (its allow-remote is none), and installs one from a file:
+    // so the package is fetched first, and installed from where it was put.
+    const dir = mkdtempSync(join(tmpdir(), `${COMPANION}-`));
+    const file = join(dir, `${COMPANION}.tgz`);
+    try {
+      if (typed('curl', ['-fsSL', '-o', file, `${url}/companion/${COMPANION}.tgz`]) !== 0)
+        return false;
+      if (typed('npm', ['install', '-g', file]) !== 0) return false;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     const command = installed(sh);
     if (!command) return false;
     const repository = remote.match(/^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?$/)?.[1];
