@@ -2,6 +2,7 @@
 // adopted with its breaches recorded in the baseline, file by file, so new code is held to it while the
 // old is refactored: in a conformance milestone of its own (CONF-4), and in every file a story changes
 // (CONF-5). Like the layers' baseline, the breaches only shrink, except for a standard the branch adopts.
+// A breach stays with its file when a branch moves it (CONF-10, moves.mjs).
 import { posix } from 'node:path';
 import {
   brokenLayerRule,
@@ -128,15 +129,55 @@ export function adoptedStandards(beforeText, afterText) {
   );
 }
 
-/** CONF-2: the breaches recorded since `before` for standards the branch doesn't adopt, as sentences. */
-export function breachesGained(before, after, adopted, file) {
+/**
+ * CONF-2: the breaches recorded since `before` for standards the branch doesn't adopt, as sentences.
+ * CONF-10: one a file had under a path the branch moved it from (`was(file)`, its earlier paths) isn't
+ * gained: it came with the file.
+ */
+export function breachesGained(before, after, adopted, file, was = () => []) {
+  const had = (b) =>
+    [b.file, ...was(b.file)].some((f) => (before[b.id]?.[f] ?? []).includes(b.breach));
   return breachList(after)
-    .filter((b) => !adopted.has(b.id) && !(before[b.id]?.[b.file] ?? []).includes(b.breach))
+    .filter((b) => !adopted.has(b.id) && !had(b))
     .map(
       (b) =>
         `${file} gained a breach of ${b.id} in ${b.file} (${b.breach}); breaches only shrink, except for a standard the branch adopts with the person's standards approval. Fix the code instead.`,
     );
 }
+
+/**
+ * CONF-10: the recorded breaches of files a branch moved that are still under the path each had:
+ * [{ id, file, to, breach }]. `to` maps each path a file had to the path it has now (moves.mjs).
+ */
+export function strandedBreaches(breaches, to) {
+  return breachList(breaches)
+    .filter((b) => to.has(b.file))
+    .map((b) => ({ ...b, to: to.get(b.file) }));
+}
+
+/**
+ * CONF-10: the breaches with each moved file's under its new path: { breaches, carried, done }. A
+ * breach the move itself fixes ("… [move: <where it went>]", CONF-9) is taken out, in `done`.
+ */
+export function followMoves(breaches, to) {
+  let out = breaches;
+  const carried = [];
+  const done = [];
+  for (const b of strandedBreaches(breaches, to)) {
+    out = withoutBreach(out, b.id, b.file, b.breach).breaches;
+    const reshape = reshapeOf(b.breach);
+    if (reshape?.kind === 'move' && reshape.to[0] === b.to) done.push(b);
+    else {
+      out = withBreach(out, b.id, b.to, b.breach);
+      carried.push(b);
+    }
+  }
+  return { breaches: out, carried, done };
+}
+
+/** CONF-10: what verify says of a moved file's breaches still under its old path. */
+export const strandedWords = (b, baselineFile, cli = 'code-kit') =>
+  `${baselineFile} records ${b.file} breaking ${b.id}, and this branch moved it to ${b.to}: run \`node "${cli}" conform moved\` and commit the baseline with it, so the breach stays with the file.`;
 
 /**
  * CONF-5: the breaches the base recorded in files the branch changes that the branch still records:
@@ -201,8 +242,11 @@ export function conformance(standards, breaches, stories = []) {
   });
 }
 
-/** The conformance problems: breaches of a standard the file doesn't have, and of files gone. */
-export function conformProblems(standards, breaches, exists) {
+/**
+ * The conformance problems: breaches of a standard the file doesn't have, and of files gone.
+ * `wentTo(file)` is where the branch moved a file that's gone, or null (CONF-10).
+ */
+export function conformProblems(standards, breaches, exists, wentTo = () => null) {
   const ids = new Set(standards.map((s) => s.id));
   const problems = [];
   for (const [id, files] of Object.entries(breaches)) {
@@ -210,11 +254,15 @@ export function conformProblems(standards, breaches, exists) {
       problems.push(
         `breaches are recorded for ${id}, which the standards don't have: take them out with conform fixed, or add the standard`,
       );
-    for (const file of Object.keys(files))
-      if (!exists(file))
-        problems.push(
-          `${file} no longer exists, but breaches of ${id} are recorded for it: run conform fixed ${id} ${file}`,
-        );
+    for (const file of Object.keys(files)) {
+      if (exists(file)) continue;
+      const to = wentTo(file);
+      problems.push(
+        to
+          ? `${file} moved to ${to}, and its breaches of ${id} are still recorded under ${file}: run conform moved, which keeps them with the file`
+          : `${file} no longer exists, but breaches of ${id} are recorded for it: run conform fixed ${id} ${file}`,
+      );
+    }
   }
   return problems;
 }

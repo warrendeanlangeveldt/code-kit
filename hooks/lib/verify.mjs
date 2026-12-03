@@ -19,6 +19,8 @@ import {
   breachesGained,
   breachesOf,
   storyLeft,
+  strandedBreaches,
+  strandedWords,
   touchedBreaches,
   touchedWords,
 } from './conform.mjs';
@@ -27,7 +29,15 @@ import { runChecks } from './checks.mjs';
 import { CONFIG_FILE } from './config.mjs';
 import { COST_APPROVAL, overBudget, overWords, registerFile } from './costs.mjs';
 import { isDependencyFile } from './dependencies.mjs';
-import { entryProblems, freshEntries, readRegister, statesWithoutEvidence } from './designs.mjs';
+import {
+  entryProblems,
+  freshEntries,
+  readRegister,
+  registerFollows,
+  statesWithoutEvidence,
+  strandedEntries,
+} from './designs.mjs';
+import { movedByCommits, movedSince, movesOf } from './moves.mjs';
 import { evidenceRecords } from './reviews.mjs';
 import { storyOfBranch } from './teamfacts.mjs';
 import { literalPath, matchesAny } from './glob.mjs';
@@ -251,6 +261,8 @@ export function verifyBranch({
   const from = git(root, 'merge-base', base, 'HEAD').trim();
   const changed = branchChanges(root, base);
   const present = changed.filter((f) => existsSync(join(root, f)));
+  // The files the branch moved: what's recorded of each under the path it had is still its own.
+  const { was, to: movedTo } = movesOf(root, movedSince(root, from), movedByCommits(root, from));
   const found = {
     ownership: [],
     protected: [],
@@ -275,9 +287,19 @@ export function verifyBranch({
       found.ownership.push(`${f} may hold secrets; secrets never go in the repository.`);
     if (f === APPROVAL_LOG) continue;
     // CONF-5: a baseline with entries only taken out excuses nothing new, so any branch may change it.
+    // CONF-10: nor does one that puts a breach under the path the branch moved its file to.
     if (
       f === BASELINE_FILE &&
-      baselineShrinks(showAt(root, from, f) ?? '', showAt(root, 'HEAD', f) ?? '')
+      baselineShrinks(showAt(root, from, f) ?? '', showAt(root, 'HEAD', f) ?? '', was)
+    )
+      continue;
+    // HAND-13: a register that only gives the screens the branch moved their new paths approves nothing
+    // new, against where the branch left the base or the base as it is now (merged in since).
+    if (
+      f === config.designGate?.register &&
+      [from, base].some((ref) =>
+        registerFollows(showAt(root, ref, f) ?? '', showAt(root, 'HEAD', f) ?? '', was),
+      )
     )
       continue;
     const guarded = protectedEntry(f, config);
@@ -356,7 +378,8 @@ export function verifyBranch({
         baseline,
       ),
     );
-    const screen = screenProblem(f, root, config);
+    // HAND-13: a screen the branch moved has the design approved for it where it was.
+    const screen = screenProblem(f, root, config, was);
     if (screen) found.design.push(screen.split('\n')[0]);
   }
 
@@ -391,28 +414,43 @@ export function verifyBranch({
       if (fresh.has(e) || files.some((f) => touched.has(f)))
         found.design.push(...entryProblems(root, e, config.docs?.specs));
     }
+    // HAND-13: the register follows a screen the branch moves, so the next branch finds its design.
+    for (const { entry, to } of strandedEntries(entries, movedTo))
+      found.design.push(
+        `${register} names ${entry.file}${entry.screen ? ` (${entry.screen})` : ''}, which this branch moved to ${to}: run \`code-kit designs moved\` and commit the register with it, so the approved design stays with its screen.`,
+      );
     // HAND-7: a lane's branch that builds screens has the review's screenshot of each approved state.
     const name = branch ?? currentBranchOf(root);
     if (lane && lane !== 'lead' && name) {
       const records = evidenceRecords(root, name);
       if (records === null) evidenceUnchecked = true;
       else {
-        const current = (r) =>
+        // Unchanged since the screenshot: the same content, at the path it had then and the one it has now.
+        const current = (r, file) =>
           Boolean(r.sha) &&
           spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', r.sha, 'HEAD']).status ===
             0 &&
-          spawnSync('git', [
-            '-C',
-            root,
-            'diff',
-            '--quiet',
-            r.sha,
-            'HEAD',
-            '--',
-            literalPath(r.file),
-          ]).status === 0;
+          (r.file === file
+            ? spawnSync('git', [
+                '-C',
+                root,
+                'diff',
+                '--quiet',
+                r.sha,
+                'HEAD',
+                '--',
+                literalPath(r.file),
+              ]).status === 0
+            : blobAt(root, r.sha, r.file) !== null &&
+              blobAt(root, r.sha, r.file) === blobAt(root, 'HEAD', file));
         const story = storyOfBranch(name) ?? name;
-        for (const { entry, state } of statesWithoutEvidence(entries, present, records, current))
+        for (const { entry, state } of statesWithoutEvidence(
+          entries,
+          present,
+          records,
+          current,
+          was,
+        ))
           found.evidence.push(
             `${entry.screen ?? entry.file}'s ${state.name} state (${entry.file}) has no screenshot from the review beside its design (${state.image}). The review takes one of the built state at ${state.viewport ?? "the design's viewport"} and records it: code-kit designs evidence ${story} ${entry.file} ${state.name} <screenshot.png>.`,
           );
@@ -457,9 +495,16 @@ export function verifyBranch({
         baseline.standards,
         adoptedStandards(stdText(from), stdText('HEAD')),
         BASELINE_FILE,
+        was,
       ),
     );
   }
+
+  // CONF-10: a breach stays with the file the branch moves, under its new path.
+  const stranded = new Map(
+    strandedBreaches(baseline.standards, movedTo).map((b) => [`${b.id}\0${b.file}`, b]),
+  );
+  for (const b of stranded.values()) found.standards.push(strandedWords(b, BASELINE_FILE));
 
   // CONF-5: a branch that changes a file the baseline records breaking a standard fixes it too.
   for (const b of touchedBreaches(breachesBefore, baseline.standards, present))
@@ -484,9 +529,14 @@ export function verifyBranch({
         );
   }
 
-  // REG-2: a test weakened on the branch needs the person's `tests` approval, logged by the commit.
+  // REG-2: a test weakened on the branch needs the person's `tests` approval, logged by the commit. A
+  // test the branch moved is logged under the path it had at that commit, with the base's (`movedFrom`).
   for (const w of branchWeakenings(root, from, config)) {
-    const approved = entries.some((e) => e.file === w.file && e.approval === TESTS_APPROVAL);
+    const paths = [w.file, w.from].filter(Boolean);
+    const approved = entries.some(
+      (e) =>
+        e.approval === TESTS_APPROVAL && (paths.includes(e.file) || paths.includes(e.movedFrom)),
+    );
     if (!approved)
       found.tests.push(
         `${w.file} ${w.reasons.join(', and ')}. A weakened test can hide a regression, so it needs the person's tests approval, which the commit records in ${APPROVAL_LOG}. Restore the test and fix the code, or ask the person.`,

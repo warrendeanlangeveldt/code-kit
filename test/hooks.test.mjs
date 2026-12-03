@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -5624,6 +5625,149 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
       ),
       0,
     );
+
+    // HAND-13: a screen a branch moves keeps its approved design.
+    e.git('checkout', '-q', 'main');
+    ePut(
+      list.file,
+      'export default function Bookings() {\n  return "each booking, with its date and who made it";\n}\n',
+    );
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'the bookings list, built');
+    e.git('checkout', '-q', '-b', 'web/st-5');
+    ePut(
+      '.claude/state/spec-check/web_st-5.md',
+      '| Requirement | Status |\n| --- | --- |\n| BOOK-1 | planned |\n',
+    );
+    const there = 'apps/office/app/reservations/page.tsx';
+    const asWeb = (name, input) =>
+      spawnSync('node', [join(hooks, name)], {
+        input: JSON.stringify({ cwd: e.dir, agent_type: 'web-engineer', ...input }),
+        env: { ...process.env, CLAUDE_PROJECT_DIR: e.dir },
+        encoding: 'utf8',
+      });
+    const eWrite = (rel) =>
+      asWeb('guard-paths.mjs', { tool_input: { file_path: join(e.dir, rel) } });
+    const designProblems = () => eJson('verify', '--base', 'main', '--no-checks').found;
+    const registerNow = () =>
+      JSON.parse(readFileSync(join(e.dir, 'design/approved-screens.json'), 'utf8')).screens;
+    expect(
+      'HAND-13 a screen written anew has no design, and the refusal says a moved one keeps its own',
+      eWrite(there),
+      2,
+      'move its file (`git mv`) rather than writing a new one',
+    );
+    mkdirSync(join(e.dir, 'apps/office/app/reservations'), { recursive: true });
+    e.git('mv', list.file, there);
+    expect('HAND-13 the lane writes a screen it moved: its design came with it', eWrite(there), 0);
+    expect('HAND-13 and the move is the lane’s to make', asWeb('lane-audit.mjs', {}), 0);
+    e.git('commit', '-q', '-m', 'ST-5 bookings are reservations');
+    const strandedDesign = designProblems().design;
+    expect(
+      'HAND-13 verify takes the moved screen as designed, and says the register still names where it was',
+      truth(
+        strandedDesign.length === 1 &&
+          strandedDesign[0].includes(
+            `design/approved-screens.json names ${list.file} (Bookings list), which this branch moved to ${there}`,
+          ) &&
+          strandedDesign[0].includes('code-kit designs moved'),
+        JSON.stringify(strandedDesign),
+      ),
+      0,
+    );
+    expect(
+      'HAND-13 designs moved gives the entry its screen’s new path',
+      eKit('designs', 'moved'),
+      0,
+    );
+    expect(
+      '… and changes nothing else of the register',
+      truth(
+        JSON.stringify(registerNow()) === JSON.stringify([{ ...list, file: there }, detail]),
+        JSON.stringify(registerNow()),
+      ),
+      0,
+    );
+    expect(
+      'HAND-13 the audit after designs moved leaves the lane its register',
+      asWeb('lane-audit.mjs', {}),
+      0,
+    );
+    expect(
+      'HAND-13 the lane commits a register that only follows its move, though the register is the person’s',
+      eHook('git commit -am "the register follows the move"', 'web-engineer'),
+      0,
+    );
+    e.git('commit', '-q', '-am', 'the register follows the move');
+    const followedDesign = designProblems();
+    expect(
+      'HAND-13 and verify accepts it, with no approval logged for the register',
+      truth(
+        followedDesign.design.length === 0 &&
+          followedDesign.protected.length === 0 &&
+          followedDesign.ownership.length === 0,
+        JSON.stringify(followedDesign),
+      ),
+      0,
+    );
+    expect(
+      'HAND-13 the review compares the moved screen where it is now',
+      truth(
+        followedDesign.evidence.length === 2 &&
+          followedDesign.evidence[0].includes(`designs evidence ST-5 ${there} default`),
+        JSON.stringify(followedDesign.evidence),
+      ),
+      0,
+    );
+    eKit('designs', 'evidence', 'web/st-5', there, 'default', shot);
+    eKit('designs', 'evidence', 'web/st-5', there, 'empty', shot);
+    expect(
+      'HAND-13 with both states compared there, verify reports none',
+      truth(designProblems().evidence.length === 0, JSON.stringify(designProblems().evidence)),
+      0,
+    );
+    // Moved again, unchanged: the screenshots taken of it still stand.
+    const thereNow = 'apps/office/app/reservations/all/page.tsx';
+    mkdirSync(join(e.dir, 'apps/office/app/reservations/all'), { recursive: true });
+    e.git('mv', there, thereNow);
+    eKit('designs', 'moved');
+    e.git('commit', '-q', '-am', 'ST-5 all the reservations');
+    const movedAgain = designProblems();
+    expect(
+      'HAND-13 a screen moved unchanged since its screenshots keeps them',
+      truth(
+        registerNow()[0].file === thereNow &&
+          movedAgain.design.length === 0 &&
+          movedAgain.evidence.length === 0,
+        JSON.stringify(movedAgain),
+      ),
+      0,
+    );
+    ePut(thereNow, 'export default function Reservations() {\n  return "changed";\n}\n');
+    e.git('commit', '-q', '-am', 'ST-5 changed after the review');
+    expect(
+      'HAND-13 and one changed since is compared again',
+      truth(designProblems().evidence.length === 2, JSON.stringify(designProblems().evidence)),
+      0,
+    );
+    // A register change that does more than follow a move is the person's, as before.
+    eRegister([
+      { ...list, file: thereNow },
+      { ...detail, screen: 'Booking, in detail' },
+    ]);
+    expect(
+      'HAND-13 the audit reports a register changed beyond the move',
+      asWeb('lane-audit.mjs', {}),
+      2,
+      'design/approved-screens.json',
+    );
+    expect(
+      'HAND-13 a register changed beyond the move still needs the design approval',
+      eHook('git commit -am "more than the move"', 'web-engineer'),
+      2,
+      'design/approved-screens.json',
+    );
+    e.git('checkout', '-q', '--', 'design/approved-screens.json');
   }
 
   // --- MQ-7: branches that only land together merge as a group ----------------------------------
@@ -11097,6 +11241,137 @@ else process.exit(1);
       truth(!said(gVerify()).includes('Weakened tests')),
       0,
     );
+    // REG-2 (#172): a test the branch moved is still the base's where it went. The commit hook and
+    // verify pair it the same way, so what verify flags there, a commit can have approved and logged.
+    const logOf = () =>
+      (existsSync(join(g.dir, '.claude/approval-log.jsonl'))
+        ? readFileSync(join(g.dir, '.claude/approval-log.jsonl'), 'utf8')
+        : ''
+      )
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    const fewer = twoCases.replace('assert.ok(true); ', '');
+    gPut('apps/office/sub.test.mjs', fewer);
+    res = gBash('git add -A && git commit -m cut', 'web-engineer');
+    expect(
+      'REG-2 a later commit that weakens a test the branch moved is refused, at its new path',
+      truth(
+        res.status === 2 &&
+          res.stderr.includes('apps/office/sub.test.mjs is a weakened test') &&
+          res.stderr.includes('1 fewer assertion'),
+        res.stderr,
+      ),
+      0,
+    );
+    gCommit('ST-7 cut outside the hooks');
+    res = gVerify();
+    expect(
+      'REG-2 verify flags it there when no commit logged an approval',
+      truth(said(res).includes('apps/office/sub.test.mjs has 1 fewer assertion'), said(res)),
+      0,
+    );
+    g.git('reset', '-q', '--hard', 'HEAD~1');
+    gPut('apps/office/sub.test.mjs', fewer);
+    gPut('.claude/approvals/web/tests', 'That assertion checked nothing');
+    res = gBash('git add -A && git commit -m cut', 'web-engineer');
+    expect(
+      "REG-2 with the approval the commit logs it at its new path, with the base's",
+      truth(
+        res.status === 0 &&
+          logOf().some(
+            (e) =>
+              e.approval === 'tests' &&
+              e.file === 'apps/office/sub.test.mjs' &&
+              e.movedFrom === 'apps/office/old.test.mjs' &&
+              e.weakened?.[0]?.includes('fewer assertion'),
+          ),
+        res.stderr + JSON.stringify(logOf()),
+      ),
+      0,
+    );
+    gCommit('ST-7 cut with approval');
+    res = gVerify();
+    expect(
+      'REG-2 and verify accepts the moved test the log shows approved',
+      truth(!said(res).includes('Weakened tests'), said(res)),
+      0,
+    );
+    expect(
+      "REG-2 deleting a test the branch moved is refused: it's the base's, not one the branch added",
+      gBash('git rm -q apps/office/sub.test.mjs && git commit -m drop', 'web-engineer'),
+      2,
+      'apps/office/sub.test.mjs is a weakened test (it deletes the test file',
+    );
+    // Moved again after its approval: verify knows it by the path the base has it at.
+    g.git('mv', 'apps/office/sub.test.mjs', 'apps/office/again.test.mjs');
+    expect(
+      'REG-2 moving it on, unchanged, is not refused',
+      gBash('git commit -m "move again"', 'web-engineer'),
+      0,
+    );
+    g.git('commit', '-q', '-m', 'ST-7 move again');
+    res = gVerify();
+    expect(
+      'REG-2 and its approval still stands where it went next',
+      truth(!said(res).includes('Weakened tests'), said(res)),
+      0,
+    );
+
+    // Moved and weakened in one commit: refused at the new path, where verify would flag it.
+    g.git('checkout', '-q', 'main');
+    g.git('checkout', '-q', '-b', 'web/st-70');
+    g.git('mv', 'apps/office/old.test.mjs', 'apps/office/moved.test.mjs');
+    gPut('apps/office/moved.test.mjs', fewer);
+    res = gBash('git add -A && git commit -m "move and cut"', 'web-engineer');
+    expect(
+      'REG-2 a test moved and weakened in one commit is refused, at its new path',
+      truth(
+        res.status === 2 &&
+          res.stderr.includes('apps/office/moved.test.mjs is a weakened test') &&
+          res.stderr.includes('1 fewer assertion'),
+        res.stderr,
+      ),
+      0,
+    );
+    gPut('.claude/approvals/web/tests', 'That assertion checked nothing');
+    res = gBash('git add -A && git commit -m "move and cut"', 'web-engineer');
+    gCommit('ST-70 move and cut with approval');
+    const movedVerify = gVerify();
+    expect(
+      'REG-2 approved, it is logged there and verify accepts the branch',
+      truth(
+        res.status === 0 &&
+          logOf().some(
+            (e) =>
+              e.approval === 'tests' &&
+              e.branch === 'web/st-70' &&
+              e.file === 'apps/office/moved.test.mjs' &&
+              e.movedFrom === 'apps/office/old.test.mjs',
+          ) &&
+          !existsSync(join(g.dir, '.claude/approvals/web/tests')) &&
+          !said(movedVerify).includes('Weakened tests'),
+        res.stderr + said(movedVerify),
+      ),
+      0,
+    );
+    // A snapshot that moves with its test, unchanged, isn't a deleted snapshot.
+    mkdirSync(join(g.dir, 'apps/office/sub/__snapshots__'), { recursive: true });
+    g.git('mv', 'apps/office/__snapshots__/old.snap', 'apps/office/sub/__snapshots__/old.snap');
+    expect(
+      'REG-2 a snapshot moved unchanged is not refused as deleted',
+      gBash('git commit -m "move the snapshot"', 'web-engineer'),
+      0,
+    );
+    g.git('commit', '-q', '-m', 'ST-70 move the snapshot');
+    gPut('apps/office/sub/__snapshots__/old.snap', 'rewritten\n');
+    expect(
+      'REG-2 and rewriting it where it went is refused',
+      gBash('git add -A && git commit -m "rewrite"', 'web-engineer'),
+      2,
+      'apps/office/sub/__snapshots__/old.snap is a weakened test (it rewrites a snapshot)',
+    );
+    g.git('checkout', '-q', '--', '.');
   }
 
   // --- verify: a file the branch holds exactly as the base now does isn't the branch's change -----
@@ -12192,6 +12467,13 @@ else process.exit(1);
     const baselineNow = () =>
       JSON.parse(readFileSync(join(c.dir, '.claude/code-kit.baseline.json'), 'utf8'));
     const verifyNow = () => cKit('verify', '--base', 'main', '--no-checks');
+    // What the audit after a lane's shell command says of the checkout's uncommitted changes.
+    const cAudit = (agent) =>
+      spawnSync('node', [join(hooks, 'lane-audit.mjs')], {
+        input: JSON.stringify({ cwd: c.dir, agent_type: agent }),
+        env: { ...process.env, CLAUDE_PROJECT_DIR: c.dir },
+        encoding: 'utf8',
+      });
     put('apps/office/src/orders.ts', 'export const orders = () => db.query("orders");\n');
     put('apps/office/src/list.ts', 'export const list = () => db.query("list");\n');
     put('packages/domain/rules.ts', 'export const rule = () => db.query("rules");\n');
@@ -12363,6 +12645,15 @@ else process.exit(1);
       cKit('conform', 'fixed', 'PAT-1', 'apps/office/src/orders.ts'),
       0,
     );
+    put(
+      '.claude/state/spec-check/web_st-7.md',
+      '| Requirement | Status |\n| --- | --- |\n| none | refactor |\n',
+    );
+    expect(
+      'CONF-5 the audit after conform fixed leaves the lane its baseline with only a breach taken out',
+      cAudit('web-engineer'),
+      0,
+    );
     expect(
       'CONF-5 the lane commits the baseline with only its breach taken out, though the kit is the lead’s',
       cCommit('web-engineer'),
@@ -12380,6 +12671,12 @@ else process.exit(1);
     );
     // CONF-2: a breach recorded anywhere but the adopting branch is refused.
     cKit('conform', 'record', 'PAT-1', 'apps/office/src/list.ts', '--breach', 'line 1: queries it');
+    expect(
+      'CONF-2 the audit reports a baseline a lane’s command grew',
+      cAudit('web-engineer'),
+      2,
+      'code-kit.baseline.json',
+    );
     expect(
       'CONF-2 a lane growing the baseline is refused at the commit',
       cCommit('web-engineer'),
@@ -12425,6 +12722,139 @@ else process.exit(1);
     expect(
       'CONF-4 conform --story says what is left',
       truth(/packages\/domain\/rules\.ts: PAT-1/.test(cKit('conform', '--story', 'ST-2').stdout)),
+      0,
+    );
+    c.git('checkout', '-q', 'main');
+
+    // CONF-10: a breach stays with the file a branch moves.
+    c.git('checkout', '-q', '-b', 'web/st-8');
+    const ordersThere = 'apps/office/src/orders/list.ts';
+    mkdirSync(join(c.dir, 'apps/office/src/orders'), { recursive: true });
+    c.git('mv', 'apps/office/src/orders.ts', ordersThere);
+    c.git('commit', '-q', '-m', 'orders in a folder of their own');
+    const strandedNow = verifyNow();
+    expect(
+      'CONF-10 verify says the baseline still names the path a moved file had, and how it follows',
+      truth(
+        strandedNow.status === 1 &&
+          strandedNow.stdout.includes(
+            `code-kit.baseline.json records apps/office/src/orders.ts breaking PAT-1, and this branch moved it to ${ordersThere}`,
+          ) &&
+          strandedNow.stdout.includes('conform moved'),
+        strandedNow.stdout,
+      ),
+      0,
+    );
+    expect(
+      'CONF-10 conform says the file moved, not that it is gone',
+      truth(
+        cKit('conform').stdout.includes(
+          `apps/office/src/orders.ts moved to ${ordersThere}, and its breaches of PAT-1 are still recorded under apps/office/src/orders.ts: run conform moved`,
+        ),
+        cKit('conform').stdout,
+      ),
+      0,
+    );
+    const breachesAt = (file) => baselineNow().standards?.['PAT-1']?.[file] ?? null;
+    expect('CONF-10 conform moved puts the breach under the new path', cKit('conform', 'moved'), 0);
+    expect(
+      '… in the words it had, and nowhere else',
+      truth(
+        breachesAt(ordersThere)?.join() === 'line 1: queries the database itself' &&
+          breachesAt('apps/office/src/orders.ts') === null,
+        JSON.stringify(baselineNow()),
+      ),
+      0,
+    );
+    put(
+      '.claude/state/spec-check/web_st-8.md',
+      '| Requirement | Status |\n| --- | --- |\n| none | refactor |\n',
+    );
+    expect(
+      'CONF-10 the audit after conform moved leaves the lane its baseline',
+      cAudit('web-engineer'),
+      0,
+    );
+    expect(
+      'CONF-10 the lane commits a baseline that only follows its move, though the kit is the lead’s',
+      cCommit('web-engineer'),
+      0,
+    );
+    c.git('commit', '-q', '-am', 'the baseline follows the move');
+    const followedNow = verifyNow();
+    expect(
+      'CONF-10 and verify accepts it: the breach came with the file, and the baseline is anyone’s',
+      truth(
+        !/gained a breach/.test(followedNow.stdout) &&
+          !/code-kit\.baseline\.json/.test(followedNow.stdout),
+        followedNow.stdout,
+      ),
+      0,
+    );
+    expect(
+      'CONF-10 with nothing moved since, conform moved changes nothing and says what counts as a move',
+      truth(
+        /No breach is recorded under a path this branch moved/.test(
+          cKit('conform', 'moved').stdout,
+        ),
+      ),
+      0,
+    );
+    // Moved again, on disk only, from a path neither the base nor the checkout has.
+    const ordersAgain = 'apps/office/src/orders/all.ts';
+    renameSync(join(c.dir, ordersThere), join(c.dir, ordersAgain));
+    expect(
+      'CONF-10 a file moved again and not committed yet is followed from the path in between',
+      truth(
+        cKit('conform', 'moved').status === 0 &&
+          breachesAt(ordersAgain)?.length === 1 &&
+          breachesAt(ordersThere) === null,
+        JSON.stringify(baselineNow()),
+      ),
+      0,
+    );
+    expect('CONF-10 and the lane commits that baseline with the move', cCommit('web-engineer'), 0);
+    c.git('add', '-A');
+    c.git('commit', '-q', '-m', 'all the orders');
+    expect(
+      'CONF-10 verify knows the file by every path it had on the way',
+      truth(
+        !/gained a breach/.test(verifyNow().stdout) &&
+          !/code-kit\.baseline\.json/.test(verifyNow().stdout),
+        verifyNow().stdout,
+      ),
+      0,
+    );
+    // CONF-2 holds beside a move: a breach of a file that didn't move is still gained.
+    cKit('conform', 'record', 'PAT-1', 'apps/office/src/list.ts', '--breach', 'line 1: queries it');
+    expect(
+      'CONF-10 a breach recorded for another file beside the move is still refused at the commit',
+      cCommit('web-engineer'),
+      2,
+      'code-kit.baseline.json',
+    );
+    c.git('commit', '-q', '-am', 'excuse list.ts beside the move');
+    expect(
+      '#76 a grown baseline recommitted by a soft reset isn’t taken as one that shrinks',
+      spawnSync('node', [join(hooks, 'guard-bash.mjs')], {
+        input: JSON.stringify({
+          cwd: c.dir,
+          tool_input: { command: 'git reset --soft HEAD~1 && git commit -m again' },
+          agent_type: 'web-engineer',
+        }),
+        env: { ...process.env, CLAUDE_PROJECT_DIR: c.dir },
+        encoding: 'utf8',
+      }),
+      2,
+      'code-kit.baseline.json',
+    );
+    expect(
+      'CONF-10 and by verify, which names that file alone',
+      truth(
+        /gained a breach of PAT-1 in apps\/office\/src\/list\.ts/.test(verifyNow().stdout) &&
+          !/gained a breach of PAT-1 in apps\/office\/src\/orders/.test(verifyNow().stdout),
+        verifyNow().stdout,
+      ),
       0,
     );
     c.git('checkout', '-q', 'main');
@@ -12745,6 +13175,22 @@ else process.exit(1);
     expect(
       'CONF-9 and takes it out once the file has moved',
       mKit('conform', 'fixed', 'ARC-1', 'apps/office/src/pricing.ts'),
+      0,
+    );
+    m.git('checkout', '-q', '-f', 'main');
+
+    // CONF-9, CONF-10: a breach its file's move fixes doesn't follow the file: the move is the fix.
+    m.git('checkout', '-q', '-b', 'web/st-6');
+    m.git('mv', 'apps/office/src/pricing.ts', 'apps/office/src/domain/pricing.ts');
+    const movedThere = mKit('conform', 'moved');
+    expect(
+      'CONF-10 conform moved takes out a breach the move itself fixes',
+      truth(
+        movedThere.status === 0 &&
+          movedThere.stdout.includes('that the move itself fixed') &&
+          !JSON.stringify(mBaseline().standards?.['ARC-1'] ?? {}).includes('pricing.ts'),
+        movedThere.stdout + JSON.stringify(mBaseline().standards),
+      ),
       0,
     );
     m.git('checkout', '-q', '-f', 'main');

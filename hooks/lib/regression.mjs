@@ -10,6 +10,7 @@ import { freshCheckout, matchInstalls } from './checkout.mjs';
 import { runChecks } from './checks.mjs';
 import { isDependencyFile } from './dependencies.mjs';
 import { literalPath, matchesAny } from './glob.mjs';
+import { changesBetween, movesIn } from './moves.mjs';
 import { readStories } from './plan.mjs';
 import { isNamedTest, isTestFile } from './testfiles.mjs';
 
@@ -96,45 +97,84 @@ export function weakenings(before, after) {
 }
 
 /**
- * REG-2: the tests a set of changes weakens: [{ file, reasons }]. `changes` is [{ status: 'A'|'M'|'D',
- * file, from? }] (from: a rename's old path); `before(path)` and `after(path)` read the two sides, null
- * when the file isn't there. A deleted test whose cases all reappear in an added one was moved, not cut.
+ * Where each deleted file of `changes` went, when the same changes add it elsewhere: Map of the deleted
+ * path to the added one. A test went to the added test that holds every one of its cases; a snapshot,
+ * to the added snapshot with its content. git pairs most moves itself (moves.mjs); these are the rest,
+ * which only a test's own content tells.
+ */
+function movedFiles(changes, before, after, config) {
+  const moved = new Map();
+  const added = changes.filter((c) => c.status === 'A');
+  const tests = added.filter((a) => !SNAPSHOT.test(a.file) && isTestFile(a.file, config));
+  const snapshots = added.filter((a) => SNAPSHOT.test(a.file));
+  const cases = new Map();
+  const casesIn = (file) => {
+    if (!cases.has(file)) cases.set(file, new Set(testShape(after(file)).cases));
+    return cases.get(file);
+  };
+  for (const c of changes) {
+    if (c.status !== 'D') continue;
+    const snapshot = SNAPSHOT.test(c.file);
+    if (!snapshot && !isTestFile(c.file, config)) continue;
+    const old = before(c.file);
+    if (old === null) continue;
+    const names = snapshot ? [] : testShape(old).cases;
+    const to = snapshot
+      ? snapshots.find((a) => after(a.file) === old)
+      : names.length > 0 && tests.find((a) => names.every((n) => casesIn(a.file).has(n)));
+    if (to) moved.set(c.file, to.file);
+  }
+  return moved;
+}
+
+/** `read` with what it read kept, since a moved file is looked for among every added one. */
+const remembering = (read) => {
+  const kept = new Map();
+  return (rel) => {
+    if (!kept.has(rel)) kept.set(rel, read(rel));
+    return kept.get(rel);
+  };
+};
+
+/**
+ * REG-2: the tests a set of changes weakens: [{ file, from?, reasons }]. `changes` is [{ status:
+ * 'A'|'M'|'D', file, from? }] (from: a rename's old path); `before(path)` and `after(path)` read the two
+ * sides, null when the file isn't there. A test renamed, or deleted with all its cases in an added one,
+ * was moved, not cut: it's judged where it went, and `from` is the path it had before.
  */
 export function weakenedTests(changes, before, after, config) {
+  before = remembering(before);
+  after = remembering(after);
   const found = [];
-  const added = changes.filter((c) => c.status === 'A' && isTestFile(c.file, config));
+  const moved = movedFiles(changes, before, after, config);
   for (const c of changes) {
+    if (c.status === 'A') continue;
     const was = c.from ?? c.file;
-    if (SNAPSHOT.test(was) && c.status !== 'A') {
-      if (c.status === 'D' || before(was) !== after(c.file))
+    const now = c.status === 'D' ? (moved.get(c.file) ?? null) : c.file;
+    const at = { file: now ?? c.file, ...(now && now !== was ? { from: was } : {}) };
+    if (SNAPSHOT.test(was)) {
+      if (now === null || before(was) !== after(now))
         found.push({
-          file: c.file,
-          reasons: [c.status === 'D' ? 'deletes a snapshot' : 'rewrites a snapshot'],
+          ...at,
+          reasons: [now === null ? 'deletes a snapshot' : 'rewrites a snapshot'],
         });
       continue;
     }
-    if (!isTestFile(was, config) || c.status === 'A') continue;
+    if (!isTestFile(was, config)) continue;
     const old = before(was);
     if (old === null) continue;
-    if (c.status === 'D') {
-      const cases = testShape(old).cases;
-      const moved =
-        cases.length > 0 &&
-        added.some((a) => {
-          const there = new Set(testShape(after(a.file)).cases);
-          return cases.every((n) => there.has(n));
-        });
-      if (!moved)
-        found.push({
-          file: c.file,
-          reasons: [
-            `deletes the test file${cases.length ? ` (${cases.length} case${cases.length === 1 ? '' : 's'})` : ''}`,
-          ],
-        });
+    if (now === null) {
+      const { cases } = testShape(old);
+      found.push({
+        ...at,
+        reasons: [
+          `deletes the test file${cases.length ? ` (${cases.length} case${cases.length === 1 ? '' : 's'})` : ''}`,
+        ],
+      });
       continue;
     }
-    const reasons = weakenings(old, after(c.file));
-    if (reasons.length) found.push({ file: c.file, reasons });
+    const reasons = weakenings(old, after(now));
+    if (reasons.length) found.push({ ...at, reasons });
   }
   return found;
 }
@@ -156,17 +196,8 @@ const showAt = (root, ref, rel) => {
 
 /** REG-2 for a branch: what it weakened since `from` (where it left the base), judged from git. */
 export function branchWeakenings(root, from, config) {
-  const changes = git(root, 'diff', '--name-status', '-M', from, 'HEAD')
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => {
-      const [status, a, b] = l.split('\t');
-      return status.startsWith('R')
-        ? { status: 'M', from: a, file: b }
-        : { status: status[0] === 'D' ? 'D' : status[0] === 'A' ? 'A' : 'M', file: a };
-    });
   return weakenedTests(
-    changes,
+    changesBetween(root, from),
     (rel) => showAt(root, from, rel),
     (rel) => showAt(root, 'HEAD', rel),
     config,
@@ -174,10 +205,30 @@ export function branchWeakenings(root, from, config) {
 }
 
 /**
+ * The base's test each test the branch moved carries on: Map of its path at HEAD to its path at `from`
+ * (where the branch left the base), paired as branchWeakenings pairs them, so the commit hook and
+ * verify know a moved test as the same one.
+ */
+function carriedOn(root, from, config) {
+  const changes = changesBetween(root, from);
+  const tested = (rel) => SNAPSHOT.test(rel) || isTestFile(rel, config);
+  const pairs = new Map([...movesIn(changes)].filter(([, was]) => tested(was)));
+  const moved = movedFiles(
+    changes,
+    remembering((rel) => showAt(root, from, rel)),
+    remembering((rel) => showAt(root, 'HEAD', rel)),
+    config,
+  );
+  for (const [was, now] of moved) if (!pairs.has(now)) pairs.set(now, was);
+  return pairs;
+}
+
+/**
  * REG-2 for a commit about to be made: `files` as the commit hook lists them, HEAD against the
  * working tree. `gone`: files the commit's own command takes away first (`git rm`, `git mv`), which
  * are still on disk as the hook runs. `base`: the branch the work merges into; a test the branch
  * added itself since it left it isn't the base's to lose, so moving or deleting it weakens nothing.
+ * One the branch moved is still the base's where it went: each `from` is the path the base has it at.
  */
 export function commitWeakenings(root, files, config, gone = new Set(), base = null) {
   let from = null;
@@ -186,9 +237,16 @@ export function commitWeakenings(root, files, config, gone = new Set(), base = n
   } catch {
     // no common history with the base: every test counts
   }
+  files = files.filter((f) => SNAPSHOT.test(f) || isTestFile(f, config));
+  // The path the base has `rel` at: its own, the one the branch moved it from, or null (the branch's).
+  let carried = null;
+  const baseOf = (rel) => {
+    if (!from || showAt(root, from, rel) !== null) return rel;
+    carried ??= carriedOn(root, from, config);
+    return carried.get(rel) ?? null;
+  };
   // What this commit adds stays, to pair a moved test with where it went.
-  if (from)
-    files = files.filter((f) => showAt(root, 'HEAD', f) === null || showAt(root, from, f) !== null);
+  if (from) files = files.filter((f) => showAt(root, 'HEAD', f) === null || baseOf(f) !== null);
   const read = (rel) => {
     if (gone.has(rel)) return null;
     try {
@@ -202,7 +260,10 @@ export function commitWeakenings(root, files, config, gone = new Set(), base = n
     const is = !gone.has(file) && existsSync(join(root, file));
     return { status: !was ? 'A' : is ? 'M' : 'D', file };
   });
-  return weakenedTests(changes, (rel) => showAt(root, 'HEAD', rel), read, config);
+  return weakenedTests(changes, (rel) => showAt(root, 'HEAD', rel), read, config).map((w) => {
+    const was = baseOf(w.from ?? w.file);
+    return { file: w.file, ...(was && was !== w.file ? { from: was } : {}), reasons: w.reasons };
+  });
 }
 
 /**

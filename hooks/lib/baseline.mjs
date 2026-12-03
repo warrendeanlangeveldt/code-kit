@@ -52,10 +52,11 @@ export function writeBaseline(projectDir, { layers, standards, languages }) {
 
 /**
  * Whether a change to the baseline only takes entries out (a layer violation fixed, a standard's breach
- * fixed, CONF-5): such a change excuses nothing new, so any agent may commit it. Unreadable text on
- * either side isn't.
+ * fixed, CONF-5), or puts a breach under the path its file moved to (CONF-10; `was(file)` gives a
+ * file's earlier paths): such a change excuses nothing new, so any agent may commit it. Unreadable text
+ * on either side isn't.
  */
-export function baselineShrinks(beforeText, afterText) {
+export function baselineShrinks(beforeText, afterText, was = () => []) {
   let before;
   let after;
   try {
@@ -71,10 +72,12 @@ export function baselineShrinks(beforeText, afterText) {
   for (const [f, problems] of Object.entries(la ?? {}))
     if (!Array.isArray(problems) || problems.some((p) => !(lb?.[f] ?? []).includes(p)))
       return false;
-  const was = breachesOf(before);
+  const had = breachesOf(before);
   for (const [id, files] of Object.entries(breachesOf(after)))
-    for (const [f, list] of Object.entries(files))
-      if (list.some((b) => !(was[id]?.[f] ?? []).includes(b))) return false;
+    for (const [f, list] of Object.entries(files)) {
+      const known = [f, ...was(f)].flatMap((path) => had[id]?.[path] ?? []);
+      if (list.some((b) => !known.includes(b))) return false;
+    }
   return true;
 }
 

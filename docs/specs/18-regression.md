@@ -140,6 +140,8 @@ The commit hook refuses a commit that weakens a test, by a lane or the lead, unl
 
 `verify` then judges the branch as a whole, including commits made outside Claude Code: each weakening is a problem under `tests` unless the branch's approval log records the person's `tests` approval for that file. A test moved or renamed with the same cases isn't flagged, and neither is a case renamed in place. Both judge against the base: a test the branch added itself since it left the base isn't the base's to lose, so the commit hook doesn't refuse moving its cases on or deleting it.
 
+A test the branch moved is still the base's test where it went, and the commit hook and `verify` pair it the same way: a rename as git pairs it (the pairing every rule about a file reads, spec 30's CONF-10), or a deleted test whose cases are all in a test the same change adds. A moved test is compared with what it was, so one that arrives with fewer assertions or a new skip is weakened at its new path, and a later commit that weakens it there is refused like any other. A snapshot that moves unchanged with its test isn't deleted. The log entry names the test's path at that commit, and the path the base has it at (`movedFrom`), and `verify` accepts the approval under either, so a test weakened and then moved, or moved and then weakened, is approved once.
+
 **Acceptance**
 
 - Given a lane committing `it.skip(` in `src/booking.test.ts`, then the commit is refused, held for the person with the `tests` approval, and listed as an open request; the lead is refused the same way.
@@ -149,6 +151,10 @@ The commit hook refuses a commit that weakens a test, by a lane or the lead, unl
 - Given the same, with the person's `tests` approval logged for that file, then `verify` passes it.
 - Given a branch that moves `src/a.test.ts` to `src/a/a.test.ts` with the same cases, then nothing is flagged.
 - Given a branch that added `src/held.test.ts` in an earlier commit, when a commit deletes it, then the commit isn't refused.
+- Given a branch that moved `src/a.test.ts` to `src/a/a.test.ts` in an earlier commit, when a commit removes an assertion from it there, then the commit is refused as a weakened `src/a/a.test.ts`; with the `tests` approval it's logged for `src/a/a.test.ts` with `movedFrom` `src/a.test.ts`, and `verify` passes the branch.
+- Given the same branch, when a commit deletes `src/a/a.test.ts`, then it's refused: the test is the base's.
+- Given a commit that moves `src/a.test.ts` and removes an assertion from it at once, then it's refused as a weakened test at its new path.
+- Given a commit that moves `src/__snapshots__/a.snap` unchanged, then it isn't refused.
 - Given `code-kit approve tests --delegated`, then it's refused: weakening a test is the person's to allow.
 
 ### REG-3 Checks reach the code that depends on a change
