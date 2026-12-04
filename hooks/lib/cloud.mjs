@@ -8,7 +8,7 @@
 // that asked for it (CLOUD-16). The platform is an adapter's (CLOUD-2), and so is that provider; nothing
 // here names either.
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -19,7 +19,9 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { cpus, freemem, loadavg, tmpdir, totalmem } from 'node:os';
+import { createServer, request } from 'node:http';
+import { connect } from 'node:net';
+import { cpus, freemem, homedir, loadavg, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { machineAdapterOf, providerAdapterOf } from './adapters/index.mjs';
@@ -45,6 +47,9 @@ const CARRIED_DIR = `${CLOUD_DIR}/carried`;
 /** CLOUD-12, on the machine: the page its terminal serves, and what the terminal runs for each browser. */
 const TERMINAL_PAGE = `${CLOUD_DIR}/terminal.html`;
 const TERMINAL_START = `${CLOUD_DIR}/terminal.sh`;
+/** CLOUD-12, on the machine: what the platform keeps running for the terminal (its gate), and what it serves. */
+const TERMINAL_GATE = `${CLOUD_DIR}/terminal-gate.sh`;
+const TERMINAL_GATE_FILE = `${CLOUD_DIR}/terminal-gate.json`;
 /** On the machine: what its platform keeps running for the provider it's paired with (CLOUD-16). */
 const PROVIDER_START = `${CLOUD_DIR}/provider.sh`;
 /** On the machine: its owner's answer that pairing isn't to be offered again. */
@@ -339,8 +344,8 @@ const nameFor = (root) => readMarker(root)?.machine ?? machineName(root);
 /** The shell that finds code-kit's own install on the machine, as `$CK`. */
 const FIND_PLUGIN = `CK="$(claude plugin list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{const p=JSON.parse(s).find((x)=>x.id===${JSON.stringify(PLUGIN.id)});process.stdout.write(p?p.installPath:"")}catch{}})')"`;
 /** Runs the machine's own code-kit in the project's clone there. Exit 97 when it isn't installed. */
-const onMachine = (clone, args) =>
-  `${FIND_PLUGIN}; test -n "$CK" || { echo "code-kit isn't installed on this machine" >&2; exit 97; }; cd "${clone}" && node "$CK/bin/code-kit.mjs" ${args}`;
+const onMachine = (clone, args, { exec = false } = {}) =>
+  `${FIND_PLUGIN}; test -n "$CK" || { echo "code-kit isn't installed on this machine" >&2; exit 97; }; cd "${clone}" && ${exec ? 'exec ' : ''}node "$CK/bin/code-kit.mjs" ${args}`;
 
 /** What the machine says of itself (CLOUD-8), or { problem } when it can't be asked. */
 export function machineState(adapter, name, clone) {
@@ -795,10 +800,73 @@ export function cloudPage(root) {
   return 0;
 }
 
+/** CLOUD-12: whether a browser's Origin is the machine's own address, the one page that may use its terminal. */
+export const fromAddress = (origin, address) => {
+  try {
+    return new URL(origin).origin === new URL(address).origin;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * CLOUD-12, on the machine: the gate in front of its terminal, which is what the platform keeps running at
+ * the machine's address. ttyd checks a browser's Origin against the request's Host, and a platform's proxy
+ * needn't pass the Host on as the browser sent it (Sprites gives its relay's name), so ttyd's own check
+ * turns every browser away. The gate runs ttyd on a socket only it reaches, passes each request on, and
+ * lets a connection to the terminal through only from a page at the machine's own address: another site
+ * open in the same browser, whose requests the platform's sign-in would let through too, can't type into
+ * the lead's session.
+ */
+export function gateTerminal(root) {
+  const gate = readJson(join(mainOf(root), TERMINAL_GATE_FILE));
+  if (!gate?.origin || !gate.command || !Array.isArray(gate.args))
+    stop("the terminal's gate has nothing to serve. Run `code-kit cloud up` from your computer.");
+  const socket = join(homedir(), '.code-kit-terminal.sock');
+  rmSync(socket, { force: true });
+  const ttyd = spawn(gate.command, ['-i', socket, ...gate.args], { stdio: 'inherit' });
+  // The platform starts the gate again when it ends, and ttyd with it.
+  ttyd.on('exit', (code) => process.exit(code ?? 1));
+  for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => ttyd.kill(signal));
+  const server = createServer((req, res) => {
+    const on = request(
+      { socketPath: socket, path: req.url, method: req.method, headers: req.headers },
+      (r) => {
+        res.writeHead(r.statusCode ?? 502, r.headers);
+        r.pipe(res);
+      },
+    );
+    on.on('error', () => {
+      if (res.headersSent) return res.destroy();
+      res.writeHead(502).end();
+    });
+    req.pipe(on);
+  });
+  server.on('upgrade', (req, client, head) => {
+    if (!fromAddress(req.headers.origin, gate.origin))
+      return client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    const back = connect(socket);
+    const end = () => {
+      client.destroy();
+      back.destroy();
+    };
+    for (const s of [back, client]) s.on('error', end).on('close', end);
+    const headers = [];
+    for (let i = 0; i < req.rawHeaders.length; i += 2)
+      headers.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`);
+    back.write(`${req.method} ${req.url} HTTP/1.1\r\n${headers.join('')}\r\n`);
+    if (head.length) back.write(head);
+    back.pipe(client);
+    client.pipe(back);
+  });
+  server.listen(gate.port ?? TERMINAL_PORT);
+}
+
 /**
  * CLOUD-12: the lead's session served as a terminal at the machine's own address, behind the platform's
- * sign-in: ttyd, with a page a phone can work in, started by the platform when a request comes (after a
- * sleep too) and running `cloud join` for each browser. Answers { url, gate }, or null having said why
+ * sign-in: ttyd, behind the gate that lets only the machine's own page use it, with a page a phone can
+ * work in, started by the platform when a request comes (after a sleep too) and running `cloud join` for
+ * each browser. Answers { url, gate }, or null having said why
  * there's no terminal; the project's move doesn't wait on it.
  */
 function serveTerminal({ adapter, name, run, main, clone, io }) {
@@ -850,15 +918,13 @@ function serveTerminal({ adapter, name, run, main, clone, io }) {
     `read -r -p "The lead's session didn't open (see above). Press Enter to close this; Enter again tries once more. " _`,
     '',
   ].join('\n');
-  const wrote = run(
-    `printf %s ${quoted(start)} > "${home}/${TERMINAL_START}" && chmod +x "${home}/${TERMINAL_START}"`,
-  );
-  if (wrote.status !== 0) return not(`what it runs couldn't be written there. ${again}`);
-  const served = adapter.serve(name, {
+  // ttyd's own arguments, but where it listens: the gate gives it a socket only the gate reaches.
+  const gate = {
+    origin: address.url,
+    port: TERMINAL_PORT,
     command: ttyd,
     args: [
-      ...['-p', String(TERMINAL_PORT), '-W', '-O'],
-      ...['-I', `${home}/${TERMINAL_PAGE}`],
+      ...['-W', '-I', `${home}/${TERMINAL_PAGE}`],
       ...['-t', `titleFixed=${folderOf(main)}`, '-t', 'disableLeaveAlert=true'],
       // ttyd's page connects again by itself after any close but a normal one, and the platform's proxy
       // may pass a session's end on as another: a page left open would open the session the hub or the
@@ -866,6 +932,27 @@ function serveTerminal({ adapter, name, run, main, clone, io }) {
       ...['-t', 'disableReconnect=true'],
       `${home}/${TERMINAL_START}`,
     ],
+  };
+  const gateStart = [
+    '#!/bin/bash',
+    "# code-kit (spec 32, CLOUD-12): what the platform keeps running for the machine's terminal: its gate, which runs ttyd.",
+    `export PATH=${quoted(path)}`,
+    ...(node ? [`export NODE_OPTIONS=${quoted(node)}`] : []),
+    onMachine(home, 'cloud gate', { exec: true }),
+    '',
+  ].join('\n');
+  const wrote = run(
+    [
+      `printf %s ${quoted(start)} > "${home}/${TERMINAL_START}"`,
+      `printf %s ${quoted(`${JSON.stringify(gate, null, 2)}\n`)} > "${home}/${TERMINAL_GATE_FILE}"`,
+      `printf %s ${quoted(gateStart)} > "${home}/${TERMINAL_GATE}"`,
+      `chmod +x "${home}/${TERMINAL_START}" "${home}/${TERMINAL_GATE}"`,
+    ].join(' && '),
+  );
+  if (wrote.status !== 0) return not(`what it runs couldn't be written there. ${again}`);
+  const served = adapter.serve(name, {
+    command: `${home}/${TERMINAL_GATE}`,
+    args: [],
     dir: home,
     port: TERMINAL_PORT,
   });
@@ -1370,10 +1457,12 @@ export function cloudStop(root, config, io, { unattended = false } = {}) {
       );
     if (!yes) stop('Left running.');
   }
-  // A question it was stopped at goes with it, so the next session asks it again.
+  // A question it was stopped at goes with it, so the next session asks it again. A stop is said to be
+  // one, so nothing reads it as a session that went idle.
   const ended = {
     at: new Date().toISOString(),
-    why: 'was stopped from your computer',
+    why: unattended ? 'was stopped through the machine workflow' : 'was stopped from your computer',
+    stopped: true,
     ...(state.activity?.asking ? { asked: true } : {}),
   };
   adapter.run(

@@ -2,6 +2,11 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 0.42.2 (2026-12-04)
+
+- **A cloud machine's terminal connects again.** From 3 December the page at a machine's address opened but its terminal never connected, and pressing Enter only showed "Press ⏎ to Reconnect" again. ttyd refuses a connection from a page at another address, and checked that against the name the request arrived with, which Sprites now gives as its relay's rather than the machine's. The terminal is now served behind a gate of code-kit's own, which lets a connection through only from a page at the machine's own address, whatever name the platform passes on, and ttyd listens where only the gate reaches it. A machine gets this when `up` runs again.
+- **A stopped session is reported as stopped.** The machine's record of a session that `cloud stop` ended now says it was a stop, so a hosted team provider can show it as one: the hub said such a session had ended itself after its idle minutes.
+
 ## 0.42.1 (2026-12-04)
 
 - **A stop stays stopped with the terminal open.** Stopping a cloud machine ends its lead's session, and a browser that still had the machine's terminal open connected again by itself within seconds, which opened the session again and kept the machine awake. ttyd's page reconnects after a connection closes in any way but the normal one, and the platform's proxy can pass a session's end on that way. The terminal is now served with that turned off: a closed connection waits for Enter, and the page still joins the session again when you come back to it. A machine gets this when `up` runs again.

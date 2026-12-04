@@ -337,6 +337,7 @@ import {
   cloudStatus,
   cloudStop,
   cloudUp,
+  gateTerminal,
   heldThere,
   hereState,
   machineWorkflow,
@@ -4368,14 +4369,15 @@ function cloudWorkflow(config) {
  * Spec 32: the project's work on a cloud machine the person owns. `cloud` says where the work is and what
  * the machine is doing; `up` makes the machine ready, `signin` and `console` join the person's terminal
  * to it, `open` is the lead's session there, `stop` ends it so the machine sleeps, and `down` brings the
- * project home. `here`, `watch`, `page` (which makes the page its terminal serves) and `join` (what that
- * terminal runs) run on the machine itself.
+ * project home. `here`, `watch`, `page` (which makes the page its terminal serves), `gate` (what serves
+ * that terminal) and `join` (what it runs) run on the machine itself.
  */
 async function cloudCommand() {
   const root = resolve('.');
   const [sub, ...more] = rest;
-  // The machine makes its terminal's page before it's marked as the project's, and needs no config for it.
-  const config = sub === 'page' ? null : cloudConfig(root);
+  // The machine makes its terminal's page before it's marked as the project's, and needs no config for it,
+  // nor does the gate in front of its terminal, which serves what `up` left it.
+  const config = ['page', 'gate'].includes(sub) ? null : cloudConfig(root);
   // CLOUD-13: run by a workflow, with nobody to ask and a checkout that's thrown away afterwards.
   const unattended = flag('--unattended');
   if (unattended && process.env.CLAUDECODE)
@@ -4424,6 +4426,7 @@ async function cloudCommand() {
       return out(ended.ended ? `The lead's session ${ended.why}.` : `Watching: ${ended.why}.`);
     }
     if (sub === 'page') return process.exit(cloudPage(root));
+    if (sub === 'gate') return gateTerminal(root);
     if (sub === 'join')
       return process.exit(
         cloudJoin(root, io, { attach: !flag('--detached'), visit: flag('--visit') }),
