@@ -249,7 +249,7 @@ export default {
       };
     const r = this.run(
       name,
-      `sprite-env services delete ${SERVICE} >/dev/null 2>&1; sprite-env services create ${SERVICE} --cmd ${command} --args ${args.join(',')} --dir ${dir} --http-port ${port} --no-stream`,
+      `sprite-env services delete ${SERVICE} >/dev/null 2>&1; sprite-env services create ${SERVICE} --cmd ${command}${args.length ? ` --args ${args.join(',')}` : ''} --dir ${dir} --http-port ${port} --no-stream`,
       { timeoutSeconds: 60 },
     );
     return r.status === 0

@@ -3,6 +3,7 @@
 // test/fixture.json as their config. Exit 0 = allowed, 2 = blocked.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
 import {
   appendFileSync,
   chmodSync,
@@ -15711,17 +15712,45 @@ sys.exit(os.WEXITSTATUS(status))
       ),
       0,
     );
+    const gateFile = join(clone, '.claude/state/cloud/terminal-gate.sh');
+    const gateOf = () => {
+      try {
+        return JSON.parse(
+          readFileSync(join(clone, '.claude/state/cloud/terminal-gate.json'), 'utf8'),
+        );
+      } catch {
+        return null;
+      }
+    };
     expect(
-      'CLOUD-12 and has the platform serve it at the machine’s address, on the port the address is routed to, running what joins the lead’s session',
+      'CLOUD-12 and has the platform serve its gate at the machine’s address, on the port the address is routed to',
       truth(
         services().length === 2 &&
           services()[0] === 'services delete code-kit-terminal' &&
-          services()[1].startsWith('services create code-kit-terminal --cmd ') &&
-          services()[1].includes(
-            `--args -p,7681,-W,-O,-I,${clone}/.claude/state/cloud/terminal.html,-t,titleFixed=${basename(clone)},-t,disableLeaveAlert=true,-t,disableReconnect=true,${startFile} `,
+          services()[1] ===
+            `services create code-kit-terminal --cmd ${gateFile} --dir ${clone} --http-port 7681 --no-stream` &&
+          readFileSync(gateFile, 'utf8').includes(`export PATH='${dirs.there}:`) &&
+          readFileSync(gateFile, 'utf8').includes(
+            `cd "${clone}" && exec node "$CK/bin/code-kit.mjs" cloud gate`,
           ) &&
-          services()[1].endsWith(`--dir ${clone} --http-port 7681 --no-stream`),
-        services().join('\n'),
+          (statSync(gateFile).mode & 0o100) !== 0,
+        `${services().join('\n')}\n${readThere(join('projects', basename(clone), '.claude/state/cloud/terminal-gate.sh'))}`,
+      ),
+      0,
+    );
+    expect(
+      'CLOUD-12 the gate runs ttyd with the page, running what joins the lead’s session, and lets in only the machine’s own address',
+      truth(
+        gateOf()?.origin === address &&
+          gateOf()?.port === 7681 &&
+          /\/ttyd$/.test(gateOf()?.command ?? '') &&
+          JSON.stringify(gateOf()?.args) ===
+            JSON.stringify([
+              ...['-W', '-I', `${clone}/.claude/state/cloud/terminal.html`],
+              ...['-t', `titleFixed=${basename(clone)}`, '-t', 'disableLeaveAlert=true'],
+              ...['-t', 'disableReconnect=true', startFile],
+            ]),
+        JSON.stringify(gateOf()),
       ),
       0,
     );
@@ -16299,12 +16328,14 @@ sys.exit(os.WEXITSTATUS(status))
     releaseLane(clone, 'web');
     const stopped = cCli(['cloud', 'stop']);
     expect(
-      'CLOUD-7 stop ends the session at once, from the computer',
+      'CLOUD-7 stop ends the session at once, from the computer, and the machine reports it as stopped, not idle',
       truth(
         stopped.status === 0 &&
           !existsSync(join(mHome, '.tmux/code-kit-lead')) &&
-          !existsSync(join(mHome, '.tmux/code-kit-watch')),
-        both(stopped),
+          !existsSync(join(mHome, '.tmux/code-kit-watch')) &&
+          here32().ended?.stopped === true &&
+          here32().ended?.why === 'was stopped from your computer',
+        `${both(stopped)}\n${JSON.stringify(here32().ended)}`,
       ),
       0,
     );
@@ -16362,6 +16393,131 @@ sys.exit(os.WEXITSTATUS(status))
       0,
     );
     cCli(['cloud', 'stop']);
+
+    // CLOUD-12: the gate in front of the terminal, as the platform runs it, with a stand-in ttyd behind it
+    // that answers its page and echoes what's typed once a browser's connection is let through.
+    {
+      const g = mkdtempSync(join(tmpdir(), 'code-kit-gate-'));
+      const gAddress = 'https://ck-gate-fake.sprites.app';
+      const gPort = 20000 + Math.floor(Math.random() * 20000);
+      const ttydStub = join(g, 'ttyd');
+      writeFileSync(
+        ttydStub,
+        `#!/bin/bash\nexec "${process.execPath}" "${join(g, 'ttyd.mjs')}" "$@"\n`,
+        {
+          mode: 0o755,
+        },
+      );
+      writeFileSync(
+        join(g, 'ttyd.mjs'),
+        [
+          "import { createServer } from 'node:http';",
+          "import { writeFileSync } from 'node:fs';",
+          'const args = process.argv.slice(2);',
+          `writeFileSync(${JSON.stringify(join(g, 'ttyd.args'))}, JSON.stringify(args));`,
+          "const server = createServer((q, s) => s.end('the page'));",
+          "server.on('upgrade', (q, socket) => {",
+          "  socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n');",
+          "  socket.on('data', (d) => socket.write(d));",
+          '});',
+          "server.listen(args[args.indexOf('-i') + 1]);",
+          "process.on('SIGTERM', () => process.exit(0));",
+        ].join('\n'),
+      );
+      mkdirSync(join(g, '.claude/state/cloud'), { recursive: true });
+      writeFileSync(
+        join(g, '.claude/state/cloud/terminal-gate.json'),
+        JSON.stringify({
+          origin: gAddress,
+          port: gPort,
+          command: ttydStub,
+          args: ['-W', 'start.sh'],
+        }),
+      );
+      const gated = spawn('node', [kitCli, 'cloud', 'gate'], {
+        cwd: g,
+        env: { ...process.env, HOME: g },
+      });
+      let gateSaid = '';
+      gated.stdout.on('data', (d) => (gateSaid += d));
+      gated.stderr.on('data', (d) => (gateSaid += d));
+      const gateEnded = new Promise((done) => gated.on('exit', (code) => done(code)));
+      let gatePage = null;
+      for (let i = 0; i < 100 && gatePage !== 'the page'; i++) {
+        gatePage = await fetch(`http://127.0.0.1:${gPort}/`)
+          .then((r) => r.text())
+          .catch(() => null);
+        if (gatePage !== 'the page') await new Promise((r) => setTimeout(r, 100));
+      }
+      // What a browser's connection to the terminal gets: through, with what's typed echoed, or refused.
+      const connectFrom = (origin) =>
+        new Promise((done) => {
+          const r = httpRequest({
+            host: '127.0.0.1',
+            port: gPort,
+            path: '/ws',
+            headers: {
+              Connection: 'Upgrade',
+              Upgrade: 'websocket',
+              ...(origin ? { Origin: origin } : {}),
+            },
+          });
+          r.on('upgrade', (_res, socket) => {
+            socket.once('data', (d) => {
+              done(`through: ${d}`);
+              socket.destroy();
+            });
+            socket.write('hello');
+          });
+          r.on('response', (res) => {
+            res.resume();
+            done(String(res.statusCode));
+          });
+          r.on('error', (e) => done(`error ${e.code}`));
+          r.end();
+        });
+      const own = await connectFrom(gAddress);
+      const others = [
+        await connectFrom('https://evil.example'),
+        await connectFrom(`${gAddress}.evil.example`),
+        await connectFrom('http://ck-gate-fake.sprites.app'),
+        await connectFrom(null),
+      ];
+      expect(
+        'CLOUD-12 the gate runs ttyd on a socket of its own, with what up gave it, and passes the page on',
+        truth(
+          gatePage === 'the page' &&
+            readFileSync(join(g, 'ttyd.args'), 'utf8') ===
+              JSON.stringify(['-i', join(g, '.code-kit-terminal.sock'), '-W', 'start.sh']),
+          `${gatePage}\n${gateSaid}`,
+        ),
+        0,
+      );
+      expect(
+        'CLOUD-12 the gate lets a connection to the terminal through from a page at the machine’s own address',
+        truth(own === 'through: hello', own),
+        0,
+      );
+      expect(
+        'CLOUD-12 and refuses one from any other page, one that names none, and one from the address over plain http',
+        truth(
+          others.every((o) => o === '403'),
+          others.join(', '),
+        ),
+        0,
+      );
+      gated.kill('SIGTERM');
+      const gateCode = await Promise.race([
+        gateEnded,
+        new Promise((r) => setTimeout(() => r('still running'), 5000)),
+      ]);
+      expect(
+        'CLOUD-12 the gate ends with ttyd, so the platform starts both again',
+        truth(gateCode === 0, `${gateCode}\n${gateSaid}`),
+        0,
+      );
+      rmSync(g, { recursive: true, force: true });
+    }
 
     // CLOUD-8: what the person sees from the computer.
     inClone('switch', '-q', '-c', 'web/st-9');
