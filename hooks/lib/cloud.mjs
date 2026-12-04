@@ -1886,8 +1886,15 @@ export async function watch(root, config, { once = false } = {}) {
   const main = mainOf(root);
   const cloud = cloudOf(config);
   const idleMinutes = cloud?.idleMinutes ?? 30;
-  const maySleep = () => cloud?.adapter.maySleep?.();
-  // Stopped from the computer (`cloud stop` ends its terminal session): the machine may sleep at once.
+  // CLOUD-16: a machine paired with a provider reports itself through it, so the end is held as long as a
+  // report takes: let go at once, the machine is paused before the provider hears the session ended, and
+  // it shows a session open on a machine that's asleep.
+  const reporter = providerOf(readMarker(main))?.adapter.machine;
+  const reportFor = reporter?.session(shIn(main)) ? (reporter.reportSeconds ?? 0) : 0;
+  const maySleep = () =>
+    reportFor > 0 ? cloud?.adapter.stayAwake?.(reportFor) : cloud?.adapter.maySleep?.();
+  // Stopped from the computer (`cloud stop` ends its terminal session): the machine may sleep at once, or
+  // once it's been reported.
   for (const signal of ['SIGHUP', 'SIGTERM', 'SIGINT'])
     process.once(signal, () => {
       maySleep();

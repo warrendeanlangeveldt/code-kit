@@ -2,6 +2,11 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 0.42.3 (2026-12-04)
+
+- **A paired machine's hub hears that its session ended.** When the watcher ended an idle session, it let the machine sleep at once, and the machine was paused before the hub's companion could report the end. The hub then showed the session open on a machine that was asleep, and warned that the watcher hadn't done its job. A machine paired with a hosted team provider now stays up for 90 seconds after the end, long enough for the report, and then sleeps. A machine gets this when `up` runs again.
+- **init offers a cloud machine, and next knows when the work is on one.** `/code-kit:init` asks whether the project's work should run on a cloud machine of your own, says what it gives and what the platform bills, and on a yes drafts `cloud` with what the machine must carry and prepare, then says how you move the work there: `code-kit cloud up` in your terminal, or the machine workflow from a browser. An existing setup with no `cloud` is asked on its next update. `/code-kit:next` tells you, while the work runs on the machine, to open the lead's session there or bring the project home, and passes on what the machine needs from you.
+
 ## 0.42.2 (2026-12-04)
 
 - **A cloud machine's terminal connects again.** From 3 December the page at a machine's address opened but its terminal never connected, and pressing Enter only showed "Press ⏎ to Reconnect" again. ttyd refuses a connection from a page at another address, and checked that against the name the request arrived with, which Sprites now gives as its relay's rather than the machine's. The terminal is now served behind a gate of code-kit's own, which lets a connection through only from a page at the machine's own address, whatever name the platform passes on, and ttyd listens where only the gate reaches it. A machine gets this when `up` runs again.
