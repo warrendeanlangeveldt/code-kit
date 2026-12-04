@@ -19,6 +19,7 @@ It returns `step`, `why`, `args`, `then` (steps that can follow straight after) 
 | ------------------------------------------------------------ | --------------------------------------------------------- |
 | This is a working session (another session leads)            | working: the step is the lead's, not this session's       |
 | Invalid config                                               | `check`, then fix the config                              |
+| The project's work is on its cloud machine                   | wait: the work goes on there, not on this computer        |
 | No config, a draft waiting                                   | `init`, to show it for approval                           |
 | No config, a spec still being shaped (brief not `ready`)     | `spec-design`, resuming                                   |
 | No config, a ready spec                                      | `init <docs folder>`                                      |
@@ -49,8 +50,9 @@ Run the named skill with the Skill tool: `code-kit:<step>`, with `args` (and the
 - **`instructions`:** there's no skill to run. With `args` `write`, run `code-kit instructions --write`. With `merge`, some files were written before code-kit marked its part: run `code-kit instructions` to list them, replace each old part with what `code-kit instructions show lead` (CLAUDE.md) or `show lane <lane>` (that lane's agent file) prints, keep every line the project wrote itself outside the markers, then run `--write` for the rest. Commit it on a branch and merge it like your own stories.
 - **`lead`:** there's no skill to run. Build each story yourself, on the branch `lead/st-<n>`: spec-check it first if it cites requirements, do the work, commit, then run `code-kit:review` on the branch like any other. A spike's result goes in the docs it names.
 - **`working`:** another session leads the project, and the step (`lead.step` in the JSON) is its own, not this one's. Don't dispatch, review, merge or write contracts here. Tell the person which session leads and what its step is. If they gave this session a task, do it in a worktree of its own after recording it with `code-kit task`. If they want this session to lead instead, they make it the lead.
+- **`wait`, with the work on the cloud machine** (`why` says the project's work runs on its cloud machine): nothing is dispatched from this computer, since two leads would start the same stories. Tell the person the two ways on: open the lead's session there with `code-kit cloud open` (or at the machine's address in a browser), or bring the project home with `code-kit cloud down`. Pass on what `attention` says the machine needs from them, such as a Claude sign-in there that's ending (`code-kit cloud signin`, in their terminal) or code-kit behind there (`code-kit cloud up`). Then stop.
 - **`wait`:** say which stories are being built and on which branches, and which ready stories wait for their lane (a lane runs one story at a time), then stop. When a lane agent finishes, its notification arrives in this session; run this skill again then. If a story has been in progress with no agent running (the session ended, or the agent stopped without committing), dispatch it again.
-- **`done`:** give the `status` summary in a few lines, then offer to run spec-design for the next milestone or feature.
+- **`done`:** give the `status` summary in a few lines, then offer to run spec-design for the next milestone or feature. If the config has no `cloud` and the person builds several projects at once, or the checks are heavy, say in one line that the work can run on a cloud machine of their own, which `/code-kit:init` sets up.
 
 ## 3. Keep going until the person is needed
 

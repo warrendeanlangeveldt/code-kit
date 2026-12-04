@@ -68,6 +68,9 @@ const machine = {
     const command = installed(sh);
     return command ? { command, args: ['run'] } : null;
   },
+  // The companion asks code-kit about the machine at most once a minute and syncs every five seconds, so
+  // a change is with the hub within 70 seconds of it.
+  reportSeconds: 90,
 };
 
 export default {

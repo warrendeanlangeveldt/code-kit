@@ -17231,6 +17231,29 @@ sys.exit(os.WEXITSTATUS(status))
           ),
           0,
         );
+        // CLOUD-7 and CLOUD-16: the watcher ends an idle session on a paired machine, and the machine
+        // stays up long enough for the provider to report the end, rather than sleeping before it can.
+        const idleSince = new Date(Date.now() - 120 * 60_000);
+        utimesSync(join(clone2, '.claude/state/cloud/last'), idleSince, idleSince);
+        const endedPaired = spawnSync('node', [kitCli, 'cloud', 'watch', '--once'], {
+          cwd: clone2,
+          encoding: 'utf8',
+          env: env2,
+        });
+        const lastHold = log('curl.log')
+          .filter((l) => l.includes('/.sprite/api.sock'))
+          .at(-1);
+        expect(
+          'CLOUD-16 a paired machine’s idle end is held long enough for the provider to report it, not let go at once',
+          truth(
+            endedPaired.stdout.includes('idle minutes') &&
+              !existsSync(join(home2, '.tmux/code-kit-lead')) &&
+              lastHold?.includes('-X PUT') &&
+              lastHold?.includes('{"expire":90}'),
+            `${both(endedPaired)}\n${lastHold}`,
+          ),
+          0,
+        );
         un('stop');
       }
       in2('switch', '-q', '-c', 'web/st-12');

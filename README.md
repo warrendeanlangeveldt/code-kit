@@ -498,7 +498,7 @@ Spec 29. A build that nobody costs ends up on each provider's production default
 
 Spec 32. Several projects building at once load one computer with what their agents run: test suites, browser tests, simulations, and the merge queue's checks of every merged tree. A project can move all of that onto a cloud machine of your own. The lead's session, its lane agents, their worktrees, the checks and the merge queue run there as they do on a computer, on your own Claude subscription, and the work reaches GitHub from there. Your computer only connects to it.
 
-To move a project:
+`/code-kit:init` asks whether you want this, and on a yes drafts `cloud` with what the machine needs to carry and prepare, and says how to move the work; `/code-kit:next` names the machine while the work is there. Or do it by hand. To move a project:
 
 1. Name the platform in the config: `"cloud": { "sprites": {} }`. Fly's Sprites is the one platform so far. The machine is yours, in your own account with the platform, and the config never names the account.
 2. Run `code-kit cloud up` in your terminal. It asks before installing the platform's command line or signing in to it, makes the machine, starts GitHub's device sign-in there, and joins your terminal to Claude Code's own sign-in on the machine. It then carries on with the clone from the remote, your git name and email, code-kit, and the config's `prepare` and `carry`. Run again at any point, it does only what's left. `code-kit cloud signin` is the Claude sign-in by itself, for when it runs out.
