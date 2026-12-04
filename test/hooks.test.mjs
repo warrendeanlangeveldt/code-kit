@@ -11983,7 +11983,9 @@ else process.exit(1);
         pruned.status === 0 &&
           !existsSync(locked) &&
           !existsSync(join(t.dir, '.claude/worktrees/lead-st66')) &&
-          !t.git('worktree', 'list').includes('st-7') &&
+          // By the branch as git prints it: the project's own folder is named code-kit-test-<random>,
+          // which holds st-7 whenever the random part starts with 7.
+          !t.git('worktree', 'list').includes('[web/st-7]') &&
           t.git('branch', '--list', 'api/st-6').includes('api/st-6'),
         `locked:${existsSync(locked)} stray:${existsSync(join(t.dir, '.claude/worktrees/lead-st66'))} branch:${t.git('branch', '--list', 'api/st-6').trim()} status:${pruned.status} list:${t.git('worktree', 'list').replace(/\n/g, ' | ')} out:${(pruned.stdout + pruned.stderr).replace(/\n/g, ' | ')}`,
       ),
@@ -15716,7 +15718,7 @@ sys.exit(os.WEXITSTATUS(status))
           services()[0] === 'services delete code-kit-terminal' &&
           services()[1].startsWith('services create code-kit-terminal --cmd ') &&
           services()[1].includes(
-            `--args -p,7681,-W,-O,-I,${clone}/.claude/state/cloud/terminal.html,-t,titleFixed=${basename(clone)},-t,disableLeaveAlert=true,${startFile} `,
+            `--args -p,7681,-W,-O,-I,${clone}/.claude/state/cloud/terminal.html,-t,titleFixed=${basename(clone)},-t,disableLeaveAlert=true,-t,disableReconnect=true,${startFile} `,
           ) &&
           services()[1].endsWith(`--dir ${clone} --http-port 7681 --no-stream`),
         services().join('\n'),
