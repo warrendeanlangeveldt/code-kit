@@ -589,6 +589,8 @@ code-kit requests [--json]                                   # approval requests
 code-kit requests drop <n>[,<n>…]|all [--reason "…"]         # stop waiting on requests nobody needs answered (the lead, or Not needed in the pane)
 code-kit ask "<question>" [--story ST-n] [--blocks] [--why "…"] [--option "Label: what it does"]... [--needs account|key|payment|outside]   # the lead asks you what it can't settle; it waits in your band and the pane's Needs you (under vibe, only with --needs)
 code-kit ask [--json] | ask answer <id> "<answer>" | ask withdraw <id> --reason "…"   # the questions; your answer (given in chat, recorded by the lead); one settled another way
+code-kit point --session <id> [--json]                       # what you point at in a session from your own tool, with titles from the record (spec 33)
+code-kit point set <kind>:<id>... --session <id> | point clear --session <id>   # your tool sets it (at most five); it goes with that session's next message, once. The hooks refuse both from every agent
 code-kit report "<title>" --what "…" [--expected …] [--command …] [--refusal …] [--rule …]   # with harness.report.on, an agent drafts a bug report for code-kit
 code-kit report [--json] | report send|discard <id>          # the drafts; sending files it on code-kit's GitHub with your gh, which only you do
 code-kit stops [--session id] [--json]                       # finish checks that refused an agent's last stop and still fail

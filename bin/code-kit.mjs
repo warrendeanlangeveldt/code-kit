@@ -35,6 +35,8 @@
 //   ask "<question>" [--story ST-n] [--blocks] [--why …] [--option "Label: what it does"]...
 //                                    the lead asks the person what it can't settle; ask [--json] lists them
 //   ask answer <id> "<answer>" [--via pane] | ask withdraw <id> --reason …
+//   point --session <id> [--json] | point set <kind>:<id>... --session <id> | point clear --session <id>
+//                                    what the person points at in a session, from their own tool (POINT-1)
 //   report "<title>" --what … [--expected …] [--command …] [--refusal …] [--rule …]
 //                                    with harness.report.on, an agent drafts a bug report for code-kit
 //   report [--json] | report send|discard <id>   the person sends a draft to code-kit's GitHub, or not
@@ -156,6 +158,12 @@ import {
   readQuestions,
   withdrawQuestion,
 } from '../hooks/lib/questions.mjs';
+import {
+  POINTING_KINDS,
+  describePointing,
+  readPointing,
+  setPointing,
+} from '../hooks/lib/pointing.mjs';
 import { traceFile } from '../hooks/lib/trace.mjs';
 import { buildStatus, readRequirements, readStories, specCheckRows } from '../hooks/lib/plan.mjs';
 import {
@@ -3198,6 +3206,45 @@ code-kit ask [list] [--json]          the questions waiting, and those answered 
 code-kit ask answer <id> "<answer>"
 code-kit ask withdraw <id> --reason "…"`;
 
+const POINT_USAGE = `code-kit point --session <id> [--json]       what the person points at in that session, with titles
+code-kit point set <kind>:<id>... --session <id>   set it from the person's own tool (at most five)
+code-kit point clear --session <id>
+  kinds: ${POINTING_KINDS.join(', ')}; a design state is design:<screen file>#<its place in the register's entry>`;
+
+// POINT-1: what the person points at in a session, set from their own tool and added
+// to that session's next message by the UserPromptSubmit hook. The hooks refuse `point set` and
+// `point clear` from every agent: pointing is the person's.
+function pointCommand() {
+  const root = resolve('.');
+  const [sub, ...given] = rest;
+  if (['--help', '-h', 'help'].includes(sub)) return out(POINT_USAGE);
+  if (sub === 'set' || sub === 'clear') {
+    if ((sub === 'set' && !given.length) || (sub === 'clear' && given.length)) die(POINT_USAGE);
+    const items = given.map((g) => {
+      const at = g.indexOf(':');
+      return at < 0 ? { kind: g, id: '' } : { kind: g.slice(0, at), id: g.slice(at + 1) };
+    });
+    const r = setPointing(root, sessionId, items);
+    if (!r.ok) die(r.why);
+    return out(
+      r.items.length
+        ? `Pointing at ${r.items.map((i) => `${i.kind} ${i.id}`).join(', ')}, with the next message in ${sessionId}.`
+        : `Pointing at nothing in ${sessionId}.`,
+    );
+  }
+  if (sub !== undefined) die(POINT_USAGE);
+  const { config } = load();
+  const described = describePointing(root, config, readPointing(root, callerSession));
+  if (flag('--json')) return out(JSON.stringify(described, null, 2));
+  out(
+    described.length
+      ? described
+          .map((d) => `${d.kind} ${d.id}: ${d.title ?? 'code-kit no longer has it'}`)
+          .join('\n')
+      : 'Pointing at nothing.',
+  );
+}
+
 function askCommand() {
   const root = resolve('.');
   if (['--help', '-h', 'help'].includes(rest[0])) return out(ASK_USAGE);
@@ -4558,6 +4605,7 @@ const commands = {
   team: teamCommand,
   intend: intendCommand,
   ask: askCommand,
+  point: pointCommand,
   report: reportCommand,
   story: () => (rest.length === 1 ? story(rest[0]) : usage()),
   map: () => (rest.length === 1 ? mapCommand(rest[0]) : usage()),
@@ -4604,6 +4652,7 @@ function usage() {
       '              | requests [--json] | requests drop <n>|all\n' +
       '              | ask "<question>" [--story ST-n] [--blocks] [--why "…"] [--option "Label: effect"]... | ask [--json]\n' +
       '              | ask answer <id> "<answer>" | ask withdraw <id> --reason "…"\n' +
+      '              | point --session <id> [--json] | point set <kind>:<id>... --session <id> | point clear --session <id>\n' +
       '              | report "<title>" --what "…" [--expected …] [--command …] [--refusal …] [--rule …]\n' +
       '              | report [--json] | report send|discard <id>\n' +
       '              | stops [--session id] [--json] | sent-back <branch> [--reason "…"]\n' +
