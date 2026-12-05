@@ -31,10 +31,10 @@
 //   reconcile [--json] | reconcile <story> --act <id> --found done|not-done --how "…"
 //                                    check acts a stopped agent left open against git; record a finding
 //   requests [--json]                 open approval requests and approvals in force
-//   requests drop <n>|all [--reason …] [--via pane]   drop requests nobody needs answered any more
+//   requests drop <n>|all [--reason …] [--via pane|<tool>]   drop requests nobody needs answered any more
 //   ask "<question>" [--story ST-n] [--blocks] [--why …] [--option "Label: what it does"]...
 //                                    the lead asks the person what it can't settle; ask [--json] lists them
-//   ask answer <id> "<answer>" [--via pane] | ask withdraw <id> --reason …
+//   ask answer <id> "<answer>" [--via pane|<tool>] | ask withdraw <id> --reason …
 //   report "<title>" --what … [--expected …] [--command …] [--refusal …] [--rule …]
 //                                    with harness.report.on, an agent drafts a bug report for code-kit
 //   report [--json] | report send|discard <id>   the person sends a draft to code-kit's GitHub, or not
@@ -378,6 +378,17 @@ const reason = option('--reason');
 const laneName = option('--lane');
 const intoName = option('--into');
 const via = option('--via');
+// The person's press, in code-kit's pane (`pane`) or in another tool's that shares the project, by
+// its own name, lowercase: null when the command isn't one. The hooks refuse --via from
+// every agent, so only the person's own tools pass it.
+function viaPress() {
+  if (via === undefined) return null;
+  if (!/^[a-z][a-z0-9-]{0,39}$/.test(via))
+    die(
+      '--via takes "pane" (a press in the code-kit pane) or the name of the tool whose window it was pressed in: lowercase letters, digits and hyphens.',
+    );
+  return via;
+}
 const sessionId = option('--session');
 // SESS-1: the session calling, as Claude Code tells every command an agent runs, unless --session says.
 const callerSession = sessionId ?? process.env.CLAUDE_CODE_SESSION_ID ?? null;
@@ -1762,8 +1773,10 @@ function requests() {
   if (rest[0] === 'drop') {
     if (!rest[1])
       die('code-kit requests drop <n>|all [--reason "…"]: n as `code-kit requests` numbers them.');
+    const press = viaPress();
     const r = dropRequests(resolve('.'), rest[1], {
-      by: via === 'pane' ? 'person' : 'lead',
+      by: press ? 'person' : 'lead',
+      via: press,
       reason: reason ?? null,
     });
     if (!r.ok) die(r.why);
@@ -2647,10 +2660,7 @@ async function approve(given) {
     );
   const marks = {};
   // A press in a pane: code-kit's own (pane), or another tool's that shares the project, by its name.
-  if (via !== undefined && !/^[a-z][a-z0-9-]{0,39}$/.test(via))
-    die(
-      '--via takes "pane" (a press in the code-kit pane) or the name of the tool whose pane it was, such as context-graph.',
-    );
+  viaPress();
   if (via !== undefined && delegated)
     die("An approval is either the person's (--via pane) or the lead's (--delegated), not both.");
   if (via !== undefined)
@@ -3205,14 +3215,21 @@ function askCommand() {
   if (rest[0] === 'list' && rest.length === 1) rest.length = 0;
   const [sub, id, ...words] = rest;
   if (sub === 'answer') {
+    const press = viaPress();
     const r = answerQuestion(root, id, {
       answer: words.join(' '),
-      by: via === 'pane' ? 'person' : 'lead',
-      via: via === 'pane' ? 'pane' : 'chat',
+      by: press ? 'person' : 'lead',
+      via: press ?? 'chat',
     });
     if (!r.ok) die(r.why);
+    const given =
+      press === 'pane'
+        ? ''
+        : press
+          ? ` (given in ${press})`
+          : ' (given in chat, recorded by the lead)';
     return out(
-      `Recorded the answer to ${id}${via === 'pane' ? '' : ' (given in chat, recorded by the lead)'}: ${r.question.answer.text}${r.question.blocks ? ` ${r.question.story} no longer waits on the person.` : ''}`,
+      `Recorded the answer to ${id}${given}: ${r.question.answer.text}${r.question.blocks ? ` ${r.question.story} no longer waits on the person.` : ''}`,
     );
   }
   if (sub === 'withdraw') {

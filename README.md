@@ -731,7 +731,7 @@ code-kit approve dep-dayjs --lane web --reason "Yes, add dayjs for ST-12"
 
 Every refusal that an approval would allow is recorded as a request in `.claude/state/requests.jsonl` in the main checkout: who was refused, the approvals that would allow it, the command or file, and why. A request stays open until approvals for all its names answer it, its file is committed by someone who could, or it's dropped (`code-kit requests drop`), and at most a week. `code-kit requests` lists the open ones, numbered, and the approvals in force, with minutes left. The code-kit mod shows the person's own above the prompt; the lead decides the rest (`code-kit next` hands them to it as `decide`).
 
-`--via pane` and `merge --person` are the person's own acts, which the code-kit mod uses for a press in its pane. The hooks refuse both from every agent.
+`--via pane` and `merge --person` are the person's own acts, which the code-kit mod uses for a press in its pane. Another tool that shares the project passes its own name the same way for a press in its window: code-kit Studio answers, approves and drops requests with `--via studio`, recorded as the person's, given in Studio. The hooks refuse `--via` and `--person` from every agent.
 
 ### Who decides what
 

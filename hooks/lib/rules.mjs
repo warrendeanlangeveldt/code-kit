@@ -467,7 +467,7 @@ const droppedIn = (drops, r) =>
  * CARD-7: drops open requests: `which` is a request's number in `openRequests`' order (1 is the
  * newest), or 'all'. By the person (`by: 'person'`, from the pane) or the lead, once nobody needs it.
  */
-export function dropRequests(root, which, { by, reason = null }, now = Date.now()) {
+export function dropRequests(root, which, { by, via = null, reason = null }, now = Date.now()) {
   const open = openRequests(root, now);
   const picked = which === 'all' ? open : [open[Number(which) - 1]].filter(Boolean);
   if (!picked.length)
@@ -482,7 +482,7 @@ export function dropRequests(root, which, { by, reason = null }, now = Date.now(
   for (const r of picked)
     appendFileSync(
       file,
-      `${JSON.stringify({ drop: true, of: r.at, actor: r.actor, session: r.session ?? null, names: r.names, what: r.what, by, reason, at: new Date(now).toISOString() })}\n`,
+      `${JSON.stringify({ drop: true, of: r.at, actor: r.actor, session: r.session ?? null, names: r.names, what: r.what, by, via, reason, at: new Date(now).toISOString() })}\n`,
     );
   return { ok: true, dropped: picked };
 }

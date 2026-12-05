@@ -117,7 +117,7 @@ export function askQuestion(
   return { question: readQuestions(root).find((q) => q.id === record.id), existed: false };
 }
 
-/** ASK-2: the person's answer, given in the pane (`via: 'pane'`) or in chat and recorded by the lead (`via: 'chat'`). */
+/** ASK-2: the person's answer, given in a pane or app that shares the project (`via: 'pane'`, or that tool's name) or in chat and recorded by the lead (`via: 'chat'`). */
 export function answerQuestion(root, id, { answer, by, via }, now = Date.now()) {
   const q = readQuestions(root).find((x) => x.id === id);
   if (!q) return { ok: false, why: `There's no question ${id}. code-kit ask lists the open ones.` };

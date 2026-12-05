@@ -1564,6 +1564,16 @@ try {
       1,
     );
     expect(
+      'DEC-2 an approval pressed in Studio is marked as given there',
+      truth(
+        kit('approve', 'kit', '--reason', 'the frame contract', '--via', 'studio').status === 0 &&
+          readFileSync(join(repo, '.claude/approvals/kit'), 'utf8').includes(
+            'the frame contract (approved in the studio pane)',
+          ),
+      ),
+      0,
+    );
+    expect(
       "--via <tool> marks the approval as given in that tool's pane",
       truth(
         kit('approve', 'kit', '--reason', 'the reviewer model', '--via', 'context-graph').status ===
@@ -1665,6 +1675,12 @@ try {
     expect(
       "CARD-7 nor can the lead dismiss one in the person's name",
       bash(`node "${kitCli}" requests drop 1 --via pane`),
+      2,
+      "the person's",
+    );
+    expect(
+      "CARD-7 nor from another app's name",
+      bash(`node "${kitCli}" requests drop 1 --via studio`),
       2,
       "the person's",
     );
@@ -1908,6 +1924,27 @@ try {
       truth(
         qKit('ask', 'withdraw', 'Q-2', '--reason', 'the brief says suburbs only').status === 0 &&
           !JSON.parse(qKit('ask', '--json').stdout).some((x) => x.state === 'open'),
+      ),
+      0,
+    );
+    // ASK-2: a press in another app that shares the project (code-kit Studio) is the person's too.
+    qKit('ask', 'Which suburb first?');
+    expect(
+      "ASK-2 no agent answers in the person's name from another app either",
+      qBash(`node "${kitCli}" ask answer Q-3 "Paddington" --via studio`),
+      2,
+      'their own act',
+    );
+    const inStudio = qKit('ask', 'answer', 'Q-3', 'Paddington', '--via', 'studio');
+    const q3 = JSON.parse(qKit('ask', '--json').stdout).find((x) => x.id === 'Q-3');
+    expect(
+      "ASK-2 an answer given in Studio is the person's, marked as given there",
+      truth(
+        inStudio.status === 0 &&
+          inStudio.stdout.includes('(given in studio)') &&
+          q3?.answer?.via === 'studio' &&
+          q3?.answer?.by === 'person',
+        inStudio.stdout + inStudio.stderr + JSON.stringify(q3),
       ),
       0,
     );
