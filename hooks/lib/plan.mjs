@@ -8,8 +8,8 @@
 // a requirement where a spec names it (TRACE-5).
 import { remembered } from './readcache.mjs';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readEvents } from './events.mjs';
 import { laneClaims } from './laneclaims.mjs';
 import { readQueue, waiting } from './queue.mjs';
@@ -126,11 +126,27 @@ export function allRequirements(root, specsPath, plan, stories) {
   return [...defined, ...namedRequirements(root, specsPath, plan, cited)];
 }
 
-const field = (lines, name) =>
-  lines
-    .map((l) => l.match(new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.*)$`, 'i')))
-    .find(Boolean)?.[1]
-    .trim() ?? '';
+/**
+ * The line of the first heading matching `re` after line `i`, or the end: looked for from `i` on, not from
+ * the file's top, so reading every section of a long plan stays linear.
+ */
+function headingAfter(lines, i, re) {
+  let end = i + 1;
+  while (end < lines.length && !re.test(lines[end])) end += 1;
+  return end;
+}
+
+// Each field's pattern, made once: the plan's fields are read many times per story.
+const FIELD_PATTERNS = new Map();
+const field = (lines, name) => {
+  let re = FIELD_PATTERNS.get(name);
+  if (!re) FIELD_PATTERNS.set(name, (re = new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.*)$`, 'i')));
+  for (const l of lines) {
+    const m = l.match(re);
+    if (m) return m[1].trim();
+  }
+  return '';
+};
 
 /**
  * Every spec in the specs (code-kit's spec template): [{ id, file, title, outcome, requirements }]. `id`
@@ -209,8 +225,7 @@ function screensIn(lines, file) {
   lines.forEach((line, i) => {
     const heading = line.match(/^#{3,4}\s+(.+?)\s*$/);
     if (heading) {
-      const end = lines.findIndex((l, j) => j > i && /^#{1,4}\s/.test(l));
-      const block = lines.slice(i, end < 0 ? undefined : end);
+      const block = lines.slice(i, headingAfter(lines, i, /^#{1,4}\s/));
       // Its own States line comes before any screen listed under it.
       const own = block.findIndex((l, j) => j > 0 && screenBullet(l));
       const listed = fieldStates(block.slice(0, own < 0 ? undefined : own).join('\n'));
@@ -278,6 +293,13 @@ function screensIn(lines, file) {
  */
 export function readScreens(root, specsPath) {
   if (!specsPath) return [];
+  // READ-3: read once per read; each register entry asks for its screen.
+  return structuredClone(
+    remembered(`screens ${resolve(root)} ${specsPath}`, () => screensOf(root, specsPath)),
+  );
+}
+
+function screensOf(root, specsPath) {
   const found = [];
   for (const file of markdownFiles(root, specsPath)) {
     let lines;
@@ -288,8 +310,7 @@ export function readScreens(root, specsPath) {
     }
     lines.forEach((line, i) => {
       if (!/^##\s+Screens\b/i.test(line)) return;
-      const end = lines.findIndex((l, j) => j > i && /^#{1,2}\s/.test(l));
-      found.push(...screensIn(lines.slice(i + 1, end < 0 ? undefined : end), file));
+      found.push(...screensIn(lines.slice(i + 1, headingAfter(lines, i, /^#{1,2}\s/)), file));
     });
   }
   return found;
@@ -314,6 +335,13 @@ function summaryOf(body) {
  * paragraph under its fields, on one line, or null.
  */
 export function readStories(root, planPath) {
+  // READ-3: parsed once per read; each caller gets its own copy.
+  return structuredClone(
+    remembered(`stories ${resolve(root)} ${planPath}`, () => storiesOf(root, planPath)),
+  );
+}
+
+function storiesOf(root, planPath) {
   const stories = [];
   for (const file of markdownFiles(root, planPath)) {
     const lines = readFileSync(join(root, file), 'utf8').split('\n');
@@ -323,8 +351,7 @@ export function readStories(root, planPath) {
       if (heading) milestone = heading[1];
       const m = line.match(STORY_HEADING);
       if (!m) return;
-      const end = lines.findIndex((l, j) => j > i && /^#{1,3}\s/.test(l));
-      const body = lines.slice(i + 1, end < 0 ? undefined : end);
+      const body = lines.slice(i + 1, headingAfter(lines, i, /^#{1,3}\s/));
       const status = field(body, 'Status').toLowerCase();
       stories.push({
         id: m[1],
@@ -546,12 +573,7 @@ export function storyStates(root, stories, base, { designing = null } = {}) {
     );
   };
   // What the base already holds: the stories its commits name, and the story branches merged into it.
-  const onBase = { stories: new Set(), branches: new Set() };
-  for (const m of (git(root, 'log', base, '--format=%B%x1e') ?? '').matchAll(
-    /(?:^|[^A-Za-z0-9-])(ST-\d+)(?!\d)|([A-Za-z0-9_.-]+\/st-\d+)(?![\w-])/gim,
-  ))
-    if (m[1]) onBase.stories.add(m[1]);
-    else onBase.branches.add(m[2].toLowerCase());
+  const onBase = namedOnBase(root, base);
   const making = branchMaking(root);
   const merged = (story, branch) =>
     onBase.stories.has(story.id) || onBase.branches.has(branch.toLowerCase());
@@ -698,6 +720,51 @@ function stillDesigning(root, config, requirements) {
     const named = new Set((Array.isArray(entries) ? entries : []).map((e) => screenKey(e?.screen)));
     return wanted.some((w) => !named.has(w));
   };
+}
+
+/** The main checkout, from the git folder its worktrees share. */
+function mainCheckoutOf(root) {
+  const common = remembered(`common dir ${resolve(root)}`, () =>
+    git(root, 'rev-parse', '--git-common-dir'),
+  );
+  return common ? dirname(isAbsolute(common) ? common : join(root, common)) : root;
+}
+
+export const BASE_NAMES_FILE = '.claude/state/cache/base-names.json';
+
+/**
+ * The stories and story branches the base's commit messages name: { stories, branches } (Sets). Kept in
+ * BASE_NAMES_FILE under the commit the base is at, since a commit's history never changes: git is read
+ * again only once the base moves (READ-3).
+ */
+function namedOnBase(root, base) {
+  const sha = git(root, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`);
+  const file = join(mainCheckoutOf(root), BASE_NAMES_FILE);
+  if (sha)
+    try {
+      const kept = JSON.parse(readFileSync(file, 'utf8'));
+      if (kept.sha === sha)
+        return { stories: new Set(kept.stories), branches: new Set(kept.branches) };
+    } catch {
+      // none kept yet: read git
+    }
+  const named = { stories: new Set(), branches: new Set() };
+  for (const m of (git(root, 'log', sha || base, '--format=%B%x1e') ?? '').matchAll(
+    /(?:^|[^A-Za-z0-9-])(ST-\d+)(?!\d)|([A-Za-z0-9_.-]+\/st-\d+)(?![\w-])/gim,
+  ))
+    if (m[1]) named.stories.add(m[1]);
+    else named.branches.add(m[2].toLowerCase());
+  if (sha)
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(
+        file,
+        JSON.stringify({ sha, stories: [...named.stories], branches: [...named.branches] }),
+      );
+    } catch {
+      // a folder code-kit can't write: read git again next time
+    }
+  return named;
 }
 
 /** The whole picture for `code-kit status` and `code-kit next`: stories, requirements, gaps, drift. */

@@ -10116,6 +10116,28 @@ else process.exit(1);
       ),
       0,
     );
+    // READ-3: what the base's commits name is kept under the base's commit, and read again once it moves.
+    const namesKept = () =>
+      JSON.parse(readFileSync(join(t.dir, '.claude/state/cache/base-names.json'), 'utf8'));
+    readOf();
+    const before = namesKept();
+    execFileSync('git', [
+      ...['-C', t.dir, '-c', 'user.email=t@t', '-c', 'user.name=t'],
+      ...['commit', '-q', '--allow-empty', '-m', 'feat: the read follows the base (ST-77)'],
+    ]);
+    readOf();
+    const after = namesKept();
+    expect(
+      'READ-3 once the base moves, what its commits name is read again',
+      truth(
+        !before.stories.includes('ST-77') &&
+          after.stories.includes('ST-77') &&
+          after.sha ===
+            execFileSync('git', ['-C', t.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+        JSON.stringify({ before: before.sha, after }),
+      ),
+      0,
+    );
     const noStream = readOf('--stream', 'school');
     expect(
       'READ-4 a stream the project lacks is said, as JSON, and the read fails',

@@ -165,7 +165,7 @@ import {
   readStories,
   specCheckRows,
 } from '../hooks/lib/plan.mjs';
-import { withReadMemory } from '../hooks/lib/readcache.mjs';
+import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
 import {
   atViewport,
   designsFor,
@@ -711,14 +711,16 @@ function graph() {
   out(`${edges.size} folder-to-folder dependencies at depth ${depth}.`);
 }
 
-const refExists = (ref) => {
-  try {
-    execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-};
+// READ-3: asked once per ref within a read.
+const refExists = (ref) =>
+  remembered(`ref ${resolve('.')} ${ref}`, () => {
+    try {
+      execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
 /** The branch work merges into: --base, else the first protected branch (on origin first when `remote`); null if none exists. */
 function findBase(config, remote) {
@@ -1969,7 +1971,8 @@ function readCommand() {
       },
     };
   });
-  out(JSON.stringify({ ...head, ...result }, null, 2));
+  // One line: the read is for a tool to parse, and on a large project runs to megabytes.
+  out(JSON.stringify({ ...head, ...result }));
 }
 
 /**

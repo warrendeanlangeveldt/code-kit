@@ -609,6 +609,11 @@ function installedSince(root, r) {
 /** The commits of `path`, on any branch, in or after the second `at` falls in; null when it isn't a path. */
 function commitsFrom(root, path, at) {
   if (/\s/.test(path) || (!path.includes('/') && !path.includes('.'))) return null;
+  // READ-3: asked once per read for each path and time.
+  return [...remembered(`commits ${resolve(root)} ${path} ${at}`, () => commitsOf(root, path, at))];
+}
+
+function commitsOf(root, path, at) {
   try {
     return execFileSync(
       'git',

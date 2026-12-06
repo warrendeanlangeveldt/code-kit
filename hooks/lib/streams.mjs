@@ -3,6 +3,7 @@
 // per technical layer, a core and a module per stream. A layer with `stream` is that stream's module; one
 // without is core. A lane in no stream is a core lane the streams share, taken in turns; a stream with
 // `platform: true` owns core instead. A project without `streams` is one stream holding every lane.
+import { remembered } from './readcache.mjs';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -247,6 +248,62 @@ export function heldByCore(root, stories) {
 /** STRM-6: how many stories, from how many streams, only adding to a core file make it a shared list in waiting. */
 export const SHARED_LIST_STORIES = 3;
 
+export const STORY_COMMITS_FILE = '.claude/state/cache/story-commits.json';
+
+/**
+ * The last 1000 commits of `base` (merges left out) that name a story: [{ ids, stat: [[added, removed,
+ * file]] }], binary files left out. Kept in STORY_COMMITS_FILE under the commit `base` is at, since a
+ * commit's history never changes: read again only once `base` moves (READ-3; git takes seconds on a
+ * large project's log).
+ */
+export function storyCommits(root, base) {
+  return remembered(`story commits ${mainOf(root)} ${base}`, () => keptStoryCommits(root, base));
+}
+
+function keptStoryCommits(root, base) {
+  const at = spawnSync(
+    'git',
+    ['-C', root, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`],
+    {
+      encoding: 'utf8',
+    },
+  );
+  const sha = at.status === 0 ? at.stdout.trim() : null;
+  if (!sha) return [];
+  const file = join(mainOf(root), STORY_COMMITS_FILE);
+  try {
+    const kept = JSON.parse(readFileSync(file, 'utf8'));
+    if (kept.sha === sha && Array.isArray(kept.commits)) return kept.commits;
+  } catch {
+    // none kept yet, or unreadable: read git
+  }
+  const log = spawnSync(
+    'git',
+    ['-C', root, 'log', '-n', '1000', '--no-merges', '--numstat', '--format=%x00%s%n%b%x01', sha],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (log.status !== 0) return [];
+  const commits = [];
+  for (const commit of log.stdout.split('\0').slice(1)) {
+    const [message, stat = ''] = commit.split('\x01');
+    const ids = [...new Set(message.match(/\bST-\d+\b/g) ?? [])];
+    if (!ids.length) continue;
+    const lines = stat
+      .split('\n')
+      .map((l) => l.split('\t'))
+      .filter(([added, , f]) => f && added !== '-')
+      .map(([added, removed, f]) => [Number(added), Number(removed), f]);
+    commits.push({ ids, stat: lines });
+  }
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ sha, commits }));
+  } catch {
+    // a folder code-kit can't write: read git again next time
+  }
+  return commits;
+}
+
 /**
  * STRM-6: core files that look like shared lists: on `base`'s last 1000 commits, stories of at least two
  * streams (a platform story built for a change request counts as the asking stream's) changed them only
@@ -261,30 +318,16 @@ export function sharedListsInWaiting(root, config, stories, base) {
       .map((r) => [r.decided.story, r.stream]),
   );
   const streamOf = new Map(stories.map((s) => [s.id, asked.get(s.id) ?? streamOfStory(config, s)]));
-  const log = spawnSync(
-    'git',
-    ['-C', root, 'log', '-n', '1000', '--no-merges', '--numstat', '--format=%x00%s%n%b%x01', base],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-  );
-  if (log.status !== 0) return [];
   // Per story, per file: lines added and removed across the commits that name it.
   const touched = new Map();
-  for (const commit of log.stdout.split('\0').slice(1)) {
-    const [message, stat = ''] = commit.split('\x01');
-    const ids = [...new Set(message.match(/\bST-\d+\b/g) ?? [])].filter((id) => streamOf.get(id));
-    if (!ids.length) continue;
-    for (const line of stat.split('\n')) {
-      const [added, removed, file] = line.split('\t');
-      if (!file || added === '-') continue;
+  for (const { ids: named, stat } of storyCommits(root, base)) {
+    const ids = named.filter((id) => streamOf.get(id));
+    for (const [added, removed, file] of stat)
       for (const id of ids) {
         const key = `${id}\t${file}`;
         const was = touched.get(key) ?? { added: 0, removed: 0 };
-        touched.set(key, {
-          added: was.added + Number(added),
-          removed: was.removed + Number(removed),
-        });
+        touched.set(key, { added: was.added + added, removed: was.removed + removed });
       }
-    }
   }
   const files = new Map();
   for (const [key, { added, removed }] of touched) {
