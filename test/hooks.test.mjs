@@ -10066,6 +10066,58 @@ else process.exit(1);
       truth(owned(E).mine.some((d) => d.session === D && d.what === 'Which payment provider?')),
       0,
     );
+
+    // ASK-6: the session that asked hears an answer given outside its own conversation, once.
+    const heard = (session, prompt = 'carry on') => {
+      const h = tHook('answer-prompt.mjs', { session_id: session, prompt });
+      return h.stdout ? JSON.parse(h.stdout).hookSpecificOutput.additionalContext : '';
+    };
+    const askIn = (session, question, ...more) =>
+      tCli(session, 'ask', question, ...more).stdout.match(/Q-\d+/)[0];
+    const qTool = askIn(C, 'Which suburb first?', '--story', 'ST-1', '--blocks');
+    heard(C);
+    tCli(null, 'ask', 'answer', qTool, 'Paddington', '--via', 'studio');
+    expect(
+      'ASK-6 an answer given in another tool is told to the asking session at its next message',
+      truth(
+        heard(C).includes(
+          `The person answered ${qTool} (Which suburb first?): Paddington. ST-1 no longer waits on them. Carry on with it.`,
+        ),
+      ),
+      0,
+    );
+    expect('ASK-6 once: the message after gets nothing', truth(heard(C) === ''), 0);
+    const qOther = askIn(C, 'Which bank first?');
+    expect(
+      "ASK-6 another session is told nothing of it, and the asking session's answer waits",
+      truth(
+        (tCli(null, 'ask', 'answer', qOther, 'Westpac', '--via', 'studio'), heard(E) === '') &&
+          heard(C).includes(`The person answered ${qOther} (Which bank first?): Westpac.`),
+      ),
+      0,
+    );
+    const qChat = askIn(C, 'Which colour?');
+    tCli(E, 'ask', 'answer', qChat, 'Green');
+    expect(
+      'ASK-6 an answer recorded in chat by another session is told',
+      truth(heard(C).includes(`The person answered ${qChat} (Which colour?): Green.`)),
+      0,
+    );
+    const qOwn = askIn(C, 'Which font?');
+    tCli(C, 'ask', 'answer', qOwn, 'Inter');
+    expect(
+      "ASK-6 one recorded in the asking session's own chat isn't told again",
+      truth(!heard(C).includes(qOwn)),
+      0,
+    );
+    const qTyped = askIn(C, 'Which day?');
+    tCli(null, 'ask', 'answer', qTyped, 'Friday', '--via', 'studio');
+    const words = `The person answered ${qTyped} (Which day?): Friday. Carry on with it.`;
+    expect(
+      'ASK-6 a message that is the answer, typed in by the other tool, gets nothing added, and counts as heard',
+      truth(heard(C, words) === '' && heard(C) === ''),
+      0,
+    );
   }
 
   const blank = mkdtempSync(join(tmpdir(), 'code-kit-blank-'));

@@ -135,6 +135,7 @@ Set it up at the start of a new build, straight from the architecture docs, or b
   | `SessionStart`, `SessionEnd`    | `hooks/session.mjs`         | the session recorded as the lead or a working session; as it ends, it leads nothing, and its lanes are freed |
   | `SessionStart`, `SessionEnd`    | `hooks/team-session.mjs`    | with a hosted team provider, the session's live link, and the project's report as it starts                  |     |
   | `UserPromptSubmit`              | `hooks/lead-prompt.mjs`     | `/code-kit:lead [stream]`, typed by the person, makes the session the lead                                   |
+  | `UserPromptSubmit`              | `hooks/answer-prompt.mjs`   | tells the session that asked, once, of an answer given outside its conversation (ASK-6)                      |
   | `WorktreeCreate`                | `hooks/worktree-create.mjs` | a lane agent gets its lane's worktree, reused by each of its stories                                         |
   | `SubagentStop`                  | `hooks/worktree-done.mjs`   | an agent's own worktree goes when it changed nothing                                                         |
   | every tool call, `SubagentStop` | `hooks/act.mjs`             | the event log of each act and a lane's hand-back, for recovery after a crash                                 |
