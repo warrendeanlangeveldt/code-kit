@@ -20,6 +20,7 @@ import { loadConfig, validate, withDefaults } from '../hooks/lib/config.mjs';
 import { importsOf, layerProblems } from '../hooks/lib/layers.mjs';
 import { diffConfigs, ownershipMoves } from '../hooks/lib/diff.mjs';
 import { newProblems } from '../hooks/lib/baseline.mjs';
+import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
 import { addedPackages, dependencyApproval, isDependencyFile } from '../hooks/lib/dependencies.mjs';
 import { commandsOf, readsOnly, runs, withoutHeredocs } from '../hooks/lib/shell.mjs';
 import { storyMerges } from '../hooks/lib/queue.mjs';
@@ -5363,4 +5364,26 @@ test('CLOUD-11 the platform’s open sessions are read from its listing', () => 
   ].join('\n');
   assert.deepEqual(sessionsOf(listing), [{ id: '21005', command: 'claude', started: '4h ago' }]);
   assert.deepEqual(sessionsOf('No active sessions found.\n'), []);
+});
+
+test('READ-3 a read asks each thing once, and outside a read nothing is kept', () => {
+  let asked = 0;
+  const ask = () => remembered('worktrees /p', () => (asked += 1));
+  ask();
+  ask();
+  assert.equal(asked, 2, 'outside a read, asked afresh each time');
+  withReadMemory(() => {
+    ask();
+    ask();
+  });
+  assert.equal(asked, 3, 'inside one read, asked once');
+  ask();
+  assert.equal(asked, 4, 'after the read, forgotten');
+  const thrown = () =>
+    withReadMemory(() => {
+      throw new Error('read failed');
+    });
+  assert.throws(thrown, /read failed/);
+  ask();
+  assert.equal(asked, 5, 'a read that fails keeps nothing either');
 });

@@ -35,6 +35,7 @@ import { globToRegExp, literalPath, matchesAny } from './glob.mjs';
 import { CONFIG_FILE } from './config.mjs';
 import { movedOnBranch } from './moves.mjs';
 import { noteFor } from './standards.mjs';
+import { remembered } from './readcache.mjs';
 
 export const APPROVAL_LOG = '.claude/approval-log.jsonl';
 export const APPROVALS_DIR = '.claude/approvals';
@@ -296,17 +297,22 @@ export function worktreeRoot(path) {
 
 /** The project's worktrees: the main checkout plus any `git worktree add` or agent worktrees. */
 export function projectWorktrees(project = projectDir()) {
-  try {
-    return execFileSync('git', ['-C', project, 'worktree', 'list', '--porcelain'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-      .split('\n')
-      .filter((l) => l.startsWith('worktree '))
-      .map((l) => realPath(l.slice('worktree '.length)));
-  } catch {
-    return [project];
-  }
+  // READ-3: asked once per read; a copy each time, so no caller changes another's list.
+  return [
+    ...remembered(`worktrees ${resolve(project)}`, () => {
+      try {
+        return execFileSync('git', ['-C', project, 'worktree', 'list', '--porcelain'], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+          .split('\n')
+          .filter((l) => l.startsWith('worktree '))
+          .map((l) => realPath(l.slice('worktree '.length)));
+      } catch {
+        return [project];
+      }
+    }),
+  ];
 }
 
 /** The worktree of this project that the session's cwd is in, or null when it is elsewhere. */

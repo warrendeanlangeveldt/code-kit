@@ -6,9 +6,10 @@
 // `**Requirements:** none` marks a story that delivers no requirement, such as a spike. Specs written
 // before code-kit keep their own ids: a story cites one in backticks (`A105`, `OP.Guide.open`), and it's
 // a requirement where a spec names it (TRACE-5).
+import { remembered } from './readcache.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { readEvents } from './events.mjs';
 import { laneClaims } from './laneclaims.mjs';
 import { readQueue, waiting } from './queue.mjs';
@@ -456,7 +457,9 @@ export function branchRefs(root, base) {
  * keeps it in, or from git where there's no file (a reftable repository).
  */
 export function branchMaking(root) {
-  const common = git(root, 'rev-parse', '--git-common-dir');
+  const common = remembered(`common dir ${resolve(root)}`, () =>
+    git(root, 'rev-parse', '--git-common-dir'),
+  );
   const dir = common ? (isAbsolute(common) ? common : join(root, common)) : null;
   return (branch) => {
     if (!dir) return null;
@@ -486,7 +489,11 @@ function branchRef(refs, branch) {
 
 /** Worktree path of each checked-out branch: { branch: path }. */
 function worktrees(root) {
-  const out = git(root, 'worktree', 'list', '--porcelain') ?? '';
+  // READ-3: asked once per read.
+  const out =
+    remembered(`worktree list ${resolve(root)}`, () =>
+      git(root, 'worktree', 'list', '--porcelain'),
+    ) ?? '';
   const found = {};
   let path;
   for (const line of out.split('\n')) {
@@ -695,6 +702,13 @@ function stillDesigning(root, config, requirements) {
 
 /** The whole picture for `code-kit status` and `code-kit next`: stories, requirements, gaps, drift. */
 export function buildStatus(root, config, base, files) {
+  // READ-3: built once per read for each base; every caller gets its own copy to change.
+  return structuredClone(
+    remembered(`status ${resolve(root)} ${base}`, () => statusOf(root, config, base, files)),
+  );
+}
+
+function statusOf(root, config, base, files) {
   const { specs, plan } = config.docs;
   const planned = readStories(root, plan);
   const requirements = allRequirements(root, specs, plan, planned);
