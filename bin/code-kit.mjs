@@ -3412,6 +3412,8 @@ function askCommand() {
       answer: words.join(' '),
       by: press ? 'person' : 'lead',
       via: press ?? 'chat',
+      // ASK-6: the session that recorded it, so the asking session hears an answer recorded elsewhere.
+      session: callerSession,
     });
     if (!r.ok) die(r.why);
     const given =
