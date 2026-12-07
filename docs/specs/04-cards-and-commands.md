@@ -44,11 +44,15 @@ A request is the person's to answer only while it still waits. A read-only agent
 
 ### CARD-7 A request waits until it's answered
 
-An approval request waits until an approval answers it, its file is committed by someone who could (a package request, until the package is in a committed `package.json`, whoever installed it), or it's dropped, and at most a week; not 60 minutes, which let one vanish while the lead was still asking for it. The same refusal while a request is open asks once. `code-kit requests` numbers the open ones, newest first; `code-kit requests drop <n>[,<n>…]|all [--reason …]` drops them: the lead's, when it went another way, or the person's **Not needed** on the request's card (`--via pane`, which the hooks refuse from every agent). A lane can't drop one. Refused again after a drop, it asks again.
+An approval request waits until an approval answers it, its file is committed by someone who could (a package request, until the package is in a committed `package.json`, whoever installed it), or it's dropped, and at most a week; not 60 minutes, which let one vanish while the lead was still asking for it. The same refusal while a request is open asks once. `code-kit requests` numbers the open ones, newest first, and `requests --json` and `read --json` give each its id (`R:<when it was asked>`), which stays when another request comes or goes, as its number doesn't; `code-kit requests drop <id>|<n>[,<n>…]|all [--json] [--reason …]` drops them. A tool that read the list earlier drops by the id, so it never drops another request than the one it showed; an id that isn't open drops nothing. With `--json` the result is `{ ok: true, dropped: [{ id, names, lane, actor }] }`, or `{ ok: false, error }` with exit 1. It's the lead's, when it went another way, or the person's **Not needed** on the request's card (`--via pane`, which the hooks refuse from every agent). A lane can't drop one. Refused again after a drop, it asks again.
+
+Free text is never read as a flag. `--` ends the options (`ask answer <id> -- <text>`), and `--name=<text>` gives an option its value (`approve <name> --reason=<text>`), so an answer or a reason that is itself `--via`, `--reason` or `--help` is recorded as text and sets nothing.
 
 **Acceptance**
 
 - Given a lane's request from two hours ago that nobody answered, then it's still open.
+- Given a request read as number 1, and another asked since, when the tool drops it by its id, then that request is dropped and the other stays open; an id that isn't open drops nothing and is said as JSON.
+- Given `ask answer <id> -- --via`, `ask answer <id> -- --help` and `approve <name> --reason=--reason`, then each records its text as the answer or the reason, and no flag is set.
 - Given a lane running `code-kit requests drop 1`, or the lead running it with `--via pane`, then it's refused; the lead's own drop closes it, and the same refusal later opens a new one.
 
 ### CARD-8 One card per decision

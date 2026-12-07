@@ -449,6 +449,8 @@ export function useApproval(root, name, actor) {
   }
 }
 
+/** A request's stable id: when it was asked, as the decisions list gives it. Unlike its number in the list, it doesn't move. */
+export const requestId = (r) => `R:${r.at}`;
 const requestsFile = (root) => join(projectWorktrees(root)[0] ?? root, REQUESTS_FILE);
 const sameRequest = (a, b) =>
   a.actor === b.actor &&
@@ -485,18 +487,33 @@ const droppedIn = (drops, r) =>
   );
 
 /**
- * CARD-7: drops open requests: `which` is a request's number in `openRequests`' order (1 is the
+ * CARD-7: drops open requests: `which` is a request's id, its number in `openRequests`' order (1 is the
  * newest), or 'all'. By the person (`by: 'person'`, from the pane) or the lead, once nobody needs it.
  */
 export function dropRequests(root, which, { by, via = null, reason = null }, now = Date.now()) {
   const open = openRequests(root, now);
-  const picked = which === 'all' ? open : [open[Number(which) - 1]].filter(Boolean);
+  // A request's id (`R:<when it was asked>`, as `requests --json` and `read --json` show it) names the
+  // request itself; a number only names a place in the list, which moves when another request comes or goes.
+  const byId = String(which).startsWith('R:');
+  const picked =
+    which === 'all'
+      ? open
+      : byId
+        ? open.filter((r) => requestId(r) === which)
+        : [open[Number(which) - 1]].filter(Boolean);
+  if (byId && picked.length > 1)
+    return {
+      ok: false,
+      why: `${picked.length} open requests share the id ${which}; nothing was dropped. Drop them by number (code-kit requests lists them).`,
+    };
   if (!picked.length)
     return {
       ok: false,
-      why: open.length
-        ? `There's no open request ${which}: there are ${open.length} (code-kit requests lists them, newest first).`
-        : 'No approval requests are open.',
+      why: byId
+        ? `There's no open request ${which}: it was dropped or answered already, or it never was (code-kit requests lists the open ones).`
+        : open.length
+          ? `There's no open request ${which}: there are ${open.length} (code-kit requests lists them, newest first).`
+          : 'No approval requests are open.',
     };
   const file = requestsFile(root);
   mkdirSync(dirname(file), { recursive: true });

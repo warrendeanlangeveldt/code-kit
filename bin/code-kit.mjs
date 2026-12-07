@@ -31,7 +31,7 @@
 //   reconcile [--json] | reconcile <story> --act <id> --found done|not-done --how "…"
 //                                    check acts a stopped agent left open against git; record a finding
 //   requests [--json]                 open approval requests and approvals in force
-//   requests drop <n>|all [--reason …] [--via pane|<tool>]   drop requests nobody needs answered any more
+//   requests drop <id>|<n>|all [--json] [--reason …] [--via pane|<tool>]   drop requests nobody needs answered any more
 //   ask "<question>" [--story ST-n] [--blocks] [--why …] [--option "Label: what it does"]...
 //                                    the lead asks the person what it can't settle; ask [--json] lists them
 //   ask answer <id> "<answer>" [--via pane|<tool>] | ask withdraw <id> --reason …
@@ -268,6 +268,7 @@ import {
   grantApprovals,
   dropRequests,
   openRequests,
+  requestId,
   ownerOf,
   reviewerOf,
 } from '../hooks/lib/rules.mjs';
@@ -381,8 +382,15 @@ const die = (s) => {
   process.exit(1);
 };
 
-const args = process.argv.slice(2);
+// `--` ends the options: what follows it is text, however it's spelled, so `ask answer Q-3 -- --via`
+// answers "--via" and never sets the flag. A value can also be given as `--name=value`.
+const argv = process.argv.slice(2);
+const endOfOptions = argv.indexOf('--');
+const args = endOfOptions < 0 ? argv : argv.slice(0, endOfOptions);
+const afterOptions = endOfOptions < 0 ? [] : argv.slice(endOfOptions + 1);
 const option = (name) => {
+  const joined = args.findIndex((a) => a.startsWith(`${name}=`));
+  if (joined >= 0) return args.splice(joined, 1)[0].slice(name.length + 1);
   const at = args.indexOf(name);
   return at >= 0 ? args.splice(at, 2)[1] : undefined;
 };
@@ -470,7 +478,7 @@ const FLAGS = [
 ];
 const flag = (name) => args.includes(name);
 const writeBaseline = flag('--write');
-const [command, ...rest] = args.filter((a) => !FLAGS.includes(a));
+const [command, ...rest] = [...args.filter((a) => !FLAGS.includes(a)), ...afterOptions];
 
 const tracked = () =>
   execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
@@ -1791,15 +1799,32 @@ function requests() {
   const { config } = load();
   // CARD-7: a request nobody needs answered any more is dropped: the person's Dismiss, or the lead.
   if (rest[0] === 'drop') {
+    const json = flag('--json');
+    const fail = (why) =>
+      json ? (out(JSON.stringify({ ok: false, error: why })), process.exit(1)) : die(why);
     if (!rest[1])
-      die('code-kit requests drop <n>|all [--reason "…"]: n as `code-kit requests` numbers them.');
+      fail(
+        'code-kit requests drop <id>|<n>|all [--reason "…"]: id as `code-kit requests --json` shows it (R:<time>), or n as `code-kit requests` numbers them.',
+      );
     const press = viaPress();
     const r = dropRequests(resolve('.'), rest[1], {
       by: press ? 'person' : 'lead',
       via: press,
       reason: reason ?? null,
     });
-    if (!r.ok) die(r.why);
+    if (!r.ok) fail(r.why);
+    if (json)
+      return out(
+        JSON.stringify({
+          ok: true,
+          dropped: r.dropped.map((d) => ({
+            id: requestId(d),
+            names: d.names,
+            lane: d.lane ?? null,
+            actor: d.actor,
+          })),
+        }),
+      );
     return out(
       `Dropped ${r.dropped.length} request${r.dropped.length === 1 ? '' : 's'}: ${r.dropped.map((d) => `${d.names.join(', ')} for ${d.lane ? `the ${d.lane} lane` : d.actor}`).join('; ')}.`,
     );
@@ -1807,6 +1832,7 @@ function requests() {
   // HELM-2: each request's number for `requests drop`, and whose decision it is.
   const open = openRequests(resolve('.')).map((r, i) => ({
     ...r,
+    id: requestId(r),
     n: i + 1,
     by: decidedBy(r.names, config, r.lane ? { kind: 'lane', lane: r.lane } : { kind: 'lead' }),
   }));
@@ -3362,8 +3388,8 @@ code-kit ask answer <id> "<answer>"
 code-kit ask withdraw <id> --reason "…"`;
 
 const POINT_USAGE = `code-kit point --session <id> [--json]       what the person points at in that session, with titles
-code-kit point set <kind>:<id>... --session <id>   set it from the person's own tool (at most five)
-code-kit point clear --session <id>
+code-kit point set <kind>:<id>... --session <id> [--json]   set it from the person's own tool (at most five)
+code-kit point clear --session <id> [--json]
   kinds: ${POINTING_KINDS.join(', ')}; a design state is design:<screen file>#<its place in the register's entry>`;
 
 // POINT-1: what the person points at in a session, set from their own tool and added
@@ -3374,13 +3400,21 @@ function pointCommand() {
   const [sub, ...given] = rest;
   if (['--help', '-h', 'help'].includes(sub)) return out(POINT_USAGE);
   if (sub === 'set' || sub === 'clear') {
-    if ((sub === 'set' && !given.length) || (sub === 'clear' && given.length)) die(POINT_USAGE);
+    if ((sub === 'set' && !given.length) || (sub === 'clear' && given.length))
+      return flag('--json')
+        ? (out(JSON.stringify({ ok: false, error: POINT_USAGE })), process.exit(1))
+        : die(POINT_USAGE);
+    const json = flag('--json');
+    // With --json the answer is always one JSON object, success or not: { ok, session, items } or { ok: false, error }.
+    const fail = (why) =>
+      json ? (out(JSON.stringify({ ok: false, error: why })), process.exit(1)) : die(why);
     const items = given.map((g) => {
       const at = g.indexOf(':');
       return at < 0 ? { kind: g, id: '' } : { kind: g.slice(0, at), id: g.slice(at + 1) };
     });
     const r = setPointing(root, sessionId, items);
-    if (!r.ok) die(r.why);
+    if (!r.ok) fail(r.why);
+    if (json) return out(JSON.stringify({ ok: true, session: sessionId, items: r.items }));
     return out(
       r.items.length
         ? `Pointing at ${r.items.map((i) => `${i.kind} ${i.id}`).join(', ')}, with the next message in ${sessionId}.`
@@ -4814,7 +4848,7 @@ function usage() {
       '              | approve <name>... --reason "…" [--lane name]   [--config file]\n' +
       '              | merge <branch> --delegated|--person [--into branch] | publish --delegated|--person\n' +
       '              | replay <story> [--json|--brief] | reconcile [--json] | reconcile <story> --act <id> --found done|not-done --how "…"\n' +
-      '              | requests [--json] | requests drop <n>|all\n' +
+      '              | requests [--json] | requests drop <id>|<n>|all [--json]\n' +
       '              | ask "<question>" [--story ST-n] [--blocks] [--why "…"] [--option "Label: effect"]... | ask [--json]\n' +
       '              | ask answer <id> "<answer>" | ask withdraw <id> --reason "…"\n' +
       '              | point --session <id> [--json] | point set <kind>:<id>... --session <id> | point clear --session <id>\n' +

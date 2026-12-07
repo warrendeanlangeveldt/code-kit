@@ -597,11 +597,11 @@ code-kit publish --delegated|--person                         # put what's merge
 code-kit replay <story> [--json|--brief]                     # a story's state rebuilt from its event log: its phase, last commit, tests, what's left open
 code-kit reconcile [--json]                                   # check what a stopped agent left open against git; the lead records what git can't settle with --act
 code-kit requests [--json]                                   # approval requests still waiting, numbered, each the lead's or the person's to decide, the approvals in force, and every approval given
-code-kit requests drop <n>[,<n>…]|all [--reason "…"]         # stop waiting on requests nobody needs answered (the lead, or Not needed in the pane)
+code-kit requests drop <id>|<n>|all [--json] [--reason "…"]  # stop waiting on requests nobody needs answered (the lead, or Not needed in the pane); a tool drops by the id `requests --json` gives (R:<time>), which doesn't move as its number does
 code-kit ask "<question>" [--story ST-n] [--blocks] [--why "…"] [--option "Label: what it does"]... [--needs account|key|payment|outside]   # the lead asks you what it can't settle; it waits in your band and the pane's Needs you (under vibe, only with --needs)
 code-kit ask [--json] | ask answer <id> "<answer>" | ask withdraw <id> --reason "…"   # the questions; your answer (given in chat, recorded by the lead); one settled another way
 code-kit point --session <id> [--json]                       # what you point at in a session from your own tool, with titles from the record (spec 33)
-code-kit point set <kind>:<id>... --session <id> | point clear --session <id>   # your tool sets it (at most five); it goes with that session's next message, once. The hooks refuse both from every agent
+code-kit point set <kind>:<id>... --session <id> [--json] | point clear --session <id> [--json]   # `--json` gives { ok, session, items } or { ok: false, error }; `--` ends the options, so `ask answer <id> -- <text>` takes text that looks like a flag; your tool sets it (at most five); it goes with that session's next message, once. The hooks refuse both from every agent
 code-kit report "<title>" --what "…" [--expected …] [--command …] [--refusal …] [--rule …]   # with harness.report.on, an agent drafts a bug report for code-kit
 code-kit report [--json] | report send|discard <id>          # the drafts; sending files it on code-kit's GitHub with your gh, which only you do
 code-kit stops [--session id] [--json]                       # finish checks that refused an agent's last stop and still fail
