@@ -9177,6 +9177,236 @@ else process.exit(1);
     );
   }
 
+  // --- LEAN-11 to LEAN-13: agents on their planned model, no forks, the lead engineer --------------
+  {
+    const l = newRepo();
+    cleanups.push(l.dir);
+    const lPut = (rel, body = '') => {
+      mkdirSync(dirname(join(l.dir, rel)), { recursive: true });
+      writeFileSync(join(l.dir, rel), body);
+    };
+    const lCommit = (msg) => {
+      l.git('add', '-A');
+      l.git('commit', '-q', '-m', msg);
+    };
+    const lHook = (name, input) =>
+      spawnSync('node', [join(hooks, name)], {
+        input: JSON.stringify({ cwd: l.dir, session_id: 'ffff6666-s', ...input }),
+        env: { ...process.env, CLAUDE_PROJECT_DIR: l.dir },
+        encoding: 'utf8',
+      });
+    const startAgent = (tool_input) =>
+      lHook('guard-agent.mjs', {
+        tool_name: 'Agent',
+        tool_input: { prompt: 'brief', ...tool_input },
+      });
+    const release = (lane) =>
+      spawnSync('node', [kitCli, 'lanes', 'release', lane], { cwd: l.dir, encoding: 'utf8' });
+    const story = (id, lane, req, size) =>
+      `### ${id} Story ${id}\n\n**Lane:** ${lane}\n**Requirements:** ${req}\n**Depends on:** none\n**Size:** ${size}\n**Status:** todo\n\n`;
+    const withHarness = (harness) =>
+      writeFileSync(
+        join(l.dir, '.claude/code-kit.json'),
+        JSON.stringify({ ...JSON.parse(fixture), harness }),
+      );
+    lPut(
+      'docs/spec/01-classes.md',
+      '# 01. Classes\n\n## Requirements\n\n### CLS-1 Book\n\n### CLS-2 Cancel\n\n## Security requirements\n\n### CLS-9 A customer sees only their own bookings\n',
+    );
+    lPut(
+      'docs/spec/plan.md',
+      `# Plan\n\n## Milestone 1: Classes\n\n${story('ST-3', 'web', 'CLS-1', 'small')}${story('ST-4', 'web', 'CLS-2', 'large')}${story('ST-7', 'lead', 'CLS-2', 'small')}${story('ST-8', 'web', 'CLS-9', 'small')}`,
+    );
+    lCommit('plan');
+
+    const fork = startAgent({ subagent_type: 'fork', description: 'ST-7 cancel contract' });
+    expect(
+      'LEAN-12 the lead may not fork itself, and is told to brief the lead engineer instead',
+      fork,
+      2,
+      'code-kit:lead-engineer',
+    );
+    withHarness({ agents: { forks: 'allow' } });
+    expect(
+      'LEAN-12 a person who allows forks has them',
+      startAgent({ subagent_type: 'fork', description: 'look around' }),
+      0,
+    );
+    withHarness({});
+
+    expect(
+      'LEAN-11 a lane agent asked for above its story plan is refused, naming the plan and the way up',
+      startAgent({
+        subagent_type: 'web-engineer',
+        description: 'ST-3 booking form',
+        model: 'opus',
+      }),
+      2,
+      'ST-3 is planned for haiku (a small story)',
+    );
+    expect(
+      'LEAN-11 a full model id above the plan is refused as well',
+      startAgent({
+        subagent_type: 'web-engineer',
+        description: 'ST-3 booking form',
+        model: 'claude-opus-5-5',
+      }),
+      2,
+      'raise its **Size:** in the plan',
+    );
+    expect(
+      'LEAN-11 on its planned model, it starts',
+      startAgent({
+        subagent_type: 'web-engineer',
+        description: 'ST-3 booking form',
+        model: 'haiku',
+      }),
+      0,
+    );
+    release('web');
+    expect(
+      'LEAN-11 with no model named, it starts (code-kit sets it)',
+      startAgent({ subagent_type: 'web-engineer', description: 'ST-3 booking form' }),
+      0,
+    );
+    release('web');
+    expect(
+      'LEAN-11 a large story starts on Opus',
+      startAgent({ subagent_type: 'web-engineer', description: 'ST-4 cancel', model: 'opus' }),
+      0,
+    );
+    release('web');
+    expect(
+      'LEAN-11 Fable is above Opus, even for a large story',
+      startAgent({ subagent_type: 'web-engineer', description: 'ST-4 cancel', model: 'fable' }),
+      2,
+      'planned for opus',
+    );
+    withHarness({ agents: { lanes: { model: null } } });
+    expect(
+      "LEAN-11 with the lane model the session's, a lane agent's model isn't held to sizes",
+      startAgent({
+        subagent_type: 'web-engineer',
+        description: 'ST-3 booking form',
+        model: 'opus',
+      }),
+      0,
+    );
+    release('web');
+    withHarness({});
+
+    expect(
+      "LEAN-11 the security reviewer runs on the reviewers' model for a story that doesn't need more",
+      startAgent({
+        subagent_type: 'security-reviewer',
+        description: 'Security review web/st-3 ST-3',
+        model: 'opus',
+      }),
+      2,
+      "planned for sonnet (the reviewers' model)",
+    );
+    expect(
+      'LEAN-11 and on Opus for one citing a security requirement',
+      startAgent({
+        subagent_type: 'security-reviewer',
+        description: 'Security review web/st-8 ST-8',
+        model: 'opus',
+      }),
+      0,
+    );
+
+    expect(
+      "LEAN-11 the lead engineer runs on the lead's story's planned model, no higher",
+      startAgent({
+        subagent_type: 'code-kit:lead-engineer',
+        description: 'ST-7 cancel contract',
+        model: 'opus',
+      }),
+      2,
+      'ST-7 is planned for haiku',
+    );
+    expect(
+      'LEAN-11 lead work with no story runs on Sonnet at most',
+      startAgent({
+        subagent_type: 'code-kit:lead-engineer',
+        description: 'plan edits',
+        model: 'opus',
+      }),
+      2,
+      'lead work with no story named',
+    );
+    expect(
+      'LEAN-13 the lead engineer starts on its planned model, and claims no lane',
+      startAgent({
+        subagent_type: 'code-kit:lead-engineer',
+        description: 'ST-7 cancel contract',
+        model: 'haiku',
+      }),
+      0,
+    );
+    expect(
+      'LEAN-13 a second lead engineer runs beside it',
+      startAgent({ subagent_type: 'code-kit:lead-engineer', description: 'plan edits' }),
+      0,
+    );
+
+    const asLead = { agent_type: 'code-kit:lead-engineer' };
+    l.git('checkout', '-q', '-b', 'lead/st-7');
+    expect(
+      "LEAN-13 the lead engineer writes the lead's paths",
+      lHook('guard-paths.mjs', {
+        tool_input: { file_path: join(l.dir, 'packages/schemas/booking.ts') },
+        ...asLead,
+      }),
+      0,
+    );
+    expect(
+      "LEAN-13 and no lane's",
+      lHook('guard-paths.mjs', {
+        tool_input: { file_path: join(l.dir, 'apps/office/book.ts') },
+        ...asLead,
+      }),
+      2,
+      'owned by the web lane',
+    );
+    const leadBash = (command) => lHook('guard-bash.mjs', { tool_input: { command }, ...asLead });
+    expect(
+      'LEAN-13 the lead engineer may not approve',
+      leadBash(`node "${kitCli}" approve design --delegated --story ST-7 --reason "x"`),
+      2,
+      'only the lead records or grants approvals',
+    );
+    expect(
+      'LEAN-13 nor queue a branch to merge',
+      leadBash(`node "${kitCli}" queue add lead/st-7`),
+      2,
+      'only the lead puts branches in the merge queue',
+    );
+    expect(
+      'LEAN-13 nor ask the person',
+      leadBash(`node "${kitCli}" ask "Which?" --option "A: a"`),
+      2,
+      'only the lead asks the person',
+    );
+    expect(
+      'LEAN-13 nor release worktrees',
+      leadBash(`node "${kitCli}" worktrees prune`),
+      2,
+      "releasing worktrees is the lead's",
+    );
+    expect(
+      'LEAN-13 and it commits on its own branch',
+      leadBash('git commit -q -m "ST-7 the cancel contract"'),
+      0,
+    );
+    expect(
+      'the lead itself still queues',
+      lHook('guard-bash.mjs', { tool_input: { command: `node "${kitCli}" queue add lead/st-7` } }),
+      0,
+    );
+    l.git('checkout', '-q', 'main');
+  }
+
   // --- Spec 31: streams and the platform ------------------------------------------------------------
   {
     const t = newRepo();

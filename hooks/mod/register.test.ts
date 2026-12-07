@@ -2341,7 +2341,7 @@ test('LOOP-1 nothing is submitted mid-turn, or while the person has a draft, or 
   await settle(clock);
   // LOOP-13: the turn left ST-9 where it stood, so it's parked, and the next step goes instead.
   expect(w.prompts.filter((p: string) => p.startsWith('Dispatch ST-9'))).toHaveLength(1);
-  expect(w.prompts.at(-1)).toMatch(/^Build ST-6, ST-7 yourself/);
+  expect(w.prompts.at(-1)).toMatch(/^Build ST-6, ST-7 through the lead engineer/);
 });
 
 test("LOOP-1 review and the lead's own stories are prompted with their skill", async ($, on) => {
@@ -2355,7 +2355,7 @@ test("LOOP-1 review and the lead's own stories are prompted with their skill", a
   await leadTurn($, 't-2');
   await settle(clock);
   expect(w.prompts[0]).toBe('Review ST-4: run /code-kit:review ST-4.');
-  expect(w.prompts[1]).toMatch(/^Build ST-6 yourself.*lead\/st-6/);
+  expect(w.prompts[1]).toMatch(/^Build ST-6 through the lead engineer.*lead\/st-6/);
 });
 
 test('LOOP-8 and WHO-4 a step the lead was asked for three times and that is still next is a note, while lanes keep committing', async ($, on) => {
@@ -2607,11 +2607,11 @@ test('LEAN-5 a lane agent past its context limit is told to wrap up, and its sto
   await clock.advance(2000);
   await request($, 'a1', 100);
   expect(w.sent).toEqual([]);
-  // 270k of context, past the 250k limit: told once, however many requests follow.
+  // 270k of context, past the 120k limit: told once, however many requests follow.
   await request($, 'a1', 300);
   await request($, 'a1', 320);
   expect(w.sent).toHaveLength(1);
-  expect(w.sent[0].text).toMatch(/^Your context is past 250k tokens/);
+  expect(w.sent[0].text).toMatch(/^Your context is past 120k tokens/);
   await $.turn.complete({
     turnId: 't-a1',
     agentId: 'a1',

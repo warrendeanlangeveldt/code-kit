@@ -164,6 +164,8 @@ if (movesProtected) {
 }
 const sessionIn = sessionRoot(input, project);
 const actor = actorFor(input, sessionIn ?? project, config);
+// LEAN-13: the lead engineer writes the lead's paths, and does none of the lead's acts.
+const leads = actor.kind === 'lead' && !actor.helper;
 // #63: the lead may push a protected branch where the person delegated it (`approvals.delegate.push`,
 // read from the config committed on that branch, so a branch can't grant it), and never by force.
 if (runs(cmd, new RegExp(String.raw`^${GIT}push\b.*\b(${branches})\b`))) {
@@ -180,7 +182,7 @@ if (runs(cmd, new RegExp(String.raw`^${GIT}push\b.*\b(${branches})\b`))) {
     ),
   );
   const delegated =
-    actor.kind === 'lead' &&
+    leads &&
     Boolean(
       committedConfig(project, pushTo ?? config.branches.protected[0]).config?.approvals.delegate
         ?.push,
@@ -189,13 +191,13 @@ if (runs(cmd, new RegExp(String.raw`^${GIT}push\b.*\b(${branches})\b`))) {
     block(
       forced && delegated
         ? `Blocked: never force-push, delete or overwrite ${pushTo}; push it as it is, fast-forward only.\nCommand: ${cmd}`
-        : `Blocked: push to your own branch; a person merges to ${config.branches.protected[0]} after review${actor.kind === 'lead' ? `, and pushes it, unless they delegate pushing it to you ("approvals.delegate.push": true, committed on ${config.branches.protected[0]})` : ''}.\nCommand: ${cmd}`,
+        : `Blocked: push to your own branch; a person merges to ${config.branches.protected[0]} after review${leads ? `, and pushes it, unless they delegate pushing it to you ("approvals.delegate.push": true, committed on ${config.branches.protected[0]})` : ''}.\nCommand: ${cmd}`,
     );
 }
 // A read-only agent's command is judged afterwards by what it changed (lane-audit).
 if (actor.kind === 'readonly') noteBefore(input);
 // The lead acts for the person only where the config says the person may approve from chat.
-const forPerson = actor.kind === 'lead' && config.approvals.lead;
+const forPerson = leads && config.approvals.lead;
 
 for (const { pattern, why, person, command } of config.shell.block) {
   // `command: true`: the pattern names a command, matched from the start of each one the line runs, so a
@@ -204,7 +206,7 @@ for (const { pattern, why, person, command } of config.shell.block) {
   const matched = ruleMatches({ pattern, command }, cmd);
   if (!matched || (person && forPerson)) continue;
   const hint =
-    person && actor.kind === 'lead'
+    person && leads
       ? '\nTo let the lead run it when the person says so in chat, a person sets "approvals": { "lead": true } in the config.'
       : '';
   block(
@@ -212,7 +214,7 @@ for (const { pattern, why, person, command } of config.shell.block) {
   );
 }
 
-if (approves && actor.kind !== 'lead')
+if (approves && !leads)
   block(
     `Blocked: only the lead records or grants approvals. Write a short change request for the lead (what needs approving, and why), and stop.\nCommand: ${cmd}`,
   );
@@ -227,7 +229,7 @@ if ((asks || dropsRequests) && /\s--via\b/.test(cmd))
     `Blocked: answering a question or dismissing a request in the person's name is their own act, from the code-kit pane or their terminal. Ask them, and stop.\nCommand: ${cmd}`,
   );
 // ASK-1: questions for the person, and taking back requests, go through the lead.
-if ((asks || dropsRequests) && actor.kind !== 'lead')
+if ((asks || dropsRequests) && !leads)
   block(
     `Blocked: only the lead asks the person a question or drops an approval request. Write the question for the lead (what you need decided, the options and what each does), and stop.\nCommand: ${cmd}`,
   );
@@ -267,10 +269,7 @@ if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+intend\s+(agree|drop|duplicat
     `Blocked: agreeing or dropping an intent is the tech lead's own decision, from their terminal or the code-kit pane. Tell them what you'd recommend and why, and stop.\nCommand: ${cmd}`,
   );
 // TEAM-13: setting the team up, or taking it out, rewrites the config: the lead's, once the person agrees.
-if (
-  runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+team\s+init\b.*\s--write\b`)) &&
-  actor.kind !== 'lead'
-)
+if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+team\s+init\b.*\s--write\b`)) && !leads)
   block(
     `Blocked: the team's setup is the lead's to write, once the person agrees (/code-kit:team-init). Tell the lead what you'd change, and stop.\nCommand: ${cmd}`,
   );
@@ -280,18 +279,12 @@ if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+settings\s+set\b`)))
     `Blocked: changing the harness settings is the person's own act, from the code-kit pane (/harness) or their terminal. Tell them what you'd change and why, and stop.\nCommand: ${cmd}`,
   );
 // DUR-4: what an interrupted act came to is the lead's to record, which found out.
-if (
-  runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+reconcile\s+\S+.*\s--act\b`)) &&
-  actor.kind !== 'lead'
-)
+if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+reconcile\s+\S+.*\s--act\b`)) && !leads)
   block(
     `Blocked: recording what an interrupted act came to is the lead's, which checks what happened. Tell the lead what you know, and carry on.\nCommand: ${cmd}`,
   );
 // LEAN-6: releasing or pruning worktrees is the lead's, which knows which stories are still at work.
-if (
-  runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+worktrees\s+(?:release|prune)\b`)) &&
-  actor.kind !== 'lead'
-)
+if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+worktrees\s+(?:release|prune)\b`)) && !leads)
   block(
     `Blocked: releasing worktrees is the lead's, which knows which stories are still at work. Finish your story and hand back.\nCommand: ${cmd}`,
   );
@@ -306,22 +299,19 @@ if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+worktrees\s+discard\b`)))
     `Blocked: discarding a worktree that still holds uncommitted changes is the person's own act, from the code-kit band. Tell them which worktree and what it holds, and carry on.\nCommand: ${cmd}`,
   );
 // ONB-8: code-kit's instructions are the lead's to bring up to date, like the rest of the kit.
-if (
-  runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+instructions\b.*\s--write\b`)) &&
-  actor.kind !== 'lead'
-)
+if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+instructions\b.*\s--write\b`)) && !leads)
   block(
     `Blocked: code-kit's instructions in CLAUDE.md and the agent files are the lead's to update. Tell the lead they're behind, and carry on.\nCommand: ${cmd}`,
   );
-if (queues && actor.kind !== 'lead')
+if (queues && !leads)
   block(
     `Blocked: only the lead puts branches in the merge queue, after its review passes them. Finish your story and commit it on your branch; the lead reviews it.\nCommand: ${cmd}`,
   );
-if (rulesOntoBase && actor.kind !== 'lead')
+if (rulesOntoBase && !leads)
   block(
     `Blocked: only the lead puts code-kit's rules onto the protected branch. Finish your story and commit it on your branch; the lead takes it from there.\nCommand: ${cmd}`,
   );
-if (delegatedMerge && actor.kind !== 'lead')
+if (delegatedMerge && !leads)
   block(
     `Blocked: only the lead merges into a protected branch. Finish your story and commit it on your branch; the lead reviews and merges it.\nCommand: ${cmd}`,
   );
@@ -399,7 +389,7 @@ try {
 // lead commits the setup the person approved straight onto it, so no first merge needs anyone; from
 // that commit on, the branch is protected by the rules it now holds.
 const settingUp =
-  actor.kind === 'lead' &&
+  leads &&
   runs(cmd, new RegExp(String.raw`^${GIT}commit(?![\w-])`)) &&
   !runs(cmd, new RegExp(String.raw`^${GIT}(merge|cherry-pick|rebase|revert|am)(?![\w-])`)) &&
   !committedOnHead(root, CONFIG_FILE);

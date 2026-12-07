@@ -7,14 +7,15 @@
 // with worktrees start one at a time, each in a message of its own.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { recordDispatch, storyModels } from './lib/dispatches.mjs';
+import { plannedModel, recordDispatch, storyModels } from './lib/dispatches.mjs';
 import { elsewhere, elsewhereWords } from './lib/cloud.mjs';
 import { block, start } from './lib/hook.mjs';
-import { CLI } from './lib/rules.mjs';
+import { CLI, FORK_AGENT, isLeadAgent } from './lib/rules.mjs';
+import { isSecurityReviewer } from './lib/security.mjs';
 import { claimLane, shortSession } from './lib/laneclaims.mjs';
 import { dropNextLane, mainCheckout, nextLane, noteNextLane } from './lib/lanetrees.mjs';
 import { readStories, storyBranch } from './lib/plan.mjs';
-import { agentFileModel } from './lib/schedule.mjs';
+import { agentFileModel, modelAbovePlan } from './lib/schedule.mjs';
 import { leadSession, memberOf, readSession } from './lib/sessions.mjs';
 import { hasStreams, platformOf, recordTurn, streamOfLane, streamOfStory } from './lib/streams.mjs';
 
@@ -29,6 +30,49 @@ const story =
   String(call.description ?? '')
     .match(/\bST-\d+\b/i)?.[0]
     ?.toUpperCase() ?? null;
+// LEAN-12: a fork copies the session's whole conversation, on its model, into an agent that rereads it
+// at every step. The lead's own work goes to the lead engineer with a brief instead.
+if (call.subagent_type === FORK_AGENT && config.harness.agents.forks !== 'allow')
+  block(
+    `Blocked: a fork copies this session's whole conversation into an agent on this session's model, and rereads all of it at every step: the costliest way to start work. Start the agent the work belongs to, with a brief instead:\n` +
+      `- the lead's own work (a contract, a plan or spec edit, shared config, fixes on your own branches, a design comparison, an export): \`code-kit:lead-engineer\`, with the story's id in its description, what you decided and why, the files to read first and the branch to work on. It writes the lead's paths; approving, merging and asking stay yours.\n` +
+      `- a lane's story: its lane agent (/code-kit:dispatch).\n` +
+      `- research or a question about the code: Explore, read-only.\n` +
+      `A person who wants forks sets "harness": { "agents": { "forks": "allow" } }.`,
+  );
+// LEAN-11: an agent runs on the model code-kit plans for its work, no higher. A model above it is the
+// lead's choice only through the plan: a story that needs more gets a bigger **Size:**.
+{
+  const setting = config.harness.agents.lanes.model;
+  const planned = story ? plannedModel(project, config, story) : null;
+  let own = null;
+  try {
+    own = agentFileModel(
+      readFileSync(join(project, '.claude/agents', `${call.subagent_type}.md`), 'utf8'),
+    );
+  } catch {
+    // a plugin's agent, or none in the project
+  }
+  const reviewer = config.harness.agents.reviewer.model;
+  const cap = isSecurityReviewer(call.subagent_type)
+    ? own && own !== 'inherit'
+      ? null
+      : modelAbovePlan(planned?.model, reviewer)
+        ? planned
+        : reviewer && { model: reviewer, why: "the reviewers' model" }
+    : isLeadAgent(call.subagent_type)
+      ? (planned ?? { model: 'sonnet', why: 'lead work with no story named' })
+      : lane && !(own && own !== 'inherit') && setting
+        ? setting === 'story'
+          ? (planned ?? { model: 'sonnet', why: 'no story named' })
+          : { model: setting, why: 'the lane model set' }
+        : null;
+  const over = cap && modelAbovePlan(call.model, cap.model);
+  if (over)
+    block(
+      `Blocked: ${story ?? 'this work'} is planned for ${cap.model} (${cap.why}), and the call asks for ${call.model}. Every step an agent takes rereads its context on that model, so a bigger one costs on every step. Leave \`model\` out (code-kit sets it) or name ${cap.model}.${story ? ` If ${story} truly needs more, raise its **Size:** in the plan first, and say why.` : ' Name the story in the description when the work is one, and it runs on what that story is planned for.'}`,
+    );
+}
 // LEAN-10: the worktree hook is told only the worktree's name, so it takes the one note waiting: every
 // agent with a worktree is noted, a lane's or not, and a second started before the first one's worktree
 // is made is refused, so it can't take the other's.

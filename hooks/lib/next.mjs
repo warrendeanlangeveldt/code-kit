@@ -690,12 +690,14 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   const then = [];
   // A sent-back story goes back to its lane with the review's findings, before new work starts.
   const toDispatch = [...fixes, ...ready];
+  // LEAN-13: the lead's own stories and designs too, for the lead engineer that builds them.
+  const modelled = [...toDispatch, ...forLead, ...forDesign];
   const chosen = storyModels(
     root,
     config,
-    status.stories.filter((s) => toDispatch.includes(s.id)),
+    status.stories.filter((s) => modelled.includes(s.id)),
   );
-  models = toDispatch.filter((id) => chosen[id]).map((id) => ({ story: id, ...chosen[id] }));
+  models = modelled.filter((id) => chosen[id]).map((id) => ({ story: id, ...chosen[id] }));
   if (review.length && forDesign.length) then.push({ step: 'design', args: forDesign.join(' ') });
   const handOverStep = { step: 'design', args: handOver.join(' '), handOver: true };
   if (review.length && handOver.length) then.push(handOverStep);
@@ -743,7 +745,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   if (forLead.length)
     return result(
       'lead',
-      `${forLead.join(', ')} ${forLead.length === 1 ? 'is' : 'are'} the lead's own: build ${forLead.length === 1 ? 'it' : 'them'} on ${forLead.map((id) => `lead/${id.toLowerCase()}`).join(', ')}, then review like any branch.`,
+      `${forLead.join(', ')} ${forLead.length === 1 ? 'is' : 'are'} the lead's own: decide what ${forLead.length === 1 ? 'it needs' : 'each needs'} and have code-kit:lead-engineer build ${forLead.length === 1 ? 'it' : 'them'} from your brief on ${forLead.map((id) => `lead/${id.toLowerCase()}`).join(', ')}, then review like any branch.`,
       { args: forLead.join(' ') },
     );
   // PROM-2: with nothing of its own to start, a lead decides the candidates for core that are its to

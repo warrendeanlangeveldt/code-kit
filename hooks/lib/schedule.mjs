@@ -90,6 +90,27 @@ export const STORY_MODELS = ['haiku', 'sonnet', 'opus'];
 /** SCHED-3: the sizes a story's `**Size:**` may give, and the model each starts on. */
 export const SIZE_MODELS = { small: 'haiku', medium: 'sonnet', large: 'opus' };
 
+/**
+ * LEAN-11: a model's rank among the models code-kit runs agents on, smallest first: an alias or a full id
+ * (`claude-opus-5-5`), or -1 for one it can't place. Fable ranks above Opus.
+ */
+export const MODEL_RANKS = ['haiku', 'sonnet', 'opus', 'fable'];
+export function modelRank(model) {
+  const m = String(model ?? '').toLowerCase();
+  return MODEL_RANKS.findIndex((name) => new RegExp(`(^|[^a-z])${name}([^a-z]|$)`).test(m));
+}
+
+/**
+ * LEAN-11: why an agent asked for on `asked` is refused when code-kit plans `planned` for it, or null.
+ * Only a model above the plan is refused, and only where both can be placed.
+ */
+export function modelAbovePlan(asked, planned) {
+  if (!asked || !planned) return null;
+  const a = modelRank(asked);
+  const p = modelRank(planned);
+  return a >= 0 && p >= 0 && a > p ? { asked, planned } : null;
+}
+
 /** SET-4: the `model:` an agent file's frontmatter names, or null. */
 export function agentFileModel(text) {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text ?? ''))?.[1] ?? '';

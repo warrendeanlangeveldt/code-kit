@@ -206,7 +206,8 @@ export function leadPrompt(step, { cli = 'code-kit' } = {}) {
       : `Review ${ids.join(', ')}: run /code-kit:review.`;
   if (!ids.length) return null;
   const branches = ids.map((id) => `lead/${id.toLowerCase()}`).join(', ');
-  return `Build ${ids.join(', ')} yourself: ${ids.length === 1 ? "it is the lead's own story" : "they are the lead's own stories"}. Work on ${branches}, then review ${ids.length === 1 ? 'it' : 'them'} like any branch.`;
+  // LEAN-13: the lead decides, and the lead engineer builds from its brief, never a fork.
+  return `Build ${ids.join(', ')} through the lead engineer: ${ids.length === 1 ? "it is the lead's own story" : "they are the lead's own stories"}. Decide what each needs, then start code-kit:lead-engineer for each, its id first in the description and no model, with your brief: what you decided and why, the files to read first, and its branch (${branches}) in its own worktree. Review each like any branch when it hands back.`;
 }
 
 /** A step's identity: the loop never submits the same step twice while the project stands still. */
@@ -429,6 +430,28 @@ export function laneModel({
 
 /** LEAN-3: compacting a context below this share of its window isn't worth the summary it costs. */
 export const COMPACT_FLOOR = 25;
+/** LEAN-14: nor one below this many tokens, whatever its window: a 1M window's 25% is 250k. */
+export const COMPACT_FLOOR_TOKENS = 60000;
+
+/** LEAN-3, LEAN-14: whether a context ({ tokens, percent }) is big enough to be worth compacting. */
+export const worthCompacting = (context) =>
+  Number.isFinite(context?.tokens)
+    ? context.tokens >= COMPACT_FLOOR_TOKENS
+    : (context?.percent ?? 0) >= COMPACT_FLOOR;
+
+/**
+ * LEAN-4, LEAN-14: whether the lead's context is past its threshold: `compact.tokens` tokens, or
+ * `compact.at` percent of its window, whichever it reaches first (0 turns either off).
+ */
+export function pastCompactThreshold(context, compact = {}) {
+  if (!worthCompacting(context)) return false;
+  const at = compact.at ?? 40;
+  const tokens = compact.tokens ?? 150000;
+  return (
+    (tokens > 0 && Number.isFinite(context?.tokens) && context.tokens >= tokens) ||
+    (at > 0 && (context?.percent ?? 0) >= at)
+  );
+}
 
 /**
  * LEAN-3: the milestones every story of which is done, in the plan's order. A milestone with no stories
