@@ -231,6 +231,12 @@ if ((asks || dropsRequests) && actor.kind !== 'lead')
   block(
     `Blocked: only the lead asks the person a question or drops an approval request. Write the question for the lead (what you need decided, the options and what each does), and stop.\nCommand: ${cmd}`,
   );
+// POINT-4: what the person points at is theirs, set from their own tool: an agent pointing would put
+// words in their message.
+if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+point\s+(set|clear)\b`)))
+  block(
+    `Blocked: pointing at something for a session's next message is the person's own act, from their own tool. Name the id in what you write instead.\nCommand: ${cmd}`,
+  );
 // REPORT-3: sending a report to code-kit's GitHub, under the person's account, or discarding it, is theirs.
 if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+report\s+(send|discard)\b`)))
   block(

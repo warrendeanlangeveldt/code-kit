@@ -837,6 +837,9 @@ export function writeProblem(actor, rel, root, config) {
     return `${rel} may hold secrets. Secrets never go in files an agent writes; use the secret store.`;
   if (rel === APPROVAL_LOG)
     return `${rel} is the approval audit log. Only the commit hook appends to it; nobody edits it.`;
+  // POINT-4: what the person points at goes into a session's message; only their own tool writes it.
+  if (matchesAny(rel, ['.claude/state/pointing/**']))
+    return `${rel} is what the person points at, which goes with their next message. Only their own tool sets it; name the id in what you write instead.`;
   if (matchesAny(rel, NEVER_WRITABLE))
     return `${rel} is an approval. Only a person creates approvals, with a \`!\` shell command.`;
   // A package a person approved may change the manifests and lockfiles its install rewrites.
