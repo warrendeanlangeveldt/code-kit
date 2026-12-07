@@ -15,10 +15,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { copyIncluded } from './checkout.mjs';
 import { matchesAny } from './glob.mjs';
 import { WORKTREES_DIR, keepAsPatch } from './worktrees.mjs';
+import { remembered } from './readcache.mjs';
 
 /** The lane whose agent starts next, noted by guard-agent for the WorktreeCreate hook. */
 export const NEXT_FILE = '.claude/state/lane-worktree-next.json';
@@ -36,8 +37,11 @@ const real = (p) => {
 
 /** The project's main checkout, from any folder in it or its worktrees. */
 export function mainCheckout(dir) {
-  const common = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
-  return common.status === 0 ? dirname(common.stdout.trim()) : null;
+  // READ-3: asked once per read.
+  return remembered(`main checkout ${resolve(dir)}`, () => {
+    const common = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+    return common.status === 0 ? dirname(common.stdout.trim()) : null;
+  });
 }
 
 /** A lane's worktree: `.claude/worktrees/lane-<lane>` in the main checkout. */

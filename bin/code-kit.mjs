@@ -48,6 +48,7 @@
 //                                    the harness settings; set is the person's own change
 //                         record approvals a person gave in chat (with approvals.lead on, the lead runs it)
 //   decisions [--json] [--all]       what waits on the person in this session, and a count of each other's
+//   read --json [--stream <name>]    one read of the project for a tool beside the sessions (spec 34)
 //   who                              which session this is, whether it leads, and its task (spec 23)
 //   sessions [--json] | sessions lead the sessions working the project; make this one the lead
 //   task "<what>" --touches globs | task done | task take <session>
@@ -165,7 +166,14 @@ import {
   setPointing,
 } from '../hooks/lib/pointing.mjs';
 import { traceFile } from '../hooks/lib/trace.mjs';
-import { buildStatus, readRequirements, readStories, specCheckRows } from '../hooks/lib/plan.mjs';
+import {
+  buildStatus,
+  readRequirements,
+  readSpecs,
+  readStories,
+  specCheckRows,
+} from '../hooks/lib/plan.mjs';
+import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
 import {
   atViewport,
   designsFor,
@@ -178,7 +186,7 @@ import {
   toolOf,
 } from '../hooks/lib/designs.mjs';
 import { movedOnBranch } from '../hooks/lib/moves.mjs';
-import { evidenceDir, recordEvidence, recordSentBack } from '../hooks/lib/reviews.mjs';
+import { evidenceDir, recordEvidence, recordSentBack, sendBacks } from '../hooks/lib/reviews.mjs';
 import {
   SECURITY_AGENT,
   SECURITY_AGENT_FILE,
@@ -436,10 +444,12 @@ const linesGiven = option('--lines');
 const platformGiven = option('--platform');
 const stageGiven = option('--stage');
 const providerGiven = option('--provider');
+const streamGiven = option('--stream');
 const optionsGiven = [];
 for (let o = option('--option'); o !== undefined; o = option('--option')) optionsGiven.push(o);
 const FLAGS = [
   '--write',
+  '--all',
   '--no-checks',
   '--json',
   '--brief',
@@ -720,14 +730,16 @@ function graph() {
   out(`${edges.size} folder-to-folder dependencies at depth ${depth}.`);
 }
 
-const refExists = (ref) => {
-  try {
-    execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-};
+// READ-3: asked once per ref within a read.
+const refExists = (ref) =>
+  remembered(`ref ${resolve('.')} ${ref}`, () => {
+    try {
+      execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
 /** The branch work merges into: --base, else the first protected branch (on origin first when `remote`); null if none exists. */
 function findBase(config, remote) {
@@ -1849,6 +1861,139 @@ function decisionsCommand() {
     out(`${pad(d.kind, 8)} ${d.what}${d.count > 1 ? ` (asked ${d.count} times)` : ''}`);
   for (const e of r.elsewhere)
     out(`${e.count} decision${e.count === 1 ? '' : 's'} in session ${e.member}, answered there.`);
+}
+
+/** READ-1: the read's shape. A tool checks it, and takes only a read whose schema it knows. */
+const READ_SCHEMA = 1;
+const codekitVersion = () =>
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
+/**
+ * READ-1 to READ-4 (docs/specs/34-a-read-for-another-tool.md): in one call, what a tool the person keeps
+ * beside their sessions shows of the project: the step each stream's lead is on, every decision waiting
+ * on the person from every session, the sessions at work, and the specs, lanes, stories, designs and
+ * reviews. Git is asked each thing once (READ-3). A config code-kit can't read is said, not guessed (READ-4).
+ */
+function readCommand() {
+  if (!flag('--json'))
+    die('code-kit read --json [--stream <name>]: one read of the project, as JSON.');
+  if (rest.length) die('code-kit read --json [--stream <name>]');
+  const root = resolve('.');
+  const head = {
+    schema: READ_SCHEMA,
+    codekit: codekitVersion(),
+    root,
+    at: new Date().toISOString(),
+  };
+  // READ-4: what's wrong with the config, in code-kit's words, for the tool to show; never a half read.
+  const fail = (error) => (out(JSON.stringify({ ...head, error }, null, 2)), process.exit(1));
+  if (!existsSync(resolve(file)))
+    return fail(`${file} is missing: this project doesn't run code-kit.`);
+  let raw;
+  try {
+    raw = JSON.parse(read(file));
+  } catch (e) {
+    return fail(`${file}: ${e.message}`);
+  }
+  const problems = validate(raw);
+  if (problems.length) return fail(`${file} is invalid:\n  ${problems.join('\n  ')}`);
+  const config = effectiveConfig(raw, '.');
+  const streams = streamsOf(config);
+  if (streamGiven !== undefined && !streams.some((st) => st.name === streamGiven))
+    return fail(
+      `There is no stream "${streamGiven}"${streams.length ? `. Streams: ${streams.map((st) => st.name).join(', ')}` : ': this project has no streams'}.`,
+    );
+  const result = withReadMemory(() => {
+    const now = Date.now();
+    const { specs, plan } = config.docs ?? {};
+    const from = findBase(config, false);
+    const status =
+      specs && plan && from
+        ? buildStatus('.', config, from, tracked())
+        : { stories: [], requirements: [], problems: [], drift: [] };
+    const all = sessions(root, now);
+    const byId = new Map(all.map((x) => [x.id, x]));
+    // READ-2: every session's decisions, not only the caller's: each question, and each approval that's
+    // the person's to give.
+    const decisions = openDecisions(root, { stories: status.stories }, now)
+      .filter(
+        (d) =>
+          d.kind === 'answer' ||
+          decidedBy(
+            d.source.names,
+            config,
+            d.source.lane ? { kind: 'lane', lane: d.source.lane } : { kind: 'lead' },
+          ) === 'person',
+      )
+      .map(({ source, ...d }) => ({
+        ...d,
+        stream: (d.session && byId.get(d.session)?.stream) ?? null,
+        names: source.names ?? null,
+      }))
+      .reverse();
+    const stepOf = (stream) => {
+      const st = nextStep(root, (c) => findBase(c, false), {
+        stream,
+        projectWide: stream === null,
+      });
+      return { step: st.step, why: st.why, args: st.args ?? null, attention: st.attention ?? [] };
+    };
+    const lead = (stream) => {
+      const l = leadSession(root, now, stream);
+      return l ? { session: l.id, member: memberOf(l) } : null;
+    };
+    const { entries, error: registerError } = readRegister(root, config);
+    return {
+      stream: streamGiven ?? null,
+      base: from,
+      next: stepOf(streamGiven ?? null),
+      lead: lead(streamGiven ?? null),
+      streams: streams.map((st) => ({
+        name: st.name,
+        label: st.label,
+        lanes: st.lanes,
+        platform: st.platform,
+        lead: lead(st.name),
+        next: streamGiven === undefined || streamGiven === st.name ? stepOf(st.name) : null,
+      })),
+      waiting: decisions.length,
+      decisions,
+      sessions: all.map((x) => ({
+        id: x.id,
+        member: memberOf(x),
+        role: x.role ?? null,
+        stream: x.stream ?? null,
+        live: x.live,
+        task: x.task ?? null,
+        started: x.started ?? null,
+      })),
+      specs: specs ? readSpecs(root, specs, plan) : [],
+      requirements: status.requirements,
+      stories: status.stories,
+      slices: slicesOf(status.stories),
+      planProblems: status.problems,
+      drift: status.drift,
+      lanes: Object.entries(config.lanes).map(([name, l]) => ({
+        name,
+        agent: l.agent ?? null,
+        label: l.label ?? null,
+        paths: l.paths ?? [],
+        exclude: l.exclude ?? [],
+      })),
+      designs: {
+        register: config.designGate?.register ?? null,
+        error: registerError ?? null,
+        entries: entries.map((e) => ({ ...e, problems: entryProblems(root, e, specs) })),
+      },
+      reviews: {
+        queue: readQueue(root),
+        paused: queuePause(root),
+        sentBack: sendBacks(root),
+      },
+    };
+  });
+  // One line: the read is for a tool to parse, and on a large project runs to megabytes.
+  out(JSON.stringify({ ...head, ...result }));
 }
 
 /**
@@ -4615,6 +4760,7 @@ const commands = {
   core: coreCommand,
   promote: promoteCommand,
   decisions: decisionsCommand,
+  read: readCommand,
   task: taskCommand,
   hold: () => (rest.length === 1 ? hold(rest[0]) : usage()),
   defer: deferCommand,
@@ -4678,7 +4824,7 @@ function usage() {
       '              | promote [--json] [--story ST-n] | promote scan [--branch b] [--json|--quiet] | promote accept <id> --story ST-n | promote reject <id> --reason "…"\n' +
       '              | streams [--json] | core [--json] | core ask "<what>" --story ST-n [--why "…"] | core accept <id> --story ST-n | core decline <id> --reason "…"\n' +
       '              | who | task "<what>" --touches globs | task done | task take <session>\n' +
-      '              | decisions [--json] [--all]\n' +
+      '              | decisions [--json] [--all] | read --json [--stream <name>]\n' +
       '              | ci check [--json] | ci usage [--days N] [--json] | release <version>\n' +
       '              | cost [--json]\n' +
       '              | cloud [--json] | cloud up | cloud signin | cloud open | cloud console | cloud stop | cloud down [--discard] | cloud workflow [--write]\n' +

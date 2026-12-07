@@ -607,6 +607,7 @@ code-kit cloud stop                                            # end the lead's 
 code-kit cloud down [--discard]                                # bring the project home and remove the machine; refuses while work there isn't on the remote (--discard is yours alone)
 code-kit cloud workflow [--write] [--platform <key>]            # the workflow a repository commits so its machine is made, started, stopped and removed with nobody at a computer (CLOUD-15); it runs up, open, stop and down with --unattended, and passes who asked to up as --provider <name>=<address> (CLOUD-16)
 code-kit decisions [--json] [--all]                          # what waits on you in this session, and a count in each other one; --all lists every session's
+code-kit read --json [--stream <name>]                       # one read of the project for a tool beside your sessions: next step, every session's decisions, sessions, specs, stories, lanes, designs, reviews (spec 34)
 code-kit who                                                 # which session this is, whether it leads the project, and its task
 code-kit sessions [--json]                                   # the sessions working the project, which one leads, and each one's task
 code-kit sessions lead [stream]                              # make this session the lead, or its stream's lead (the person's own act: /code-kit:lead runs it as they send it)

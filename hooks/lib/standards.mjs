@@ -4,9 +4,10 @@
 // Read from the standards file, merged with any an organisation's team provider supplies (STD-6).
 // `parseStandards` and `standardsProblems` are also what a provider uses to check an organisation's
 // standards files, so a project and its organisation are held to the same format.
+import { remembered } from './readcache.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { matchesAny } from './glob.mjs';
 import { globsOverlap } from './teamfacts.mjs';
 
@@ -295,6 +296,11 @@ const pick = (o) =>
 
 /** The main checkout, where every worktree's state is shared. */
 function mainCheckout(root) {
+  // READ-3: asked once per read.
+  return remembered(`main ${resolve(root)}`, () => mainCheckoutOf(root));
+}
+
+function mainCheckoutOf(root) {
   try {
     const common = execFileSync(
       'git',

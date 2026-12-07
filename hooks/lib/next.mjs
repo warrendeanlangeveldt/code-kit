@@ -1,6 +1,7 @@
 // What to do next, from the project's state alone: no docs → spec-design; a spec still being shaped →
 // spec-design; a ready spec or existing code without the kit → init; then, from the plan and git:
 // review finished stories, dispatch ready ones, wait on running ones, or plan the next milestone.
+import { remembered } from './readcache.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -46,7 +47,10 @@ import { driftHoldWords, driftHolds, driftUnchecked, storyOfBranch } from './tea
 export const DRAFT_FILE = '.claude/code-kit.draft.json';
 export const BRIEF_STATES = ['framed', 'explored', 'scoped', 'specified', 'planned', 'ready'];
 
-const git = (root, ...args) => {
+// READ-3: next only asks git questions, so within a read each is asked once.
+const git = (root, ...args) =>
+  remembered(`next git ${root} ${args.join(' ')}`, () => ask(root, ...args));
+const ask = (root, ...args) => {
   try {
     return execFileSync('git', ['-C', root, ...args], {
       encoding: 'utf8',

@@ -10249,6 +10249,147 @@ else process.exit(1);
       truth(owned(E).mine.some((d) => d.session === D && d.what === 'Which payment provider?')),
       0,
     );
+
+    // READ-1 to READ-4: one read of the project for the person's own tool.
+    const readOf = (...more) => tCli(null, 'read', '--json', ...more);
+    const whole = readOf();
+    const r = JSON.parse(whole.stdout || '{}');
+    const version = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version;
+    expect(
+      'READ-1 one call gives the schema, the version, the next step, the stories and the sessions',
+      truth(
+        whole.status === 0 &&
+          r.schema === 1 &&
+          r.codekit === version &&
+          typeof r.next?.step === 'string' &&
+          r.stories.some((x) => x.id === 'ST-1') &&
+          Array.isArray(r.requirements) &&
+          Array.isArray(r.specs) &&
+          Array.isArray(r.lanes) &&
+          Array.isArray(r.designs?.entries) &&
+          Array.isArray(r.reviews?.queue) &&
+          r.sessions.some((x) => x.id === C) &&
+          r.sessions.some((x) => x.id === E),
+        whole.stderr + whole.stdout.slice(0, 400),
+      ),
+      0,
+    );
+    expect(
+      "READ-2 every session's decisions, the ended one's too, each with its session",
+      truth(
+        r.decisions.some((d) => d.session === C && d.what === 'Which payment provider?') &&
+          r.decisions.some((d) => d.session === D && d.what === 'Which payment provider?') &&
+          r.decisions.some((d) => d.id === 'Q-90' && d.session === null),
+        JSON.stringify(r.decisions.map((d) => [d.id, d.session])),
+      ),
+      0,
+    );
+    expect(
+      "READ-2 an approval that's the person's to give is a decision, and the count is the list's",
+      truth(
+        r.decisions.some(
+          (d) =>
+            d.kind === 'approve' && d.what === 'design/approved-screens.json' && d.session === C,
+        ) && r.waiting === r.decisions.length,
+        JSON.stringify(r.decisions.map((d) => d.what)),
+      ),
+      0,
+    );
+    expect(
+      'READ-2 newest first',
+      truth(
+        r.decisions.every(
+          (d, i, all) => i === 0 || Date.parse(all[i - 1].opened) >= Date.parse(d.opened),
+        ),
+      ),
+      0,
+    );
+    const everyone = tCli(null, 'decisions', '--all', '--json');
+    expect(
+      "OWN-1 decisions --all lists every session's, where it once refused the flag",
+      truth(
+        everyone.status === 0 &&
+          JSON.parse(everyone.stdout).some(
+            (d) => d.session === C && d.what === 'Which payment provider?',
+          ),
+        everyone.stderr,
+      ),
+      0,
+    );
+    // READ-3: git is asked each thing once per helper while the read runs.
+    const trace = join(t.dir, '.git', 'read-trace.txt');
+    spawnSync('node', [join(here, '..', 'bin', 'code-kit.mjs'), 'read', '--json'], {
+      cwd: t.dir,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_TRACE: trace },
+    });
+    const asked = (re) =>
+      readFileSync(trace, 'utf8')
+        .split('\n')
+        .filter((l) => re.test(l)).length;
+    expect(
+      'READ-3 the read lists the worktrees and finds the main checkout once per helper, not per story',
+      truth(
+        asked(/built-in: git .*'worktree' 'list'/) <= 3 &&
+          asked(/built-in: git .*'--path-format=absolute' '--git-common-dir'/) <= 2,
+        `${asked(/'worktree' 'list'/)} worktree lists, ${asked(/'--git-common-dir'/)} git dirs`,
+      ),
+      0,
+    );
+    // READ-3: what the base's commits name is kept under the base's commit, and read again once it moves.
+    const namesKept = () =>
+      JSON.parse(readFileSync(join(t.dir, '.claude/state/cache/base-names.json'), 'utf8'));
+    readOf();
+    const before = namesKept();
+    execFileSync('git', [
+      ...['-C', t.dir, '-c', 'user.email=t@t', '-c', 'user.name=t'],
+      ...['commit', '-q', '--allow-empty', '-m', 'feat: the read follows the base (ST-77)'],
+    ]);
+    readOf();
+    const after = namesKept();
+    expect(
+      'READ-3 once the base moves, what its commits name is read again',
+      truth(
+        !before.stories.includes('ST-77') &&
+          after.stories.includes('ST-77') &&
+          after.sha ===
+            execFileSync('git', ['-C', t.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+        JSON.stringify({ before: before.sha, after }),
+      ),
+      0,
+    );
+    const noStream = readOf('--stream', 'school');
+    expect(
+      'READ-4 a stream the project lacks is said, as JSON, and the read fails',
+      truth(
+        noStream.status === 1 &&
+          JSON.parse(noStream.stdout).error ===
+            'There is no stream "school": this project has no streams.',
+        noStream.stdout,
+      ),
+      0,
+    );
+    const config = readFileSync(join(t.dir, '.claude/code-kit.json'), 'utf8');
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), '{ "lanes": ');
+    const broken = readOf();
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), config);
+    expect(
+      "READ-4 a config code-kit can't read gives code-kit's message, and no half read",
+      truth(
+        broken.status === 1 &&
+          (() => {
+            const b = JSON.parse(broken.stdout);
+            return (
+              b.schema === 1 &&
+              b.error.startsWith('.claude/code-kit.json: ') &&
+              !('stories' in b) &&
+              !('decisions' in b)
+            );
+          })(),
+        broken.stdout,
+      ),
+      0,
+    );
   }
 
   const blank = mkdtempSync(join(tmpdir(), 'code-kit-blank-'));
