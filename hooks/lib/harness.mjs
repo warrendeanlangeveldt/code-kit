@@ -84,7 +84,7 @@ export const SETTINGS = {
       "The reviewers' model (code-kit's reviewer and the security reviewer); none means the session's",
   },
   'agents.lanes.model': {
-    default: null,
+    default: 'story',
     problem: (v) =>
       v === null || (typeof v === 'string' && v.length > 0)
         ? null
@@ -93,7 +93,7 @@ export const SETTINGS = {
       "The lane agents' model, set as each is dispatched: story picks it from each story's size; none means the session's. A lane's agent file with its own model keeps it",
   },
   'agents.lanes.contextLimit': {
-    default: 250000,
+    default: 120000,
     problem: (v) =>
       Number.isInteger(v) && v >= 0 ? null : 'must be a whole number of tokens, 0 for no limit',
     about:
@@ -131,6 +131,19 @@ export const SETTINGS = {
       Number.isFinite(v) && v >= 0 && v <= 100 ? null : 'must be a percentage from 0 (off) to 100',
     about:
       "How full the lead's context may get, as a share of its window, before it's compacted between turns; 0 for never",
+  },
+  'compact.tokens': {
+    default: 150000,
+    problem: (v) =>
+      Number.isInteger(v) && v >= 0 ? null : 'must be a whole number of tokens, 0 for never',
+    about:
+      "How many tokens of context the lead may carry before it's compacted between turns, whatever its window; 0 for never",
+  },
+  'agents.forks': {
+    default: 'refuse',
+    problem: (v) => (['refuse', 'allow'].includes(v) ? null : 'must be refuse or allow'),
+    about:
+      "Whether the lead may fork itself: a fork copies its whole conversation and model into an agent, so code-kit's lead engineer does the lead's work from a brief instead",
   },
   'compact.milestone': {
     default: 'ask',

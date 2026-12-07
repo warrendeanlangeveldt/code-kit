@@ -100,12 +100,13 @@ What the lead can't settle itself and only the person can (a product choice, an 
 
 ### ASK-2 The person answers
 
-The band says "The lead asks: …" (or how many), with Answer…, which opens the question as a card: why it's theirs, its story, and each of the lead's options with what it does, plus Something else… for their own words. An option, or their words, is recorded (`ask answer <id> … --via pane`, which the hooks refuse from every agent) and sent to the lead as a prompt: "The person answered Q-1 (…): …. Carry on with it." When the person answers in chat, the lead records it with `ask answer <id> "<their words>"`, marked as given in chat. An answered question can't be answered again.
+The band says "The lead asks: …" (or how many), with Answer…, which opens the question as a card: why it's theirs, its story, and each of the lead's options with what it does, plus Something else… for their own words. An option, or their words, is recorded (`ask answer <id> … --via pane`, which the hooks refuse from every agent) and sent to the lead as a prompt: "The person answered Q-1 (…): …. Carry on with it." When the person answers in chat, the lead records it with `ask answer <id> "<their words>"`, marked as given in chat. A press in another tool that shares the project is recorded the same way as the person's, with that tool's name (`--via studio` from code-kit Studio), and the hooks refuse it from every agent as they refuse `--via pane`. An answered question can't be answered again.
 
 **Acceptance**
 
 - Given Q-1 with the option Bureau of Meteorology, when the person presses it, then the answer is recorded with `--via pane` and the lead is prompted with it.
 - Given a question without options, when the person types their answer, then it's recorded and sent the same way; an empty answer isn't.
+- Given Q-3, when the person answers it in code-kit Studio, then it's recorded as theirs with `via: studio`; an agent running `ask answer Q-3 … --via studio` is refused.
 
 ### ASK-3 Waiting on you
 
@@ -131,6 +132,17 @@ A question can be terse ("Product domain (for the inbound email address…)"). I
 
 - Given the brief's "Product domain" question, owned by the product owner and holding up CAP-1, then its card shows the question, Product owner and CAP-1 (M2), and no unrelated approval; asking "What is this for?" in the answer box answers there, and the lead gets no prompt.
 - Given a brief question owned by Lead, then `next --json` doesn't list it.
+
+### ASK-6 The session that asked hears an answer given elsewhere
+
+An answer given outside the asking session's own conversation (in another tool that shares the project, or in chat recorded by another session) is told to the session that asked, once, at the start of its next turn: code-kit's `UserPromptSubmit` hook adds the words the pane's prompt uses, "The person answered Q-1 (…): …. ST-4 no longer waits on them. Carry on with it." Each answer records the session that recorded it, so an answer recorded in the asking session's own chat, or pressed in its own pane (which prompts it already), isn't told again. A message that already carries those words (the other tool typed them in) gets nothing added, and the answer counts as heard. Another session is told nothing.
+
+**Acceptance**
+
+- Given Q-1 asked in session A, when the person answers it in code-kit Studio, then A's next message gets "The person answered Q-1 (…): …. Carry on with it." added, and the one after gets nothing.
+- Given Q-1 asked in A and answered in chat recorded by session B, then A is told; given it recorded in A's own chat, A is told nothing.
+- Given A's next message is the answer's own words, typed in by the other tool, then nothing is added, and the message after that gets nothing either.
+- Given an answer for A, when session B sends a message, then B is told nothing and A still hears it.
 
 ### PERM-1 What Claude Code itself refused
 

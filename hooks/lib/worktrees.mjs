@@ -6,6 +6,7 @@
 // and what it held is kept as a patch. code-kit's own leftovers go too: a temporary merge checkout an
 // interrupted merge left, a worktree whose folder is gone, and folders under .claude/worktrees git no
 // longer knows.
+import { remembered } from './readcache.mjs';
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -94,6 +95,13 @@ function hasOwnCommits(root, branch) {
  * `changes` are null where they weren't read: an unmerged worktree stays whatever it holds (cleanOf reads it).
  */
 export function worktrees(root, config, now = Date.now(), cwd = cwdNow()) {
+  // READ-3: walked once per read; each caller gets its own copy.
+  return structuredClone(
+    remembered(`worktree walk ${real(root)} ${cwd}`, () => walkWorktrees(root, config, now, cwd)),
+  );
+}
+
+function walkWorktrees(root, config, now, cwd) {
   const list = git(root, 'worktree', 'list', '--porcelain');
   if (list.status !== 0) return [];
   const main = list.stdout.split('\n\n')[0];
@@ -102,6 +110,24 @@ export function worktrees(root, config, now = Date.now(), cwd = cwdNow()) {
   const claims = laneClaims(mainPath, now).filter((c) => !c.stale);
   const agents = real(join(mainPath, WORKTREES_DIR));
   const temp = real(tmpdir());
+  // The branches merged into any base ref, asked once rather than once per worktree and ref (git lists
+  // the refs reachable from at least one of the --merged commits).
+  const mergedInto = new Set(
+    from.length
+      ? (
+          git(
+            root,
+            'for-each-ref',
+            ...from.map((ref) => `--merged=${ref}`),
+            '--format=%(refname)',
+            'refs/heads',
+          ).stdout ?? ''
+        )
+          .split('\n')
+          .filter((l) => l.startsWith('refs/heads/'))
+          .map((l) => l.slice('refs/heads/'.length))
+      : [],
+  );
   return list.stdout
     .split('\n\n')
     .filter(Boolean)
@@ -126,15 +152,7 @@ export function worktrees(root, config, now = Date.now(), cwd = cwdNow()) {
             ? 'merge'
             : 'other';
       const story = branch ? storyOfBranch(branch) : null;
-      const merged = Boolean(
-        branch &&
-        from.some(
-          (ref) =>
-            spawnSync('git', ['merge-base', '--is-ancestor', branch, ref], { cwd: root }).status ===
-            0,
-        ) &&
-        hasOwnCommits(root, branch),
-      );
+      const merged = Boolean(branch && mergedInto.has(branch) && hasOwnCommits(root, branch));
       // Read only where it decides anything: an unmerged worktree stays whatever it holds.
       const status =
         missing || (!merged && kind !== 'other') ? null : git(path, 'status', '--porcelain');

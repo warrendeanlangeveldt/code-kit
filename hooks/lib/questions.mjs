@@ -36,7 +36,8 @@ function append(root, record) {
 
 /**
  * Every question, oldest first: { id, at, by, session, count, question, why, story, blocks, options: [{ label, effect }],
- * state: 'open' | 'answered' | 'withdrawn', answer: { text, at, by, via } | null, withdrawn: { at, reason } | null }.
+ * state: 'open' | 'answered' | 'withdrawn', answer: { text, at, by, via, session } | null, withdrawn: { at, reason } | null,
+ * heard: { at } | null }. An answer's `session` is the session that recorded it (ASK-6).
  */
 export function readQuestions(root) {
   const byId = new Map();
@@ -50,13 +51,16 @@ export function readQuestions(root) {
         state: 'open',
         answer: null,
         withdrawn: null,
+        heard: null,
       });
     const q = byId.get(r.id);
+    // ASK-6: the asking session was told of the answer.
+    if (q && r.kind === 'heard' && q.state === 'answered') q.heard = { at: r.at };
     if (!q || q.state !== 'open') continue;
     if (r.kind === 'again') q.count += 1;
     if (r.kind === 'answer') {
       q.state = 'answered';
-      q.answer = { text: r.answer, at: r.at, by: r.by, via: r.via };
+      q.answer = { text: r.answer, at: r.at, by: r.by, via: r.via, session: r.session ?? null };
     }
     if (r.kind === 'withdraw') {
       q.state = 'withdrawn';
@@ -117,8 +121,8 @@ export function askQuestion(
   return { question: readQuestions(root).find((q) => q.id === record.id), existed: false };
 }
 
-/** ASK-2: the person's answer, given in the pane (`via: 'pane'`) or in chat and recorded by the lead (`via: 'chat'`). */
-export function answerQuestion(root, id, { answer, by, via }, now = Date.now()) {
+/** ASK-2: the person's answer, given in a pane or app that shares the project (`via: 'pane'`, or that tool's name) or in chat and recorded by the lead (`via: 'chat'`). */
+export function answerQuestion(root, id, { answer, by, via, session = null }, now = Date.now()) {
   const q = readQuestions(root).find((x) => x.id === id);
   if (!q) return { ok: false, why: `There's no question ${id}. code-kit ask lists the open ones.` };
   if (q.state !== 'open') return { ok: false, why: `${id} isn't open: it was ${q.state} already.` };
@@ -131,6 +135,7 @@ export function answerQuestion(root, id, { answer, by, via }, now = Date.now()) 
     answer: String(answer).trim(),
     by,
     via,
+    session,
   });
   return { ok: true, question: readQuestions(root).find((x) => x.id === id) };
 }
@@ -155,4 +160,33 @@ export function waitingStories(root) {
   for (const q of openQuestions(root))
     if (q.blocks && q.story && !out.has(q.story)) out.set(q.story, q);
   return out;
+}
+
+/** ASK-2, ASK-6: the words the asking session is told an answer in, as the pane's prompt says them. */
+export function answerWords(q) {
+  const text = q.answer.text;
+  const said = /[.!?]$/.test(text) ? text : `${text}.`;
+  return `The person answered ${q.id} (${q.question}): ${said}${q.blocks ? ` ${q.story} no longer waits on them.` : ''} Carry on with it.`;
+}
+
+/**
+ * ASK-6: the answers `session` hasn't heard: its own questions, answered outside its own conversation (in
+ * another tool, or in chat recorded by another session) and not yet told. A press in its own pane prompts
+ * it already; an answer recorded in chat by no known session can't be told apart from its own.
+ */
+export function unheardAnswers(root, session) {
+  if (!session) return [];
+  return readQuestions(root).filter(
+    (q) =>
+      q.state === 'answered' &&
+      q.session === session &&
+      !q.heard &&
+      q.answer.via !== 'pane' &&
+      !(q.answer.via === 'chat' && (q.answer.session ?? session) === session),
+  );
+}
+
+/** ASK-6: the asking session has been told of the answer to `id`, once. */
+export function markHeard(root, id, now = Date.now()) {
+  append(root, { kind: 'heard', id, at: new Date(now).toISOString() });
 }

@@ -6,7 +6,9 @@
 //   (a card or a decision it records, code-kit's own state);
 // - the main session in a worktree with a .lane file acts as that lane (a person running a lane);
 // - the main session otherwise is the lead, who writes the lead's paths and delegates the rest;
-// - a fork of the session (Claude Code's `fork` agent) is the session it was forked from.
+// - a fork of the session (Claude Code's `fork` agent) is the session it was forked from;
+// - code-kit's lead engineer (LEAN-13) writes the lead's paths for the lead, from a brief, and does
+//   none of the lead's acts: no approving, asking, merging, queueing or pushing a protected branch.
 // Protected paths are recorded in the approval log whenever they are committed; only the lead may
 // write them without a person's approval.
 //
@@ -35,6 +37,7 @@ import { globToRegExp, literalPath, matchesAny } from './glob.mjs';
 import { CONFIG_FILE } from './config.mjs';
 import { movedOnBranch } from './moves.mjs';
 import { noteFor } from './standards.mjs';
+import { remembered } from './readcache.mjs';
 
 export const APPROVAL_LOG = '.claude/approval-log.jsonl';
 export const APPROVALS_DIR = '.claude/approvals';
@@ -296,17 +299,22 @@ export function worktreeRoot(path) {
 
 /** The project's worktrees: the main checkout plus any `git worktree add` or agent worktrees. */
 export function projectWorktrees(project = projectDir()) {
-  try {
-    return execFileSync('git', ['-C', project, 'worktree', 'list', '--porcelain'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-      .split('\n')
-      .filter((l) => l.startsWith('worktree '))
-      .map((l) => realPath(l.slice('worktree '.length)));
-  } catch {
-    return [project];
-  }
+  // READ-3: asked once per read; a copy each time, so no caller changes another's list.
+  return [
+    ...remembered(`worktrees ${resolve(project)}`, () => {
+      try {
+        return execFileSync('git', ['-C', project, 'worktree', 'list', '--porcelain'], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+          .split('\n')
+          .filter((l) => l.startsWith('worktree '))
+          .map((l) => realPath(l.slice('worktree '.length)));
+      } catch {
+        return [project];
+      }
+    }),
+  ];
 }
 
 /** The worktree of this project that the session's cwd is in, or null when it is elsewhere. */
@@ -323,6 +331,14 @@ export function sessionRoot(input, project = projectDir()) {
 export const FORK_AGENT = 'fork';
 export const subagentOf = (input) =>
   input.agent_type && input.agent_type !== FORK_AGENT ? input.agent_type : null;
+
+/**
+ * LEAN-13: the agent the lead starts for its own work (a contract, a plan or spec edit, shared config,
+ * fixes on its own branches, a design comparison), from a brief rather than a copy of its conversation.
+ * It's code-kit's (`code-kit:lead-engineer`), or a project's own of that name.
+ */
+export const LEAD_AGENT = 'lead-engineer';
+export const isLeadAgent = (type) => new RegExp(`(^|:)${LEAD_AGENT}$`).test(String(type ?? ''));
 
 /**
  * The checkout whose changes are this actor's own. A subagent works where its cwd is (often its own
@@ -346,11 +362,16 @@ export function currentBranch(root) {
   }).trim();
 }
 
-/** Who is acting: { kind: 'lead' | 'lane' | 'readonly', lane?, label }. */
+/**
+ * Who is acting: { kind: 'lead' | 'lane' | 'readonly', lane?, helper?, label }. `helper` marks the lead
+ * engineer: the lead's paths, none of its acts.
+ */
 export function actorFor(input, root, config) {
   // OWN-1: the session it acts in, whose decisions what it's refused become.
   const session = input.session_id ?? null;
   const agent = subagentOf(input);
+  if (agent && isLeadAgent(agent))
+    return { kind: 'lead', helper: true, label: `${agent} (the lead's work)`, session };
   if (agent) {
     const lane = Object.keys(config.lanes).find((l) => config.lanes[l].agent === agent);
     return lane
@@ -467,7 +488,7 @@ const droppedIn = (drops, r) =>
  * CARD-7: drops open requests: `which` is a request's number in `openRequests`' order (1 is the
  * newest), or 'all'. By the person (`by: 'person'`, from the pane) or the lead, once nobody needs it.
  */
-export function dropRequests(root, which, { by, reason = null }, now = Date.now()) {
+export function dropRequests(root, which, { by, via = null, reason = null }, now = Date.now()) {
   const open = openRequests(root, now);
   const picked = which === 'all' ? open : [open[Number(which) - 1]].filter(Boolean);
   if (!picked.length)
@@ -482,7 +503,7 @@ export function dropRequests(root, which, { by, reason = null }, now = Date.now(
   for (const r of picked)
     appendFileSync(
       file,
-      `${JSON.stringify({ drop: true, of: r.at, actor: r.actor, session: r.session ?? null, names: r.names, what: r.what, by, reason, at: new Date(now).toISOString() })}\n`,
+      `${JSON.stringify({ drop: true, of: r.at, actor: r.actor, session: r.session ?? null, names: r.names, what: r.what, by, via, reason, at: new Date(now).toISOString() })}\n`,
     );
   return { ok: true, dropped: picked };
 }
@@ -603,6 +624,11 @@ function installedSince(root, r) {
 /** The commits of `path`, on any branch, in or after the second `at` falls in; null when it isn't a path. */
 function commitsFrom(root, path, at) {
   if (/\s/.test(path) || (!path.includes('/') && !path.includes('.'))) return null;
+  // READ-3: asked once per read for each path and time.
+  return [...remembered(`commits ${resolve(root)} ${path} ${at}`, () => commitsOf(root, path, at))];
+}
+
+function commitsOf(root, path, at) {
   try {
     return execFileSync(
       'git',
@@ -837,6 +863,9 @@ export function writeProblem(actor, rel, root, config) {
     return `${rel} may hold secrets. Secrets never go in files an agent writes; use the secret store.`;
   if (rel === APPROVAL_LOG)
     return `${rel} is the approval audit log. Only the commit hook appends to it; nobody edits it.`;
+  // POINT-4: what the person points at goes into a session's message; only their own tool writes it.
+  if (matchesAny(rel, ['.claude/state/pointing/**']))
+    return `${rel} is what the person points at, which goes with their next message. Only their own tool sets it; name the id in what you write instead.`;
   if (matchesAny(rel, NEVER_WRITABLE))
     return `${rel} is an approval. Only a person creates approvals, with a \`!\` shell command.`;
   // A package a person approved may change the manifests and lockfiles its install rewrites.

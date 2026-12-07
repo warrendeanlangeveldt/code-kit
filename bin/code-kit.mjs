@@ -31,10 +31,12 @@
 //   reconcile [--json] | reconcile <story> --act <id> --found done|not-done --how "…"
 //                                    check acts a stopped agent left open against git; record a finding
 //   requests [--json]                 open approval requests and approvals in force
-//   requests drop <n>|all [--reason …] [--via pane]   drop requests nobody needs answered any more
+//   requests drop <n>|all [--reason …] [--via pane|<tool>]   drop requests nobody needs answered any more
 //   ask "<question>" [--story ST-n] [--blocks] [--why …] [--option "Label: what it does"]...
 //                                    the lead asks the person what it can't settle; ask [--json] lists them
-//   ask answer <id> "<answer>" [--via pane] | ask withdraw <id> --reason …
+//   ask answer <id> "<answer>" [--via pane|<tool>] | ask withdraw <id> --reason …
+//   point --session <id> [--json] | point set <kind>:<id>... --session <id> | point clear --session <id>
+//                                    what the person points at in a session, from their own tool (POINT-1)
 //   report "<title>" --what … [--expected …] [--command …] [--refusal …] [--rule …]
 //                                    with harness.report.on, an agent drafts a bug report for code-kit
 //   report [--json] | report send|discard <id>   the person sends a draft to code-kit's GitHub, or not
@@ -46,6 +48,7 @@
 //                                    the harness settings; set is the person's own change
 //                         record approvals a person gave in chat (with approvals.lead on, the lead runs it)
 //   decisions [--json] [--all]       what waits on the person in this session, and a count of each other's
+//   read --json [--stream <name>]    one read of the project for a tool beside the sessions (spec 34)
 //   who                              which session this is, whether it leads, and its task (spec 23)
 //   sessions [--json] | sessions lead the sessions working the project; make this one the lead
 //   task "<what>" --touches globs | task done | task take <session>
@@ -156,8 +159,21 @@ import {
   readQuestions,
   withdrawQuestion,
 } from '../hooks/lib/questions.mjs';
+import {
+  POINTING_KINDS,
+  describePointing,
+  readPointing,
+  setPointing,
+} from '../hooks/lib/pointing.mjs';
 import { traceFile } from '../hooks/lib/trace.mjs';
-import { buildStatus, readRequirements, readStories, specCheckRows } from '../hooks/lib/plan.mjs';
+import {
+  buildStatus,
+  readRequirements,
+  readSpecs,
+  readStories,
+  specCheckRows,
+} from '../hooks/lib/plan.mjs';
+import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
 import {
   atViewport,
   designsFor,
@@ -170,7 +186,7 @@ import {
   toolOf,
 } from '../hooks/lib/designs.mjs';
 import { movedOnBranch } from '../hooks/lib/moves.mjs';
-import { evidenceDir, recordEvidence, recordSentBack } from '../hooks/lib/reviews.mjs';
+import { evidenceDir, recordEvidence, recordSentBack, sendBacks } from '../hooks/lib/reviews.mjs';
 import {
   SECURITY_AGENT,
   SECURITY_AGENT_FILE,
@@ -378,6 +394,17 @@ const reason = option('--reason');
 const laneName = option('--lane');
 const intoName = option('--into');
 const via = option('--via');
+// The person's press, in code-kit's pane (`pane`) or in another tool's that shares the project, by
+// its own name, lowercase: null when the command isn't one. The hooks refuse --via from
+// every agent, so only the person's own tools pass it.
+function viaPress() {
+  if (via === undefined) return null;
+  if (!/^[a-z][a-z0-9-]{0,39}$/.test(via))
+    die(
+      '--via takes "pane" (a press in the code-kit pane) or the name of the tool whose window it was pressed in: lowercase letters, digits and hyphens.',
+    );
+  return via;
+}
 const sessionId = option('--session');
 // SESS-1: the session calling, as Claude Code tells every command an agent runs, unless --session says.
 const callerSession = sessionId ?? process.env.CLAUDE_CODE_SESSION_ID ?? null;
@@ -417,10 +444,12 @@ const linesGiven = option('--lines');
 const platformGiven = option('--platform');
 const stageGiven = option('--stage');
 const providerGiven = option('--provider');
+const streamGiven = option('--stream');
 const optionsGiven = [];
 for (let o = option('--option'); o !== undefined; o = option('--option')) optionsGiven.push(o);
 const FLAGS = [
   '--write',
+  '--all',
   '--no-checks',
   '--json',
   '--brief',
@@ -701,14 +730,16 @@ function graph() {
   out(`${edges.size} folder-to-folder dependencies at depth ${depth}.`);
 }
 
-const refExists = (ref) => {
-  try {
-    execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-};
+// READ-3: asked once per ref within a read.
+const refExists = (ref) =>
+  remembered(`ref ${resolve('.')} ${ref}`, () => {
+    try {
+      execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
 /** The branch work merges into: --base, else the first protected branch (on origin first when `remote`); null if none exists. */
 function findBase(config, remote) {
@@ -1762,8 +1793,10 @@ function requests() {
   if (rest[0] === 'drop') {
     if (!rest[1])
       die('code-kit requests drop <n>|all [--reason "…"]: n as `code-kit requests` numbers them.');
+    const press = viaPress();
     const r = dropRequests(resolve('.'), rest[1], {
-      by: via === 'pane' ? 'person' : 'lead',
+      by: press ? 'person' : 'lead',
+      via: press,
       reason: reason ?? null,
     });
     if (!r.ok) die(r.why);
@@ -1828,6 +1861,139 @@ function decisionsCommand() {
     out(`${pad(d.kind, 8)} ${d.what}${d.count > 1 ? ` (asked ${d.count} times)` : ''}`);
   for (const e of r.elsewhere)
     out(`${e.count} decision${e.count === 1 ? '' : 's'} in session ${e.member}, answered there.`);
+}
+
+/** READ-1: the read's shape. A tool checks it, and takes only a read whose schema it knows. */
+const READ_SCHEMA = 1;
+const codekitVersion = () =>
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
+/**
+ * READ-1 to READ-4 (docs/specs/34-a-read-for-another-tool.md): in one call, what a tool the person keeps
+ * beside their sessions shows of the project: the step each stream's lead is on, every decision waiting
+ * on the person from every session, the sessions at work, and the specs, lanes, stories, designs and
+ * reviews. Git is asked each thing once (READ-3). A config code-kit can't read is said, not guessed (READ-4).
+ */
+function readCommand() {
+  if (!flag('--json'))
+    die('code-kit read --json [--stream <name>]: one read of the project, as JSON.');
+  if (rest.length) die('code-kit read --json [--stream <name>]');
+  const root = resolve('.');
+  const head = {
+    schema: READ_SCHEMA,
+    codekit: codekitVersion(),
+    root,
+    at: new Date().toISOString(),
+  };
+  // READ-4: what's wrong with the config, in code-kit's words, for the tool to show; never a half read.
+  const fail = (error) => (out(JSON.stringify({ ...head, error }, null, 2)), process.exit(1));
+  if (!existsSync(resolve(file)))
+    return fail(`${file} is missing: this project doesn't run code-kit.`);
+  let raw;
+  try {
+    raw = JSON.parse(read(file));
+  } catch (e) {
+    return fail(`${file}: ${e.message}`);
+  }
+  const problems = validate(raw);
+  if (problems.length) return fail(`${file} is invalid:\n  ${problems.join('\n  ')}`);
+  const config = effectiveConfig(raw, '.');
+  const streams = streamsOf(config);
+  if (streamGiven !== undefined && !streams.some((st) => st.name === streamGiven))
+    return fail(
+      `There is no stream "${streamGiven}"${streams.length ? `. Streams: ${streams.map((st) => st.name).join(', ')}` : ': this project has no streams'}.`,
+    );
+  const result = withReadMemory(() => {
+    const now = Date.now();
+    const { specs, plan } = config.docs ?? {};
+    const from = findBase(config, false);
+    const status =
+      specs && plan && from
+        ? buildStatus('.', config, from, tracked())
+        : { stories: [], requirements: [], problems: [], drift: [] };
+    const all = sessions(root, now);
+    const byId = new Map(all.map((x) => [x.id, x]));
+    // READ-2: every session's decisions, not only the caller's: each question, and each approval that's
+    // the person's to give.
+    const decisions = openDecisions(root, { stories: status.stories }, now)
+      .filter(
+        (d) =>
+          d.kind === 'answer' ||
+          decidedBy(
+            d.source.names,
+            config,
+            d.source.lane ? { kind: 'lane', lane: d.source.lane } : { kind: 'lead' },
+          ) === 'person',
+      )
+      .map(({ source, ...d }) => ({
+        ...d,
+        stream: (d.session && byId.get(d.session)?.stream) ?? null,
+        names: source.names ?? null,
+      }))
+      .reverse();
+    const stepOf = (stream) => {
+      const st = nextStep(root, (c) => findBase(c, false), {
+        stream,
+        projectWide: stream === null,
+      });
+      return { step: st.step, why: st.why, args: st.args ?? null, attention: st.attention ?? [] };
+    };
+    const lead = (stream) => {
+      const l = leadSession(root, now, stream);
+      return l ? { session: l.id, member: memberOf(l) } : null;
+    };
+    const { entries, error: registerError } = readRegister(root, config);
+    return {
+      stream: streamGiven ?? null,
+      base: from,
+      next: stepOf(streamGiven ?? null),
+      lead: lead(streamGiven ?? null),
+      streams: streams.map((st) => ({
+        name: st.name,
+        label: st.label,
+        lanes: st.lanes,
+        platform: st.platform,
+        lead: lead(st.name),
+        next: streamGiven === undefined || streamGiven === st.name ? stepOf(st.name) : null,
+      })),
+      waiting: decisions.length,
+      decisions,
+      sessions: all.map((x) => ({
+        id: x.id,
+        member: memberOf(x),
+        role: x.role ?? null,
+        stream: x.stream ?? null,
+        live: x.live,
+        task: x.task ?? null,
+        started: x.started ?? null,
+      })),
+      specs: specs ? readSpecs(root, specs, plan) : [],
+      requirements: status.requirements,
+      stories: status.stories,
+      slices: slicesOf(status.stories),
+      planProblems: status.problems,
+      drift: status.drift,
+      lanes: Object.entries(config.lanes).map(([name, l]) => ({
+        name,
+        agent: l.agent ?? null,
+        label: l.label ?? null,
+        paths: l.paths ?? [],
+        exclude: l.exclude ?? [],
+      })),
+      designs: {
+        register: config.designGate?.register ?? null,
+        error: registerError ?? null,
+        entries: entries.map((e) => ({ ...e, problems: entryProblems(root, e, specs) })),
+      },
+      reviews: {
+        queue: readQueue(root),
+        paused: queuePause(root),
+        sentBack: sendBacks(root),
+      },
+    };
+  });
+  // One line: the read is for a tool to parse, and on a large project runs to megabytes.
+  out(JSON.stringify({ ...head, ...result }));
 }
 
 /**
@@ -2647,10 +2813,7 @@ async function approve(given) {
     );
   const marks = {};
   // A press in a pane: code-kit's own (pane), or another tool's that shares the project, by its name.
-  if (via !== undefined && !/^[a-z][a-z0-9-]{0,39}$/.test(via))
-    die(
-      '--via takes "pane" (a press in the code-kit pane) or the name of the tool whose pane it was, such as context-graph.',
-    );
+  viaPress();
   if (via !== undefined && delegated)
     die("An approval is either the person's (--via pane) or the lead's (--delegated), not both.");
   if (via !== undefined)
@@ -3198,6 +3361,45 @@ code-kit ask [list] [--json]          the questions waiting, and those answered 
 code-kit ask answer <id> "<answer>"
 code-kit ask withdraw <id> --reason "…"`;
 
+const POINT_USAGE = `code-kit point --session <id> [--json]       what the person points at in that session, with titles
+code-kit point set <kind>:<id>... --session <id>   set it from the person's own tool (at most five)
+code-kit point clear --session <id>
+  kinds: ${POINTING_KINDS.join(', ')}; a design state is design:<screen file>#<its place in the register's entry>`;
+
+// POINT-1: what the person points at in a session, set from their own tool and added
+// to that session's next message by the UserPromptSubmit hook. The hooks refuse `point set` and
+// `point clear` from every agent: pointing is the person's.
+function pointCommand() {
+  const root = resolve('.');
+  const [sub, ...given] = rest;
+  if (['--help', '-h', 'help'].includes(sub)) return out(POINT_USAGE);
+  if (sub === 'set' || sub === 'clear') {
+    if ((sub === 'set' && !given.length) || (sub === 'clear' && given.length)) die(POINT_USAGE);
+    const items = given.map((g) => {
+      const at = g.indexOf(':');
+      return at < 0 ? { kind: g, id: '' } : { kind: g.slice(0, at), id: g.slice(at + 1) };
+    });
+    const r = setPointing(root, sessionId, items);
+    if (!r.ok) die(r.why);
+    return out(
+      r.items.length
+        ? `Pointing at ${r.items.map((i) => `${i.kind} ${i.id}`).join(', ')}, with the next message in ${sessionId}.`
+        : `Pointing at nothing in ${sessionId}.`,
+    );
+  }
+  if (sub !== undefined) die(POINT_USAGE);
+  const { config } = load();
+  const described = describePointing(root, config, readPointing(root, callerSession));
+  if (flag('--json')) return out(JSON.stringify(described, null, 2));
+  out(
+    described.length
+      ? described
+          .map((d) => `${d.kind} ${d.id}: ${d.title ?? 'code-kit no longer has it'}`)
+          .join('\n')
+      : 'Pointing at nothing.',
+  );
+}
+
 function askCommand() {
   const root = resolve('.');
   if (['--help', '-h', 'help'].includes(rest[0])) return out(ASK_USAGE);
@@ -3205,14 +3407,23 @@ function askCommand() {
   if (rest[0] === 'list' && rest.length === 1) rest.length = 0;
   const [sub, id, ...words] = rest;
   if (sub === 'answer') {
+    const press = viaPress();
     const r = answerQuestion(root, id, {
       answer: words.join(' '),
-      by: via === 'pane' ? 'person' : 'lead',
-      via: via === 'pane' ? 'pane' : 'chat',
+      by: press ? 'person' : 'lead',
+      via: press ?? 'chat',
+      // ASK-6: the session that recorded it, so the asking session hears an answer recorded elsewhere.
+      session: callerSession,
     });
     if (!r.ok) die(r.why);
+    const given =
+      press === 'pane'
+        ? ''
+        : press
+          ? ` (given in ${press})`
+          : ' (given in chat, recorded by the lead)';
     return out(
-      `Recorded the answer to ${id}${via === 'pane' ? '' : ' (given in chat, recorded by the lead)'}: ${r.question.answer.text}${r.question.blocks ? ` ${r.question.story} no longer waits on the person.` : ''}`,
+      `Recorded the answer to ${id}${given}: ${r.question.answer.text}${r.question.blocks ? ` ${r.question.story} no longer waits on the person.` : ''}`,
     );
   }
   if (sub === 'withdraw') {
@@ -4551,6 +4762,7 @@ const commands = {
   core: coreCommand,
   promote: promoteCommand,
   decisions: decisionsCommand,
+  read: readCommand,
   task: taskCommand,
   hold: () => (rest.length === 1 ? hold(rest[0]) : usage()),
   defer: deferCommand,
@@ -4558,6 +4770,7 @@ const commands = {
   team: teamCommand,
   intend: intendCommand,
   ask: askCommand,
+  point: pointCommand,
   report: reportCommand,
   story: () => (rest.length === 1 ? story(rest[0]) : usage()),
   map: () => (rest.length === 1 ? mapCommand(rest[0]) : usage()),
@@ -4604,6 +4817,7 @@ function usage() {
       '              | requests [--json] | requests drop <n>|all\n' +
       '              | ask "<question>" [--story ST-n] [--blocks] [--why "…"] [--option "Label: effect"]... | ask [--json]\n' +
       '              | ask answer <id> "<answer>" | ask withdraw <id> --reason "…"\n' +
+      '              | point --session <id> [--json] | point set <kind>:<id>... --session <id> | point clear --session <id>\n' +
       '              | report "<title>" --what "…" [--expected …] [--command …] [--refusal …] [--rule …]\n' +
       '              | report [--json] | report send|discard <id>\n' +
       '              | stops [--session id] [--json] | sent-back <branch> [--reason "…"]\n' +
@@ -4612,7 +4826,7 @@ function usage() {
       '              | promote [--json] [--story ST-n] | promote scan [--branch b] [--json|--quiet] | promote accept <id> --story ST-n | promote reject <id> --reason "…"\n' +
       '              | streams [--json] | core [--json] | core ask "<what>" --story ST-n [--why "…"] | core accept <id> --story ST-n | core decline <id> --reason "…"\n' +
       '              | who | task "<what>" --touches globs | task done | task take <session>\n' +
-      '              | decisions [--json] [--all]\n' +
+      '              | decisions [--json] [--all] | read --json [--stream <name>]\n' +
       '              | ci check [--json] | ci usage [--days N] [--json] | release <version>\n' +
       '              | cost [--json]\n' +
       '              | cloud [--json] | cloud up | cloud signin | cloud open | cloud console | cloud stop | cloud down [--discard] | cloud workflow [--write]\n' +

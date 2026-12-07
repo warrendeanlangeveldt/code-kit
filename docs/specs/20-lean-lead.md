@@ -15,6 +15,9 @@ Found measuring a lead session on a project of 138 stories: about 780k tokens si
 - A lane agent's context limit, one agent per story, and worktrees released (LEAN-5, LEAN-6).
 - Lanes reading what they need, and reviewers on Sonnet (LEAN-7).
 - Worktrees taken away as their work is done, without anyone asking (LEAN-8).
+- Every agent on the model its work is planned for, no higher (LEAN-11).
+- No forks of the lead (LEAN-12), and the lead's own work done by the lead engineer from a brief (LEAN-13).
+- The lead's compaction threshold in tokens (LEAN-14).
 
 ## Out of scope
 
@@ -51,7 +54,7 @@ When every story of a milestone is done during the session, at the end of the le
 
 ### LEAN-4 Compacting at a threshold
 
-Milestones take days, and a lead's context reached 968k tokens before Claude Code compacted it on its own. So whenever the lead's context is past `harness.compact.at` (40% of its window by default; 0 for never) at the end of its turn, it's compacted at once, between turns and before the loop's next step, keeping what's in flight and what waits on the person. Nothing is asked: the milestone compaction (LEAN-3) asks, this one doesn't.
+Milestones take days, and a lead's context reached 968k tokens before Claude Code compacted it on its own. So whenever the lead's context is past `harness.compact.at` (40% of its window by default; 0 for never), or past `harness.compact.tokens` (LEAN-14), at the end of its turn, it's compacted at once, between turns and before the loop's next step, keeping what's in flight and what waits on the person. Nothing is asked: the milestone compaction (LEAN-3) asks, this one doesn't.
 
 **Acceptance**
 
@@ -59,11 +62,11 @@ Milestones take days, and a lead's context reached 968k tokens before Claude Cod
 
 ### LEAN-5 A lane agent's context limit
 
-When a lane agent's request carries more than `harness.agents.lanes.contextLimit` tokens of context (250,000 by default; 0 for no limit), it's told once to finish the step it's on, commit, write its report and hand back, starting the hand-back with `Not finished:` if the story isn't done. A hand-back that starts so is carried on: the loop prompts the lead to release its worktree and dispatch the story again to a fresh agent, which reads the report first. Any other hand-back finished the story, which goes to review like any other; review sends back what's missing. Nor is a story carried on that has since merged, waits in the merge queue or was sent back, nor one whose agent's turn ended on an API error (LOOP-14). A long-lived agent rereads its whole context on every request, which is most of what a build costs.
+When a lane agent's request carries more than `harness.agents.lanes.contextLimit` tokens of context (120,000 by default; 0 for no limit), it's told once to finish the step it's on, commit, write its report and hand back, starting the hand-back with `Not finished:` if the story isn't done. A hand-back that starts so is carried on: the loop prompts the lead to release its worktree and dispatch the story again to a fresh agent, which reads the report first. Any other hand-back finished the story, which goes to review like any other; review sends back what's missing. Nor is a story carried on that has since merged, waits in the merge queue or was sent back, nor one whose agent's turn ended on an API error (LOOP-14). A long-lived agent rereads its whole context on every request, which is most of what a build costs.
 
 **Acceptance**
 
-- Given the web lane's agent at 270k tokens, then it's told to wrap up, once; when it hands back with "Not finished: the confirmation email is left", the lead is prompted to release `web/st-4` and dispatch ST-4 again, reading `.claude/state/reports/web_st-4.md` first.
+- Given the web lane's agent at 130k tokens, then it's told to wrap up, once; when it hands back with "Not finished: the confirmation email is left", the lead is prompted to release `web/st-4` and dispatch ST-4 again, reading `.claude/state/reports/web_st-4.md` first.
 - Given the agent past its limit hands back "ST-4 done: committed, checks and verify pass", then nothing is carried on and ST-4 goes to review.
 - Given a `Not finished:` hand-back for ST-4, when ST-4 is sent back, merged or waiting in the merge queue before the lead is next idle, then it isn't carried on.
 
@@ -100,6 +103,57 @@ A merged worktree that still holds uncommitted changes stays, and the band puts 
 - Given `web/st-5` merged and clean, with its lane's claim on ST-5 still held, then prune keeps it; once the claim ends, the next session's start removes it.
 - Given `web/st-8` merged into `origin/main` through a pull request, with the local `main` behind, then prune removes it.
 - Given `web/st-4` merged with two uncommitted changes, then prune keeps it, and the band shows it with its two files; Discard removes it and keeps both changes in a patch.
+
+### LEAN-11 Every agent on the model its work is planned for, no higher
+
+Measured on 4–6 December 2026 across eleven projects: the lead named a model when it started nearly every agent, and named Opus far more often than the plan asked. On one project about 190 lane agents and reviewers were started on Opus or Fable, 37 on Sonnet and none on Haiku, and the security reviewer ran on Opus or Fable every time but once, although the plan sized most stories smaller and the reviewers' model was Sonnet. Every step an agent takes rereads its whole context on its model, so the model it starts on sets what each of its steps costs.
+
+The lane model is `story` by default: each story runs on the model its `**Size:**` gives (SCHED-3). When the lead starts an agent on a bigger model than code-kit plans for its work, the start is refused, naming the plan and the way up: raise the story's size in the plan, and say why. Leaving `model` out, code-kit sets it. What's planned:
+
+- a lane agent: its story's model, with the lane model `story`; the lane model set, where it's a model; nothing held where it's the session's (`null`), or where the lane's agent file names its own;
+- the security reviewer: the reviewers' model (`harness.agents.reviewer.model`, Sonnet by default), or its story's model where that is bigger, such as a story citing a security requirement (Opus);
+- the lead engineer (LEAN-13): its story's model; Sonnet for lead work that names no story.
+
+Models rank Haiku, Sonnet, Opus, Fable; a full id ranks as the model it names, and one code-kit can't place isn't held.
+
+**Acceptance**
+
+- Given ST-3 small, when the lead starts web's agent for it on Opus, then it's refused, saying ST-3 is planned for Haiku and how to raise it; on Haiku or with no model, it starts.
+- Given ST-4 large, then its agent starts on Opus, and on Fable it's refused.
+- Given the lane model set to the session's, then no lane agent's model is held.
+- Given ST-3, the security reviewer started on Opus is refused (Sonnet); for ST-8, citing CLS-9 from a `## Security requirements` section, it starts on Opus.
+
+### LEAN-12 No forks of the lead
+
+A fork copies the session's whole conversation into an agent on the session's model. In the same measurement, one lead started 94 forks: for its own contracts and their security fixes, design stories, design comparisons, plan and spec edits, and Paper exports. Each began at the lead's size, often past 300k tokens, and together they made 3,491 Opus requests, more than any lane. The lead forked because its own work (`**Lane:** lead` and `design`) is the lead's to write, and a fork was the only agent with the lead's rights.
+
+So code-kit refuses a fork in a project it runs, and says which agent the work belongs to: the lead engineer (LEAN-13) for the lead's own work, the lane agent for a lane's story, Explore for research. A person who wants forks sets `harness.agents.forks` to `allow`.
+
+**Acceptance**
+
+- Given a lead, when it starts a fork, then it's refused, naming `code-kit:lead-engineer` and what to brief it with; with `agents.forks` set to `allow`, it starts.
+
+### LEAN-13 The lead's own work, from a brief
+
+code-kit ships an agent, `code-kit:lead-engineer`, that does the lead's own work: writing a contract, a plan or spec edit, shared config, fixes on the lead's branches, a design comparison's evidence, an export. It writes the lead's paths, as the lead does, and does none of the lead's acts: approving, asking the person, dropping a request, queueing, merging, pushing the protected branch, releasing worktrees and setting up are refused for it. It starts from the lead's brief (the story, what the lead decided and why, the files to read, the branch), not the lead's conversation, so it starts small. It claims no lane, so several run at once. The lead decides; the lead engineer writes; the lead reviews what it made and does the acts.
+
+`next` gives the lead's stories and designs a model as it does a lane's story, and the mod starts the lead engineer on its story's model when the call names none.
+
+**Acceptance**
+
+- Given the lead engineer on `lead/st-7`, then it writes `packages/schemas/booking.ts` (the lead's) and is refused `apps/office/book.ts` (the web lane's).
+- Given the lead engineer, then `code-kit approve`, `queue add`, `ask` and `worktrees prune` are refused for it, and the lead runs them.
+- Given two lead engineers started one after the other, then both start.
+
+### LEAN-14 The lead's threshold in tokens
+
+Compacting at 40% of the window waits for 400k tokens on a 1M window. The measured lead's requests carried a median of 311k tokens and up to 966k. So the lead is also compacted between turns once its context passes `harness.compact.tokens` (150,000 by default; 0 for never), whichever of the two it reaches first. Nothing under 60,000 tokens is compacted, at a milestone or a threshold, whatever share of a small window it is: a summary costs more than it saves there. Where Claude Code doesn't report the tokens, the share alone decides, as before.
+
+**Acceptance**
+
+- Given a 1M window, at 140k tokens (14%) nothing is compacted; at 160k, it's compacted at the turn's end.
+- Given a 200k window at 82k tokens (41%), it's compacted.
+- Given 50k tokens at 50% of a small window, nothing is compacted.
 
 ## Quality targets
 

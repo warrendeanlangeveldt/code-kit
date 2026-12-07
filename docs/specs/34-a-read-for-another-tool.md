@@ -1,0 +1,98 @@
+# 34. A read for another tool
+
+**Status:** built, with its end-to-end checks in `test/hooks.test.mjs` and `test/units.test.mjs`
+**Outcome:** A tool the person keeps beside their sessions (a desktop window onto their projects, say) shows each project's record and the decisions waiting on them, and follows a change within 2 s, by asking code-kit once per change.
+**Actors:** the person's own tool, which runs code-kit's CLI in the project's folder; code-kit
+**Depends on:** 15-decisions-and-journal (questions), 23-the-team (sessions, OWN-1), 31-streams-and-platform (streams)
+
+A tool showing the record today has to call `next`, `decisions`, `sessions`, `status`, `designs` and `requests`, each reading the plan, the specs and git afresh. On a large project (three streams, hundreds of stories) that's more than 15 s for one refresh: `next --json` alone took 11.7 s and `decisions --json` 3.2 s with 0.41.0. And `decisions` gives a session only a count of the other sessions' decisions, so nothing outside the sessions can list everything waiting on the person. Most of the time goes on asking git the same thing again and again: one `next` listed the worktrees 26 times and found the git folder 13 times.
+
+## Decisions
+
+| Date       | Decision                                                                                                                                                                                         | Why                                                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-06 | One command, `read --json`, assembled from what the other commands already compute                                                                                                               | A second way of working out a story's state would drift from the first; the tool would show what `status` doesn't say                             |
+| 2026-12-06 | The command is named for what it does, not for the tool that asked for it                                                                                                                        | The core never names another tool (AGENTS.md)                                                                                                     |
+| 2026-12-06 | Git is asked each thing once while the read runs, and nothing is kept after it                                                                                                                   | The repeats are where the time goes; keeping answers between commands would show a hook a worktree list from before it added one                  |
+| 2026-12-06 | What a commit's history gives (the stories its commits name, the files story commits changed) is kept on disk under that commit, and an event log with nothing left open under its size and time | A commit's history never changes, and a log that hasn't changed has nothing new: on a large project these took seconds on every read              |
+| 2026-12-06 | The plan, the requirements and the screens are read in one pass each                                                                                                                             | Each story looked for its end from the plan's top, and each field built its pattern afresh: the plan's reading grew with the square of its length |
+| 2026-12-06 | Every session's decisions, each with its session; the questions, and the approvals that are the person's                                                                                         | The person answers from their tool for any session (OWN-1 limits what a session sees, not what the person sees)                                   |
+| 2026-12-06 | A `schema` number the tool checks, raised whenever a field changes meaning or goes                                                                                                               | The tool reads code-kit as the version Claude Code loads, which may be older or newer than the one it was built against                           |
+
+## In scope
+
+- `code-kit read --json [--stream <name>]`.
+- A memory for one read: the worktrees, the main checkout, the git folder, the plan, the screens and the status, each asked once.
+- Kept on disk in `.claude/state/cache/`: what the base's commits name and the story commits' files, under the base's commit; the event logs with nothing open, under each log's size and time.
+- Reading the plan, the requirements and the screens in one pass, for every command.
+- `decisions --all`, which the flag list didn't accept until now.
+
+## Out of scope
+
+- What the tool shows, and how it watches for a change: the tool's own.
+- Text a view opens on demand (a requirement's whole text, a lane's rules): the tool reads the files code-kit names, or a later command.
+
+## Data
+
+The read, one JSON object:
+
+| Field                   | Holds                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                | 1                                                                                                                                                                                         |
+| `codekit`               | code-kit's version                                                                                                                                                                        |
+| `root`, `at`            | the folder read, and when                                                                                                                                                                 |
+| `error`                 | only when the read failed (READ-4): code-kit's message, and no other field but the four above                                                                                             |
+| `stream`, `base`        | the stream asked for (or null), and the base the stories are read against                                                                                                                 |
+| `next`, `lead`          | the next step (`step`, `why`, `args`, `attention`) for that stream or the project, and the session leading it                                                                             |
+| `streams`               | each stream's `name`, `label`, `lanes`, `platform`, `lead` and `next` (`next` only for the stream asked for, or all with none asked)                                                      |
+| `waiting`, `decisions`  | how many decisions wait on the person, and each, newest first: `id`, `kind`, `session`, `member`, `stream`, `subject`, `what`, `context`, `options`, `blocks`, `count`, `opened`, `names` |
+| `sessions`              | each session's `id`, `member`, `role`, `stream`, `live`, `task`, `started`                                                                                                                |
+| `specs`, `requirements` | the specs (`readSpecs`) and each requirement's state, as `status --json` gives them                                                                                                       |
+| `stories`, `slices`     | as `status --json` gives them                                                                                                                                                             |
+| `planProblems`, `drift` | `status --json`'s `problems` and `drift`                                                                                                                                                  |
+| `lanes`                 | each lane's `name`, `agent`, `label`, `paths`, `exclude`                                                                                                                                  |
+| `designs`               | the register's path, its read error, and each entry with its `problems`                                                                                                                   |
+| `reviews`               | the merge queue, whether it's paused, and the branches sent back                                                                                                                          |
+
+## Requirements
+
+### READ-1 One read of the project
+
+`code-kit read --json`, run in a project's folder, gives everything above in one call. Without `--json` it says to use it.
+
+**Acceptance**
+
+- Given a project with a plan, sessions and decisions, when the tool runs `read --json`, then one object holds the schema, code-kit's version, the next step, the stories, the requirements, the specs, the lanes, the designs, the reviews and the sessions.
+
+### READ-2 Every decision waiting on the person
+
+`decisions` lists every open question, and every approval request whose approval is the person's (as `requests` marks it), from every session, the ended ones' too, each with the session that raised it and that session's stream. `waiting` is how many.
+
+**Acceptance**
+
+- Given a question asked in session C and the same words asked in session D, which has ended, when the tool reads, then both are listed, each with its session.
+- Given a lane's refusal in C asking for the person's `design` approval, then it's listed as an `approve` decision of C's, and `waiting` counts it.
+
+### READ-3 Git is asked once
+
+While the read runs, each helper lists the worktrees, finds the main checkout, parses the plan and builds the status once, however many stories and streams ask; nothing of that is kept once the read ends. What only a commit's history decides is kept under that commit, and read from git again once the base moves; an event log with no act left open isn't replayed again until it changes.
+
+**Acceptance**
+
+- Given a project, when the tool reads, then git lists the worktrees at most three times and finds the main checkout at most twice.
+- Given the memory used twice inside one read and once after it, then what it remembers is asked once inside and again after.
+- Given the base moves on with a commit naming a story, when the tool reads again, then that story reads as on the base.
+
+### READ-4 A read that can't be done says why
+
+A config that's missing, not JSON or invalid, or a stream the project lacks, gives a JSON object with `schema`, `codekit`, `root`, `at` and `error` holding code-kit's message, and exits 1. It never gives part of a read.
+
+**Acceptance**
+
+- Given the config made invalid, when the tool reads, then it gets code-kit's message in `error`, and no stories or decisions.
+- Given `--stream school` in a project without streams, then `error` says there is no stream "school".
+
+## Open questions
+
+| Question | Owner | Blocks |
+| -------- | ----- | ------ |

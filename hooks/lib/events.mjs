@@ -2,6 +2,7 @@
 // sandwich), in a log per story, so after a crash the next session can rebuild where each story stands
 // (replay), check each act left open against git (reconcile), and brief the fresh agent that carries the
 // story on. Replay only reads; nothing here runs an act again.
+import { remembered } from './readcache.mjs';
 import {
   appendFileSync,
   existsSync,
@@ -14,7 +15,7 @@ import {
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { CODE_KIT, GIT, commandsOf, ruleMatches } from './shell.mjs';
 import { addedPackages } from './dependencies.mjs';
 import { storyOfBranch } from './teamfacts.mjs';
@@ -543,12 +544,51 @@ export function checkAct(root, act, base) {
 }
 const unknown = (how) => ({ found: 'unknown', how, next: 'the lead decides' });
 
+export const SETTLED_FILE = '.claude/state/cache/events-settled.json';
+
+/** A log's size and time changed, as one string; null when it can't be read. */
+function logMark(root, story) {
+  try {
+    const st = statSync(logFile(root, story));
+    return `${st.size} ${st.mtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+/** The logs replayed with no act left open: { story: its mark then }. */
+function readSettled(root) {
+  try {
+    const kept = JSON.parse(readFileSync(join(mainOf(root), SETTLED_FILE), 'utf8'));
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSettled(root, settled) {
+  try {
+    const file = join(mainOf(root), SETTLED_FILE);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(settled));
+  } catch {
+    // a folder code-kit can't write: every log is replayed again next time
+  }
+}
+
 /**
  * DUR-4: reconciles every unfinished story's acts left open by an agent that has stopped. What git can
  * settle is recorded as `reconciled` (a merge found done also settles its queue entry); what it can't
  * is returned as unknown, for the lead. Uncommitted work is never touched.
  */
 export function reconcileAll(root, config, { base = null, now = Date.now() } = {}) {
+  // READ-3: once per read; the streams' next steps after the first find nothing new to settle.
+  return remembered(`reconcile ${mainOf(root)} ${base}`, () =>
+    reconcileStories(root, config, { base, now }),
+  );
+}
+
+function reconcileStories(root, config, { base, now }) {
   const liveSessions = new Set(
     sessions(root, now)
       .filter((s) => s.live)
@@ -557,10 +597,20 @@ export function reconcileAll(root, config, { base = null, now = Date.now() } = {
   const restartMs = (config.harness?.stall?.restartMinutes ?? 10) * 60_000;
   const reconciled = [];
   const unknowns = [];
+  // READ-3: a log with no act left open, unchanged since it was last replayed, has nothing to reconcile.
+  const settled = readSettled(root);
+  let changed = false;
   for (const story of loggedStories(root)) {
+    const mark = logMark(root, story);
+    if (mark && settled[story] === mark) continue;
     const events = readEvents(root, story);
+    const { open } = replay(events);
+    if (!open.length && mark) {
+      settled[story] = mark;
+      changed = true;
+    }
     // A merged story is reconciled too: its own merge may be what was interrupted.
-    for (const act of replay(events).open) {
+    for (const act of open) {
       if (!stopped(act, events, { liveSessions, restartMs, now })) continue;
       const found = checkAct(root, act, base);
       if (found.found === 'unknown') {
@@ -588,6 +638,7 @@ export function reconcileAll(root, config, { base = null, now = Date.now() } = {
       reconciled.push({ story, ...act, ...found });
     }
   }
+  if (changed) writeSettled(root, settled);
   return { reconciled, unknowns };
 }
 

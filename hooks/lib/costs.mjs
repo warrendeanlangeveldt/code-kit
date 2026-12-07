@@ -2,6 +2,7 @@
 // config (`cost`); the lead keeps a register of estimated costs (docs/costs.md, a table with a row per
 // paid thing); code-kit adds the register up against the budget. It knows no provider's prices: every
 // figure is the lead's estimate, with where it came from.
+import { remembered } from './readcache.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -205,17 +206,21 @@ export const overWords = (over, currency) =>
 
 /** The project's tracked files that look like infrastructure (`globs`, INFRA_GLOBS by default). */
 export function infraFiles(root, globs = INFRA_GLOBS) {
-  let files = [];
-  try {
-    files = execFileSync('git', ['-C', root, 'ls-files'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 64 * 1024 * 1024,
-    })
-      .split('\n')
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-  return files.filter((f) => matchesAny(f, globs));
+  // READ-3: the tracked files, listed once per read.
+  const listed = remembered(`ls-files ${root}`, () => {
+    try {
+      return execFileSync('git', ['-C', root, 'ls-files'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        maxBuffer: 64 * 1024 * 1024,
+      });
+    } catch {
+      return null;
+    }
+  });
+  if (listed === null) return [];
+  return listed
+    .split('\n')
+    .filter(Boolean)
+    .filter((f) => matchesAny(f, globs));
 }

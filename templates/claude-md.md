@@ -27,6 +27,8 @@ Several sessions may work this project at once. One leads (the loop runs there, 
 
 If a hook blocks you, fix the cause; never work around it.
 
+Every step an agent takes rereads its whole context, so keep each one small. Never fork yourself: a fork copies your whole conversation, on your model, and code-kit refuses it. Your own work (a contract, a plan or spec edit, shared config, fixes on your own branches, a design comparison, an export) goes to `code-kit:lead-engineer` with a brief: the story's id in its description, what you decided and why, the files to read first and the branch to work on. You decide; it writes. Approving, merging and asking the person stay yours. Leave `model` out when you start an agent: code-kit sets the one its story is planned for, and refuses a bigger one. A story that needs more gets a bigger `**Size:**` in the plan.
+
 The build runs from the specs in `{{docs.specs}}` and the stories in `{{docs.plan}}`. `/code-kit:next` picks the right step from the project's state; the steps are:
 
 - `/code-kit:decide` decides what a lane asked for, on its merits;

@@ -960,6 +960,7 @@ const CHOICES = {
   'agents.reviewer.model': ['', 'haiku', 'sonnet', 'opus'],
   'agents.lanes.model': ['', 'story', 'haiku', 'sonnet', 'opus'],
   'compact.milestone': ['ask', 'auto', 'off'],
+  'agents.forks': ['refuse', 'allow'],
   motion: ['while-active', 'off'],
 };
 const shown = (v) =>
