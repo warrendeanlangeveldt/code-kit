@@ -303,6 +303,7 @@ import {
   sessions,
   setTask,
   takeTask,
+  turnOf,
 } from '../hooks/lib/sessions.mjs';
 import { globsOverlap } from '../hooks/lib/teamfacts.mjs';
 import {
@@ -1966,6 +1967,8 @@ function readCommand() {
         live: x.live,
         task: x.task ?? null,
         started: x.started ?? null,
+        // READ-5: `{ state: working | idle | ended, since }` from the session's own hooks, or null before they've noted it.
+        turn: turnOf(root, x.id),
       })),
       specs: specs ? readSpecs(root, specs, plan) : [],
       requirements: status.requirements,
