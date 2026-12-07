@@ -6,7 +6,9 @@
 //   (a card or a decision it records, code-kit's own state);
 // - the main session in a worktree with a .lane file acts as that lane (a person running a lane);
 // - the main session otherwise is the lead, who writes the lead's paths and delegates the rest;
-// - a fork of the session (Claude Code's `fork` agent) is the session it was forked from.
+// - a fork of the session (Claude Code's `fork` agent) is the session it was forked from;
+// - code-kit's lead engineer (LEAN-13) writes the lead's paths for the lead, from a brief, and does
+//   none of the lead's acts: no approving, asking, merging, queueing or pushing a protected branch.
 // Protected paths are recorded in the approval log whenever they are committed; only the lead may
 // write them without a person's approval.
 //
@@ -325,6 +327,14 @@ export const subagentOf = (input) =>
   input.agent_type && input.agent_type !== FORK_AGENT ? input.agent_type : null;
 
 /**
+ * LEAN-13: the agent the lead starts for its own work (a contract, a plan or spec edit, shared config,
+ * fixes on its own branches, a design comparison), from a brief rather than a copy of its conversation.
+ * It's code-kit's (`code-kit:lead-engineer`), or a project's own of that name.
+ */
+export const LEAD_AGENT = 'lead-engineer';
+export const isLeadAgent = (type) => new RegExp(`(^|:)${LEAD_AGENT}$`).test(String(type ?? ''));
+
+/**
  * The checkout whose changes are this actor's own. A subagent works where its cwd is (often its own
  * worktree). The main session owns the checkout it was opened in, even when its shell has wandered
  * into an agent's worktree, whose in-progress edits are that agent's, not the lead's.
@@ -346,11 +356,16 @@ export function currentBranch(root) {
   }).trim();
 }
 
-/** Who is acting: { kind: 'lead' | 'lane' | 'readonly', lane?, label }. */
+/**
+ * Who is acting: { kind: 'lead' | 'lane' | 'readonly', lane?, helper?, label }. `helper` marks the lead
+ * engineer: the lead's paths, none of its acts.
+ */
 export function actorFor(input, root, config) {
   // OWN-1: the session it acts in, whose decisions what it's refused become.
   const session = input.session_id ?? null;
   const agent = subagentOf(input);
+  if (agent && isLeadAgent(agent))
+    return { kind: 'lead', helper: true, label: `${agent} (the lead's work)`, session };
   if (agent) {
     const lane = Object.keys(config.lanes).find((l) => config.lanes[l].agent === agent);
     return lane

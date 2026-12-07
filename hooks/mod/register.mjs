@@ -78,7 +78,8 @@ import {
   nudgeText,
   outcomePrompt,
   CHECKED_STEPS,
-  COMPACT_FLOOR,
+  pastCompactThreshold,
+  worthCompacting,
   RECHECK_MS,
   checkPrompt,
   readCheck,
@@ -1497,8 +1498,9 @@ export function register(on) {
         const box = await $.prompt.read().catch(() => null);
         if (box?.text?.trim()) return false;
         for (const m of fresh) loop.milestones.add(m);
-        const percent = (await $.session.usage().catch(() => null))?.context?.percent ?? 0;
-        if (percent < COMPACT_FLOOR) return false;
+        const context = (await $.session.usage().catch(() => null))?.context ?? {};
+        if (!worthCompacting(context)) return false;
+        const percent = context.percent ?? 0;
         const milestone = fresh.at(-1);
         const compact = async () => {
           const r = await $.session
@@ -1529,10 +1531,18 @@ export function register(on) {
       },
       // LEAN-4: the lead's context compacted at once when it's past compact.at; true when it took over.
       compactAtThreshold: async () => {
-        const at = harness().compact?.at ?? 40;
-        if (!at || offering || !where.interactive || standingBy()) return false;
-        const percent = (await $.session.usage().catch(() => null))?.context?.percent ?? 0;
-        if (percent < Math.max(at, COMPACT_FLOOR)) return false;
+        const compactSet = harness().compact ?? {};
+        if (
+          (compactSet.at === 0 && compactSet.tokens === 0) ||
+          offering ||
+          !where.interactive ||
+          standingBy()
+        )
+          return false;
+        const context = (await $.session.usage().catch(() => null))?.context ?? {};
+        // LEAN-14: in tokens as well as a share of the window: 40% of a 1M window is 400k.
+        if (!pastCompactThreshold(context, compactSet)) return false;
+        const percent = context.percent ?? 0;
         const box = await $.prompt.read().catch(() => null);
         if (box?.text?.trim()) return false;
         Promise.resolve()
@@ -1540,7 +1550,12 @@ export function register(on) {
           .catch((err) => ({ skip: String(err?.message ?? err) }))
           .then(async (r) => {
             if (r?.skip) notice = `The lead's context wasn't compacted: ${r.skip}`;
-            await act.record('compact', `at ${Math.round(percent)}%`);
+            await act.record(
+              'compact',
+              Number.isFinite(context.tokens)
+                ? `at ${Math.round(context.tokens / 1000)}k`
+                : `at ${Math.round(percent)}%`,
+            );
             $.ui.invalidate('ui.render');
             await act.step('resume').catch(() => {});
           });
@@ -2596,6 +2611,14 @@ export function register(on) {
       const own = typeof file === 'string' ? agentFileModel(file) : null;
       if (!own || own === 'inherit') return next({ ...e, model: reviewerModel });
       return next(e);
+    }
+    // LEAN-13: the lead engineer runs on the model its story is planned for, unless the call names one.
+    if (/(^|:)lead-engineer$/.test(String(e.subagentType ?? '')) && !e.model) {
+      const id = String(e.description ?? '')
+        .match(/\bST-\d+\b/i)?.[0]
+        ?.toUpperCase();
+      const planned = (model.models ?? []).find((m) => m.story === id)?.model ?? null;
+      return next(planned ? { ...e, model: planned } : e);
     }
     const setting = harness().agents.lanes.model;
     const lanes = model.check?.lanes ?? {};

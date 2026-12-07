@@ -23,6 +23,7 @@
     "code-kit": "bin/code-kit.mjs"
   },
   "files": [
+    "agents",
     "bin",
     "hooks",
     "!hooks/**/*.test.ts",

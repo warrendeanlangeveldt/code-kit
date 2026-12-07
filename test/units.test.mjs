@@ -843,7 +843,9 @@ test("SET-4 a lane agent's model: the lead's choice, then its agent file's, then
     'opus',
   );
   assert.equal(agentFileModel('---\nname: web\n---\nmodel: haiku\n'), null);
-  assert.equal(harnessSettings({}).agents.lanes.model, null);
+  // LEAN-11: each story's size picks its model unless the person sets otherwise; null is the session's.
+  assert.equal(harnessSettings({}).agents.lanes.model, 'story');
+  assert.equal(harnessSettings({ agents: { lanes: { model: null } } }).agents.lanes.model, null);
   assert.equal(
     harnessSettings({ agents: { lanes: { model: 'sonnet' } } }).agents.lanes.model,
     'sonnet',
@@ -1211,6 +1213,41 @@ test('SCHED-1 and SCHED-2 one story per free lane, the open slice first, then th
   assert.deepEqual(busy.pick, ['ST-3', 'ST-6']);
 });
 
+test('LEAN-11 a model above the plan, by rank, whatever its spelling', async () => {
+  const { modelRank, modelAbovePlan } = await import('../hooks/lib/schedule.mjs');
+  assert.deepEqual(
+    ['haiku', 'sonnet', 'opus', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5'].map(
+      modelRank,
+    ),
+    [0, 1, 2, 3, 2, 1, -1],
+  );
+  assert.deepEqual(modelAbovePlan('opus', 'sonnet'), { asked: 'opus', planned: 'sonnet' });
+  assert.ok(modelAbovePlan('fable', 'opus'));
+  assert.equal(modelAbovePlan('sonnet', 'opus'), null);
+  assert.equal(modelAbovePlan('opus', 'opus'), null);
+  assert.equal(modelAbovePlan(undefined, 'haiku'), null);
+  assert.equal(modelAbovePlan('some-model', 'haiku'), null);
+});
+
+test('LEAN-14 the lead compacts past its tokens or its share, whichever first, and never when small', async () => {
+  const { pastCompactThreshold, worthCompacting } = await import('../hooks/mod/loop.mjs');
+  const set = { at: 40, tokens: 150000 };
+  // A 1M window: 40% would wait for 400k; 150k is reached first.
+  assert.equal(pastCompactThreshold({ tokens: 140000, percent: 14 }, set), false);
+  assert.equal(pastCompactThreshold({ tokens: 160000, percent: 16 }, set), true);
+  // A 200k window: 40% is 80k, before 150k.
+  assert.equal(pastCompactThreshold({ tokens: 82000, percent: 41 }, set), true);
+  // Either set to 0 is off; both, never.
+  assert.equal(pastCompactThreshold({ tokens: 160000, percent: 16 }, { at: 40, tokens: 0 }), false);
+  assert.equal(pastCompactThreshold({ tokens: 90000, percent: 45 }, { at: 0, tokens: 0 }), false);
+  // Below the floor, never: 50k isn't worth a summary, whatever share of a small window it is.
+  assert.equal(worthCompacting({ tokens: 50000, percent: 50 }), false);
+  assert.equal(pastCompactThreshold({ tokens: 50000, percent: 50 }, set), false);
+  // Without tokens (an older Claude Code), the share alone, as before.
+  assert.equal(pastCompactThreshold({ percent: 46 }, set), true);
+  assert.equal(pastCompactThreshold({ percent: 20 }, set), false);
+});
+
 test('SET-1 the harness settings: defaults, validation and typed values', async () => {
   const { harnessSettings, harnessProblems, parseSetting } =
     await import('../hooks/lib/harness.mjs');
@@ -1221,12 +1258,13 @@ test('SET-1 the harness settings: defaults, validation and typed values', async 
     stall: { nudgeMinutes: 5, restartMinutes: 10, maxRestarts: 2 },
     agents: {
       reviewer: { on: false, model: 'sonnet' },
-      lanes: { model: null, contextLimit: 250000 },
+      lanes: { model: 'story', contextLimit: 120000 },
+      forks: 'refuse',
     },
     slices: { open: 1 },
     promote: { tokens: 100, coreClones: 'note' },
     background: { pauseAtPercent: 80 },
-    compact: { at: 40, milestone: 'ask' },
+    compact: { at: 40, tokens: 150000, milestone: 'ask' },
     notify: { on: true },
     motion: 'while-active',
     report: { on: false },
@@ -1421,7 +1459,10 @@ test('LOOP-1 to LOOP-3 the loop: prompts for steps, and what a quiet agent is du
     leadPrompt({ step: 'review', args: 'ST-4 ST-5' }),
     'Review ST-4, ST-5: run /code-kit:review.',
   );
-  assert.match(leadPrompt({ step: 'lead', args: 'ST-6' }), /^Build ST-6 yourself.*lead\/st-6/);
+  assert.match(
+    leadPrompt({ step: 'lead', args: 'ST-6' }),
+    /^Build ST-6 through the lead engineer.*lead\/st-6/,
+  );
   // ONB-6: an older setup is brought up to date by init before the next story.
   assert.match(
     leadPrompt({ step: 'update', args: '', why: 'Missing a QA lane.' }),
@@ -4352,7 +4393,7 @@ test('ONB-8 the instructions version is raised whenever what they say changes', 
       version: INSTRUCTIONS_VERSION,
       rendered: createHash('sha256').update(rendered).digest('hex'),
     },
-    { version: 16, rendered: 'be8dc80aca6cdce21824211bd685bdd952422325938627aba3cd482aacef1402' },
+    { version: 17, rendered: '46367324084050d89975983d9ece31fb3cc26ad59fd5ad811a877aecd21aca39' },
     'The instructions changed: raise INSTRUCTIONS_VERSION in hooks/lib/instructions.mjs, then set this version and hash.',
   );
 });
