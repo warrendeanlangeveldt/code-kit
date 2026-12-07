@@ -100,12 +100,13 @@ What the lead can't settle itself and only the person can (a product choice, an 
 
 ### ASK-2 The person answers
 
-The band says "The lead asks: …" (or how many), with Answer…, which opens the question as a card: why it's theirs, its story, and each of the lead's options with what it does, plus Something else… for their own words. An option, or their words, is recorded (`ask answer <id> … --via pane`, which the hooks refuse from every agent) and sent to the lead as a prompt: "The person answered Q-1 (…): …. Carry on with it." When the person answers in chat, the lead records it with `ask answer <id> "<their words>"`, marked as given in chat. An answered question can't be answered again.
+The band says "The lead asks: …" (or how many), with Answer…, which opens the question as a card: why it's theirs, its story, and each of the lead's options with what it does, plus Something else… for their own words. An option, or their words, is recorded (`ask answer <id> … --via pane`, which the hooks refuse from every agent) and sent to the lead as a prompt: "The person answered Q-1 (…): …. Carry on with it." When the person answers in chat, the lead records it with `ask answer <id> "<their words>"`, marked as given in chat. A press in another tool that shares the project is recorded the same way as the person's, with that tool's name (`--via studio` from code-kit Studio), and the hooks refuse it from every agent as they refuse `--via pane`. An answered question can't be answered again.
 
 **Acceptance**
 
 - Given Q-1 with the option Bureau of Meteorology, when the person presses it, then the answer is recorded with `--via pane` and the lead is prompted with it.
 - Given a question without options, when the person types their answer, then it's recorded and sent the same way; an empty answer isn't.
+- Given Q-3, when the person answers it in code-kit Studio, then it's recorded as theirs with `via: studio`; an agent running `ask answer Q-3 … --via studio` is refused.
 
 ### ASK-3 Waiting on you
 
