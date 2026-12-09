@@ -5860,6 +5860,16 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
       ),
       0,
     );
+    ePut('apps/field/routes.txt', '/practice\n/__preview.json\n');
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 routes that serve the current-entry file');
+    expect(
+      'PREV-5 and one that holds the current-entry file (PREV-6)',
+      truth(
+        eJson('verify', '--base', 'main').found.preview.some((p) => p.includes('/__preview.json')),
+      ),
+      0,
+    );
     ePut('apps/field/build.mjs', 'process.exit(3);\n');
     e.git('add', '-A');
     e.git('commit', '-q', '-m', 'ST-2 a build that fails');
@@ -11037,6 +11047,8 @@ else process.exit(1);
       truth(
         r.preview?.devScreen === 'apps/field/app/__preview/dev.tsx' &&
           r.preview.build?.output === 'apps/field/dist' &&
+          r.preview.current?.file === 'apps/field/public/__preview.json' &&
+          r.preview.current.address === '/__preview.json' &&
           r.preview.platforms.join() === 'expo-web,ios',
         JSON.stringify(r.preview),
       ),
@@ -11100,6 +11112,7 @@ else process.exit(1);
           pr.preview.port === 3000 &&
           pr.preview.platforms.join() === 'web' &&
           pr.preview.devScreen === null &&
+          pr.preview.current === null &&
           pr.preview.screens.length === 1 &&
           pr.preview.screens[0].screen === 'Practice block' &&
           pr.preview.screens[0].problem === null &&

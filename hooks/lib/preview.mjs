@@ -24,7 +24,7 @@ export function previewProblems(c) {
   if (preview === undefined) return [];
   if (!isObj(preview))
     return [
-      '"preview" must be an object: { start, port, platforms, entries, address, devScreen?, build? }',
+      '"preview" must be an object: { start, port, platforms, entries, address, devScreen?, current?, build? }',
     ];
   const p = [];
   const need = (ok, msg) => ok || p.push(msg);
@@ -61,6 +61,19 @@ export function previewProblems(c) {
     ios
       ? '"preview.devScreen" must be the dev-only screen\'s file: an iOS development build asks its dev server through it which entry to show'
       : '"preview.devScreen" must be a file in the repository, the dev-only screen an iOS development build uses',
+  );
+  const current = preview.current;
+  const currentOk =
+    isObj(current) &&
+    isStr(current.file) &&
+    !isAbsolute(current.file) &&
+    !current.file.split(/[\\/]/).includes('..') &&
+    isStr(current.address) &&
+    current.address.startsWith('/') &&
+    !current.address.includes('{');
+  need(
+    current === undefined ? !isStr(preview.devScreen) : currentOk,
+    '"preview.current" must be { file, address }: file is a path in the repository, in a folder the dev server already serves, where the tool writes the current entry as JSON, such as "public/__preview.json"; address is the path the dev-only screen fetches it from, starting with /, such as "/__preview.json". Required with "devScreen"',
   );
   const build = preview.build;
   need(
@@ -162,6 +175,7 @@ export function previewRead(root, config, entries, stories, specs) {
     entries: preview.entries,
     address: preview.address,
     devScreen: preview.devScreen ?? null,
+    current: preview.current ?? null,
     build: preview.build ?? null,
     screens: entries.map((e) => screenOf(e, root)),
     lanes: stories
@@ -299,7 +313,7 @@ function* filesUnder(dir, at = dir) {
   }
 }
 
-/** What the production build must not hold: each entry's address and file, the entries' folder, the dev-only screen. */
+/** What the production build must not hold: each entry's address and file, the entries' folder, the dev-only screen, the current-entry file. */
 export function shippedTokens(config, specs, root, screens) {
   const preview = config.preview;
   const tokens = new Set();
@@ -312,6 +326,10 @@ export function shippedTokens(config, specs, root, screens) {
       tokens.add(e.file.replace(/\.[a-z]+$/, ''));
     }
   if (preview.devScreen) tokens.add(preview.devScreen.replace(/\.[a-z]+$/, ''));
+  if (preview.current) {
+    tokens.add(preview.current.address);
+    tokens.add(preview.current.file);
+  }
   return [...tokens];
 }
 

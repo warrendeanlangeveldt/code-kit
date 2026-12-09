@@ -5447,12 +5447,13 @@ test('PREV-1 the preview section is checked, each problem naming its field', () 
     entries: 'app/__preview/{screen}/{state}.tsx',
     address: '/__preview/{screen}/{state}',
     devScreen: 'app/__preview/index.tsx',
+    current: { file: 'public/__preview.json', address: '/__preview.json' },
   };
   const problems = (p, designGate = gate) =>
     previewLib.previewProblems({ preview: { ...preview, ...p }, designGate });
   assert.deepEqual(previewLib.previewProblems({}), []);
   assert.deepEqual(problems({}), []);
-  assert.deepEqual(problems({ platforms: ['web'], devScreen: undefined }), []);
+  assert.deepEqual(problems({ platforms: ['web'], devScreen: undefined, current: undefined }), []);
   assert.match(problems({ start: 'vite --port 5173' })[0], /"preview.start" .* with \{port\}/);
   for (const port of [0, 70000, '8081', 80.5])
     assert.match(problems({ port })[0], /"preview.port" .* 1 to 65535/);
@@ -5464,6 +5465,21 @@ test('PREV-1 the preview section is checked, each problem naming its field', () 
   assert.match(problems({ entries: '/abs/{screen}/{state}.tsx' })[0], /in the repository/);
   assert.match(problems({ address: '__preview/{screen}/{state}' })[0], /starting with \//);
   assert.match(problems({ devScreen: undefined })[0], /iOS development build asks/);
+  // PREV-6: the current entry's file and address are required with the dev-only screen, and checked.
+  assert.match(
+    problems({ current: undefined })[0],
+    /"preview.current" must be \{ file, address \}/,
+  );
+  for (const current of [
+    { address: '/__preview.json' },
+    { file: 'public/__preview.json' },
+    { file: '../public/x.json', address: '/x.json' },
+    { file: '/abs/x.json', address: '/x.json' },
+    { file: 'public/x.json', address: 'x.json' },
+    'public/__preview.json',
+  ])
+    assert.match(problems({ current })[0], /"preview.current" must be \{ file, address \}/);
+  assert.deepEqual(problems({ platforms: ['web'], devScreen: undefined }), []);
   assert.match(problems({}, null)[0], /needs "designGate" with its "register"/);
   // PREV-5: the build is optional, and says what it is when given.
   assert.deepEqual(problems({ build: { run: 'npm run build', output: 'dist' } }), []);
@@ -5691,6 +5707,8 @@ test('PREV-6 the dev-only screen: asks its own dev server, only under the develo
   assert.match(init, /no deep link per entry/);
   assert.match(init, /no server code of its own/);
   assert.match(init, /registered only under the development flag/);
+  assert.match(init, /`current`: `\{ "file", "address" \}`, required with `devScreen`/);
+  assert.match(init, /public\/__preview\.json/);
   const spec = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), '..', 'docs/specs/35-previews-of-every-state.md'),
     'utf8',
