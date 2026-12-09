@@ -24,7 +24,7 @@ const jsonLines = (file) => {
   }
 };
 
-/** An agent file's pieces: `line` (its front-matter description), the **Skills to use:** names and the **Lane rules:**. */
+/** An agent file's pieces: `line` (its front-matter description), the **Skills to use:** names, the **Lane rules:** and the **Prove your work with:** command. */
 export function readAgent(root, agent) {
   if (!agent) return null;
   let text;
@@ -51,7 +51,12 @@ export function readAgent(root, agent) {
       if (/^- /.test(l)) rules.push({ text: l.slice(2).trim(), requirements: citedIds(l) });
       else if (l.trim() && rules.length) rules[rules.length - 1].text += ` ${l.trim()}`;
     }
-  return { line, skills, rules };
+  const proves =
+    text
+      .match(/^\*\*Prove your work with:\*\*\s*(.*)$/m)?.[1]
+      ?.trim()
+      .replace(/^`(.*)`$/, '$1') || null;
+  return { line, skills, rules, proves };
 }
 
 /** The approval log's entries, oldest first (the main checkout's: what's merged). Read once per read. */
@@ -90,7 +95,7 @@ export function laneFacts(root, config, log) {
           mustNot: y.denyPackages ?? [],
         })),
       skills: a?.skills ?? [],
-      proves: runs.length ? [...new Set(runs)].join(' && ') : null,
+      proves: a?.proves ?? (runs.length ? [...new Set(runs)].join(' && ') : null),
       rules: a?.rules ?? [],
       approval: approvalOfLane(log, l.agent),
     };

@@ -141,7 +141,7 @@ Each lane in `lanes` also gives, from what code-kit already owns, and `schema` s
 - `line`: the lane's agent file's front-matter `description`, or null without the file;
 - `layers`: `[{ name, paths, mayImport, mustNot }]`, the config's layers whose paths overlap the lane's (as the agent file's **Layers:** section is written); `mustNot` is the layer's `denyPackages`;
 - `skills`: the names on the agent file's **Skills to use:** line, `[]` without one;
-- `proves`: the `run` commands of the config's checks whose files overlap the lane's paths, joined with `&&` (each once), or null when none;
+- `proves`: the command on the agent file's **Prove your work with:** line (without its backticks), else the `run` commands of the config's checks whose files overlap the lane's paths, joined with `&&` (each once), or null when neither;
 - `rules`: `[{ text, requirements }]`, one per bullet under the agent file's **Lane rules:** (up to **Always:**), `requirements` the requirement and standard ids the bullet cites (`PRI-2`), `[]` without a file;
 - `approval`: `{ words, at }` from the first approval-log entry for the lane's agent file (the one that added it; `at` is when the person gave it where the log records that, else when it was logged), or null.
 
@@ -149,7 +149,7 @@ Each lane in `lanes` also gives, from what code-kit already owns, and `schema` s
 
 - Given a lane whose agent file has a description, skills and rules citing ids, when the tool reads, then `line`, `skills` and `rules` carry them, each rule with the ids it cites and not the **Always:** section's.
 - Given layers, only those overlapping the lane's paths are in its `layers`, with `mayImport` and `mustNot`.
-- Given checks, `proves` joins the commands of those covering the lane's paths.
+- Given an agent file with a **Prove your work with:** line, `proves` is that command; given none, `proves` joins the commands of the checks covering the lane's paths.
 - Given the agent file's first log entry, `approval` is its words and time; given a lane with no agent file, `line`, `proves`, `approval` are null and `layers`, `skills` and `rules` are lists, never guessed.
 
 ### READ-8 The security reviewer

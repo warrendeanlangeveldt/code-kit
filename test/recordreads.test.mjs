@@ -26,6 +26,7 @@ test('READ-7 to READ-11 the read carries lanes, the reviewer, evidence, spec-che
         '---',
         '',
         '**Skills to use:** spec-check, new-view',
+        '**Prove your work with:** `npm run typecheck && npm test -- apps/web`',
         '',
         'Lane rules:',
         '- Read only through the CLI (PRI-2) and check JSON (PAT-1, BOOK-2).',
@@ -125,7 +126,20 @@ test('READ-7 to READ-11 the read carries lanes, the reviewer, evidence, spec-che
       [{ name: 'ui', paths: ['apps/web/ui/**'], mayImport: ['core'], mustNot: ['fs'] }],
       'READ-7 the layers in the lane paths only',
     );
-    assert.equal(web.proves, 'npm test', 'READ-7 the proving command of the checks covering it');
+    assert.equal(
+      web.proves,
+      'npm run typecheck && npm test -- apps/web',
+      "READ-7 the agent file's own proving command",
+    );
+    put(
+      '.claude/agents/web-engineer.md',
+      '---\ndescription: x\n---\n**Skills to use:** spec-check\n',
+    );
+    assert.equal(
+      lib.laneFacts(dir, config, log)[0].proves,
+      'npm test',
+      'READ-7 without a Prove line, the commands of the checks covering the lane',
+    );
     assert.deepEqual(
       web.rules,
       [
