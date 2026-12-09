@@ -45,11 +45,13 @@ Kept in the main checkout's `.claude/state/pointing/<session>.json`, so every wo
 
 `point set` replaces what the person points at in a session with the items given; `point clear` empties it. An item that isn't a kind and an id in its kind's format is refused, as are more than five, and then nothing changes. `point --session <id> --json` lists each item with its title from code-kit's record.
 
+- **`--json`:** `point set` and `point clear` with `--json` say what happened as one JSON object, `{ ok: true, session, items: [{ kind, id }] }`, or `{ ok: false, error }` with exit 1, so a tool never reads the result from the text.
 - **Errors:** a sixth item: "Five is the most the person points at at once", and nothing changes. No `--session`: says to name it.
 
 **Acceptance**
 
 - Given a plan with ST-1601 and Q-1 asked, when the person's tool sets `story:ST-1601 decision:Q-1`, then `point --json` lists both with their titles.
+- Given `point set story:ST-1601 --session <id> --json`, then it gives `{ ok: true, session, items }`; given an item that isn't one, then `{ ok: false, error }` and exit 1.
 - Given six items, when the tool sets them, then it's refused and the five already set stay.
 
 ### POINT-2 The session is told with its next message, once

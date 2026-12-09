@@ -5,7 +5,7 @@
 // answers only its own, and the others only a count. A decision from before sessions were recorded
 // belongs to no session and shows in any.
 import { openQuestions } from './questions.mjs';
-import { openRequests } from './rules.mjs';
+import { openRequests, requestId } from './rules.mjs';
 import { memberOf, readSession, sessions, shortSession } from './sessions.mjs';
 
 /** The stories that are done: a decision about one of them has lost its cause (OWN-4). */
@@ -38,7 +38,7 @@ export function openDecisions(root, { stories = [] } = {}, now = Date.now()) {
       source: q,
     }));
   const requests = openRequests(root, now).map((r) => ({
-    id: `R:${r.at}`,
+    id: requestId(r),
     kind: 'approve',
     session: r.session ?? null,
     member: member(r.session),
