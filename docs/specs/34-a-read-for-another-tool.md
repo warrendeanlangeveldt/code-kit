@@ -9,15 +9,16 @@ A tool showing the record today has to call `next`, `decisions`, `sessions`, `st
 
 ## Decisions
 
-| Date       | Decision                                                                                                                                                                                         | Why                                                                                                                                               |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-06 | One command, `read --json`, assembled from what the other commands already compute                                                                                                               | A second way of working out a story's state would drift from the first; the tool would show what `status` doesn't say                             |
-| 2026-12-06 | The command is named for what it does, not for the tool that asked for it                                                                                                                        | The core never names another tool (AGENTS.md)                                                                                                     |
-| 2026-12-06 | Git is asked each thing once while the read runs, and nothing is kept after it                                                                                                                   | The repeats are where the time goes; keeping answers between commands would show a hook a worktree list from before it added one                  |
-| 2026-12-06 | What a commit's history gives (the stories its commits name, the files story commits changed) is kept on disk under that commit, and an event log with nothing left open under its size and time | A commit's history never changes, and a log that hasn't changed has nothing new: on a large project these took seconds on every read              |
-| 2026-12-06 | The plan, the requirements and the screens are read in one pass each                                                                                                                             | Each story looked for its end from the plan's top, and each field built its pattern afresh: the plan's reading grew with the square of its length |
-| 2026-12-06 | Every session's decisions, each with its session; the questions, and the approvals that are the person's                                                                                         | The person answers from their tool for any session (OWN-1 limits what a session sees, not what the person sees)                                   |
-| 2026-12-06 | A `schema` number the tool checks, raised whenever a field changes meaning or goes                                                                                                               | The tool reads code-kit as the version Claude Code loads, which may be older or newer than the one it was built against                           |
+| Date       | Decision                                                                                                                                                                                         | Why                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-06 | One command, `read --json`, assembled from what the other commands already compute                                                                                                               | A second way of working out a story's state would drift from the first; the tool would show what `status` doesn't say                                                                                    |
+| 2026-12-06 | The command is named for what it does, not for the tool that asked for it                                                                                                                        | The core never names another tool (AGENTS.md)                                                                                                                                                            |
+| 2026-12-06 | Git is asked each thing once while the read runs, and nothing is kept after it                                                                                                                   | The repeats are where the time goes; keeping answers between commands would show a hook a worktree list from before it added one                                                                         |
+| 2026-12-06 | What a commit's history gives (the stories its commits name, the files story commits changed) is kept on disk under that commit, and an event log with nothing left open under its size and time | A commit's history never changes, and a log that hasn't changed has nothing new: on a large project these took seconds on every read                                                                     |
+| 2026-12-06 | The plan, the requirements and the screens are read in one pass each                                                                                                                             | Each story looked for its end from the plan's top, and each field built its pattern afresh: the plan's reading grew with the square of its length                                                        |
+| 2026-12-06 | Every session's decisions, each with its session; the questions, and the approvals that are the person's                                                                                         | The person answers from their tool for any session (OWN-1 limits what a session sees, not what the person sees)                                                                                          |
+| 2026-12-07 | A session's turn (`working`, `idle`, `ended`, each with `since`) is noted by code-kit's own `UserPromptSubmit`, `Stop` and `SessionEnd` hooks, and read with the sessions                        | A tool beside the sessions may not read their screens to tell whether one is mid-turn; Claude Code already runs these hooks, so this connects what exists. A Stop code-kit refuses isn't the turn ending |
+| 2026-12-06 | A `schema` number the tool checks, raised whenever a field changes meaning or goes                                                                                                               | The tool reads code-kit as the version Claude Code loads, which may be older or newer than the one it was built against                                                                                  |
 
 ## In scope
 
@@ -46,7 +47,7 @@ The read, one JSON object:
 | `next`, `lead`          | the next step (`step`, `why`, `args`, `attention`) for that stream or the project, and the session leading it                                                                             |
 | `streams`               | each stream's `name`, `label`, `lanes`, `platform`, `lead` and `next` (`next` only for the stream asked for, or all with none asked)                                                      |
 | `waiting`, `decisions`  | how many decisions wait on the person, and each, newest first: `id`, `kind`, `session`, `member`, `stream`, `subject`, `what`, `context`, `options`, `blocks`, `count`, `opened`, `names` |
-| `sessions`              | each session's `id`, `member`, `role`, `stream`, `live`, `task`, `started`                                                                                                                |
+| `sessions`              | each session's `id`, `member`, `role`, `stream`, `live`, `task`, `started`, `turn` (READ-5: `{ state: "working" \| "idle" \| "ended", since }`, or null before its hooks have noted one)  |
 | `specs`, `requirements` | the specs (`readSpecs`) and each requirement's state, as `status --json` gives them                                                                                                       |
 | `stories`, `slices`     | as `status --json` gives them                                                                                                                                                             |
 | `planProblems`, `drift` | `status --json`'s `problems` and `drift`                                                                                                                                                  |
@@ -91,6 +92,25 @@ A config that's missing, not JSON or invalid, or a stream the project lacks, giv
 
 - Given the config made invalid, when the tool reads, then it gets code-kit's message in `error`, and no stories or decisions.
 - Given `--stream school` in a project without streams, then `error` says there is no stream "school".
+
+### READ-5 Whether a session is mid-turn
+
+A tool that asks before ending a session mid-turn, or sends an answer once the turn is over, needs to know which, and may not read the screen for it. code-kit's own hooks note it per session, in `.claude/state/turns/<session>.json`, and `read --json` gives it as each session's `turn`: `{ state, since }`.
+
+- `working`, from the `UserPromptSubmit` hook: a message sent starts the turn. Another message in the same turn leaves `since` as it was.
+- `idle`, from the `Stop` hook of the session itself, when it lets the turn end. A Stop code-kit's own check refuses (the checks fail, or uncommitted changes break the ownership rules) sends Claude on with the turn, so the session stays `working`. A lane agent's `SubagentStop` is its agent's, not the session's. A turn Claude's API cut off (a usage limit) ended, so it's `idle`. A session that has just started is `idle`, unless it started again because Claude Code compacted it mid-turn.
+- `ended`, from the `SessionEnd` hook.
+- `since` is when it entered that state.
+
+What the hooks can't see: a session that was closed without a `SessionEnd` (a crash, a killed terminal) stays as it was; `live` says whether it was seen lately.
+
+**Acceptance**
+
+- Given a session that has just started, when the tool reads, then its `turn` is `idle`.
+- Given a message sent to it, then `working`, and a second message in the same turn leaves `since` as it was.
+- Given a Stop that code-kit's check refuses, then it stays `working`; given the same session's Stop once the check passes, then `idle`, since then.
+- Given an agent's `SubagentStop`, then the session's `turn` doesn't change.
+- Given the session ends, then `ended`.
 
 ## Open questions
 

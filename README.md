@@ -124,21 +124,22 @@ Set it up at the start of a new build, straight from the architecture docs, or b
 - **In Claude Code**, as a plugin. It's installed once per machine and governs only projects that have `.claude/code-kit.json`.
 - **On every edit, shell command and finish** in those projects, through Claude Code hooks:
 
-  | Hook                            | Runs                        | Enforces                                                                                                     |
-  | ------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-  | `PreToolUse` Edit/Write         | `hooks/guard-paths.mjs`     | lanes, protected paths, spec-check and design gates                                                          |
-  | `PreToolUse` Bash               | `hooks/guard-bash.mjs`      | shell rules, dependencies, approval log and secret scan on commit                                            |
-  | `PostToolUse` Edit/Write        | `hooks/post-edit-check.mjs` | layer rules and the project's `postEdit` commands                                                            |
-  | `PostToolUse` Bash              | `hooks/lane-audit.mjs`      | ownership of files a shell command wrote, reported for revert                                                |
-  | `PreToolUse` Agent              | `hooks/guard-agent.mjs`     | one agent per lane at a time, across every session                                                           |
-  | `Stop`, `SubagentStop`          | `hooks/stop-check.mjs`      | proof before finishing; a lane's finish frees the lane                                                       |
-  | `SessionStart`, `SessionEnd`    | `hooks/session.mjs`         | the session recorded as the lead or a working session; as it ends, it leads nothing, and its lanes are freed |
-  | `SessionStart`, `SessionEnd`    | `hooks/team-session.mjs`    | with a hosted team provider, the session's live link, and the project's report as it starts                  |     |
-  | `UserPromptSubmit`              | `hooks/lead-prompt.mjs`     | `/code-kit:lead [stream]`, typed by the person, makes the session the lead                                   |
-  | `UserPromptSubmit`              | `hooks/answer-prompt.mjs`   | tells the session that asked, once, of an answer given outside its conversation (ASK-6)                      |
-  | `WorktreeCreate`                | `hooks/worktree-create.mjs` | a lane agent gets its lane's worktree, reused by each of its stories                                         |
-  | `SubagentStop`                  | `hooks/worktree-done.mjs`   | an agent's own worktree goes when it changed nothing                                                         |
-  | every tool call, `SubagentStop` | `hooks/act.mjs`             | the event log of each act and a lane's hand-back, for recovery after a crash                                 |
+  | Hook                            | Runs                        | Enforces                                                                                                      |
+  | ------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
+  | `PreToolUse` Edit/Write         | `hooks/guard-paths.mjs`     | lanes, protected paths, spec-check and design gates                                                           |
+  | `PreToolUse` Bash               | `hooks/guard-bash.mjs`      | shell rules, dependencies, approval log and secret scan on commit                                             |
+  | `PostToolUse` Edit/Write        | `hooks/post-edit-check.mjs` | layer rules and the project's `postEdit` commands                                                             |
+  | `PostToolUse` Bash              | `hooks/lane-audit.mjs`      | ownership of files a shell command wrote, reported for revert                                                 |
+  | `PreToolUse` Agent              | `hooks/guard-agent.mjs`     | one agent per lane at a time, across every session                                                            |
+  | `Stop`, `SubagentStop`          | `hooks/stop-check.mjs`      | proof before finishing; a lane's finish frees the lane                                                        |
+  | `SessionStart`, `SessionEnd`    | `hooks/session.mjs`         | the session recorded as the lead or a working session; as it ends, it leads nothing, and its lanes are freed  |
+  | `SessionStart`, `SessionEnd`    | `hooks/team-session.mjs`    | with a hosted team provider, the session's live link, and the project's report as it starts                   |     |
+  | `UserPromptSubmit`              | `hooks/lead-prompt.mjs`     | `/code-kit:lead [stream]`, typed by the person, makes the session the lead                                    |
+  | `UserPromptSubmit`              | `hooks/turn-prompt.mjs`     | notes the session as working (READ-5); `Stop` and `SessionEnd` note it idle and ended, shown by `read --json` |
+  | `UserPromptSubmit`              | `hooks/answer-prompt.mjs`   | tells the session that asked, once, of an answer given outside its conversation (ASK-6)                       |
+  | `WorktreeCreate`                | `hooks/worktree-create.mjs` | a lane agent gets its lane's worktree, reused by each of its stories                                          |
+  | `SubagentStop`                  | `hooks/worktree-done.mjs`   | an agent's own worktree goes when it changed nothing                                                          |
+  | every tool call, `SubagentStop` | `hooks/act.mjs`             | the event log of each act and a lane's hand-back, for recovery after a crash                                  |
 
 - **For the main session and every subagent**, including agents in worktrees under `.claude/worktrees/`.
 - **In front of you, in the terminal and the Desktop app,** through the code-kit mod (Claude Code 2.1.287 or later; see [In the session](#in-the-session)). It shows and acts, and never enforces: the hooks above do that everywhere, the mod or not.
@@ -618,7 +619,7 @@ code-kit cloud stop                                            # end the lead's 
 code-kit cloud down [--discard]                                # bring the project home and remove the machine; refuses while work there isn't on the remote (--discard is yours alone)
 code-kit cloud workflow [--write] [--platform <key>]            # the workflow a repository commits so its machine is made, started, stopped and removed with nobody at a computer (CLOUD-15); it runs up, open, stop and down with --unattended, and passes who asked to up as --provider <name>=<address> (CLOUD-16)
 code-kit decisions [--json] [--all]                          # what waits on you in this session, and a count in each other one; --all lists every session's
-code-kit read --json [--stream <name>]                       # one read of the project for a tool beside your sessions: next step, every session's decisions, sessions, specs, stories, lanes, designs, reviews (spec 34)
+code-kit read --json [--stream <name>]                       # one read of the project for a tool beside your sessions: next step, every session's decisions, sessions with their turn (working, idle or ended), specs, stories, lanes, designs, reviews (spec 34)
 code-kit who                                                 # which session this is, whether it leads the project, and its task
 code-kit sessions [--json]                                   # the sessions working the project, which one leads, and each one's task
 code-kit sessions lead [stream]                              # make this session the lead, or its stream's lead (the person's own act: /code-kit:lead runs it as they send it)

@@ -10504,6 +10504,85 @@ else process.exit(1);
       ),
       0,
     );
+    // READ-5: whether each session is mid-turn, from its own hooks: working from a message sent, idle when
+    // a Stop really ends the turn, ended with the session.
+    const turnOfSession = (id) =>
+      JSON.parse(readOf().stdout).sessions.find((x) => x.id === id)?.turn;
+    const turnAtStart = turnOfSession(E);
+    expect(
+      'READ-5 a session that starts is idle, since it started',
+      truth(
+        turnAtStart?.state === 'idle' && !Number.isNaN(Date.parse(turnAtStart.since)),
+        JSON.stringify(turnAtStart),
+      ),
+      0,
+    );
+    tHook('turn-prompt.mjs', { session_id: E, prompt: 'carry on' });
+    const turnWorking = turnOfSession(E);
+    expect(
+      'READ-5 a message sent makes the session working',
+      truth(turnWorking?.state === 'working', JSON.stringify(turnWorking)),
+      0,
+    );
+    tHook('turn-prompt.mjs', { session_id: E, prompt: 'and another, queued' });
+    expect(
+      'READ-5 a second message in the same turn keeps when the turn began',
+      truth(turnOfSession(E)?.since === turnWorking?.since, JSON.stringify(turnOfSession(E))),
+      0,
+    );
+    tPut('apps/office/oops.ts', 'export const oops = 1;\n');
+    const turnRefused = tHook('stop-check.mjs', { session_id: E, hook_event_name: 'Stop' });
+    expect(
+      "READ-5 a Stop code-kit's check refuses sends Claude on, so the session stays working",
+      truth(
+        turnRefused.status === 2 && turnOfSession(E)?.state === 'working',
+        turnRefused.stderr + JSON.stringify(turnOfSession(E)),
+      ),
+      0,
+    );
+    const turnSubStop = tHook('stop-check.mjs', {
+      session_id: E,
+      agent_id: 'agent-9',
+      agent_type: 'web-engineer',
+      hook_event_name: 'SubagentStop',
+    });
+    expect(
+      "READ-5 an agent's SubagentStop is not the session's turn ending",
+      truth(
+        turnOfSession(E)?.state === 'working',
+        turnSubStop.stderr + JSON.stringify(turnOfSession(E)),
+      ),
+      0,
+    );
+    rmSync(join(t.dir, 'apps/office/oops.ts'), { force: true });
+    rmSync(join(t.dir, '.claude/state/stop-blocks'), { recursive: true, force: true });
+    const turnEnded = tHook('stop-check.mjs', { session_id: E, hook_event_name: 'Stop' });
+    const turnIdle = turnOfSession(E);
+    expect(
+      'READ-5 a Stop that lets the turn end makes the session idle, since then',
+      truth(
+        turnEnded.status === 0 &&
+          turnIdle?.state === 'idle' &&
+          Date.parse(turnIdle.since) >= Date.parse(turnWorking.since),
+        turnEnded.stderr + JSON.stringify(turnIdle),
+      ),
+      0,
+    );
+    tHook('turn-prompt.mjs', { session_id: E, prompt: 'next' });
+    tHook('session.mjs', { session_id: E, source: 'compact' }, ['start']);
+    expect(
+      'READ-5 a compaction mid-turn starts the session again without ending its turn',
+      truth(turnOfSession(E)?.state === 'working', JSON.stringify(turnOfSession(E))),
+      0,
+    );
+    expect(
+      "READ-5 an ended session's turn is ended, since it ended",
+      truth(
+        turnOfSession(D)?.state === 'ended' && !Number.isNaN(Date.parse(turnOfSession(D).since)),
+        JSON.stringify(turnOfSession(D)),
+      ),
+      0,
+    );
     expect(
       "READ-2 every session's decisions, the ended one's too, each with its session",
       truth(

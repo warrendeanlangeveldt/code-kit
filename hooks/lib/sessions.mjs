@@ -5,7 +5,7 @@
 // they change code. A session's id is Claude Code's: `session_id` in hooks, `$.session.id()` in the mod,
 // `CLAUDE_CODE_SESSION_ID` in every command an agent runs. Kept in the main checkout, one file per session,
 // so every session and worktree on the machine reads the same: this is the local provider of SESS-1.
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { matchesAny } from './glob.mjs';
@@ -37,6 +37,39 @@ const main = (root) => projectWorktrees(root)[0] ?? root;
 const dirOf = (root) => join(main(root), SESSIONS_DIR);
 const safe = (id) => String(id).replace(/[^\w.-]/g, '_');
 const fileOf = (root, id) => join(dirOf(root), `${safe(id)}.json`);
+
+/** READ-5: where each session's turn is kept, one file per session, apart from its record, so a hook noting the turn never races one rewriting the record. */
+export const TURNS_DIR = '.claude/state/turns';
+export const TURN_STATES = ['working', 'idle', 'ended'];
+const turnFileOf = (root, id) => join(main(root), TURNS_DIR, `${safe(id)}.json`);
+
+/** READ-5: a session's turn, `{ state: 'working' | 'idle' | 'ended', since }`, as its hooks last noted it, or null if they never have. */
+export function turnOf(root, id) {
+  if (!id) return null;
+  try {
+    const t = JSON.parse(readFileSync(turnFileOf(root, id), 'utf8'));
+    return TURN_STATES.includes(t?.state) ? { state: t.state, since: t.since } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * READ-5: notes that the session's turn is now `state`. The time it entered a state stays while it's
+ * noted again in the same one. Written whole and moved into place, so a reader never sees half a file.
+ */
+export function noteTurn(root, id, state, now = Date.now()) {
+  if (!id || !TURN_STATES.includes(state)) return null;
+  const had = turnOf(root, id);
+  if (had?.state === state) return had;
+  const turn = { state, since: new Date(now).toISOString() };
+  const file = turnFileOf(root, id);
+  mkdirSync(join(file, '..'), { recursive: true });
+  const part = `${file}.${process.pid}`;
+  writeFileSync(part, `${JSON.stringify(turn)}\n`);
+  renameSync(part, file);
+  return turn;
+}
 
 /** The person at this machine by their GitHub login, when code-kit has it cached, or null. */
 export function loginHere(root) {

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { loadBaseline, newProblems } from './lib/baseline.mjs';
 import { runChecks } from './lib/checks.mjs';
 import { noteLimit, noteTurnEnd } from './lib/cloud.mjs';
+import { noteTurn } from './lib/sessions.mjs';
 import { apiStopOf, block, limitOf, start } from './lib/hook.mjs';
 import { brokenLayerRule, layerProblems } from './lib/layers.mjs';
 import { noteFor } from './lib/standards.mjs';
@@ -21,6 +22,19 @@ const { input, project, config, error } = start({
   first: (input, project) =>
     noteTurnEnd(project, { session: input.session_id, agent: input.agent_id }),
 });
+
+// READ-5: the session's own Stop that lets the turn end (exit 0, however: checks passed, nothing to
+// check, the same refusal given up on) makes it idle. A Stop this hook refuses (exit 2) sends Claude on
+// with the turn, so it stays working. A lane agent's SubagentStop is its agent's, not the session's.
+if (!input.agent_id)
+  process.on('exit', (code) => {
+    if (code === 0)
+      try {
+        noteTurn(project, input.session_id, 'idle');
+      } catch {
+        // a read-only checkout: the turn goes unrecorded
+      }
+  });
 
 // A turn Claude's API ended (its usage limit, an overload) didn't finish its work: there's nothing to
 // check, a refusal would only prompt it into the same error, and a lane agent keeps its lane for the
