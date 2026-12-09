@@ -363,6 +363,7 @@ import {
   watch,
 } from '../hooks/lib/cloud.mjs';
 import { cloudOf } from '../hooks/lib/cloudconfig.mjs';
+import { previewRead } from '../hooks/lib/preview.mjs';
 import {
   appliesTo,
   projectStandards,
@@ -2019,6 +2020,9 @@ function readCommand() {
         paused: queuePause(root),
         sentBack: sendBacks(root),
       },
+      // PREV-7: the preview config, each register screen's entries, and each lane building screens in its
+      // worktree; null without a `preview`. Only added: what the read gave before keeps its shape.
+      preview: previewRead(root, config, entries, status.stories, specs),
     };
   });
   // One line: the read is for a tool to parse, and on a large project runs to megabytes.

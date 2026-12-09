@@ -5428,3 +5428,107 @@ test('READ-3 a read asks each thing once, and outside a read nothing is kept', (
   ask();
   assert.equal(asked, 5, 'a read that fails keeps nothing either');
 });
+
+// --- spec 35: previews of every state -----------------------------------------------------------------
+const previewLib = await import('../hooks/lib/preview.mjs');
+
+test('PREV-1 the preview section is checked, each problem naming its field', () => {
+  const gate = {
+    register: 'design/approved-screens.json',
+    screens: [{ glob: 'app/**' }],
+    howTo: 'x',
+  };
+  const preview = {
+    start: 'npx expo start --localhost --port {port}',
+    port: 8081,
+    platforms: ['expo-web', 'ios'],
+    entries: 'app/__preview/{screen}/{state}.tsx',
+    address: '/__preview/{screen}/{state}',
+    devScreen: 'app/__preview/index.tsx',
+  };
+  const problems = (p, designGate = gate) =>
+    previewLib.previewProblems({ preview: { ...preview, ...p }, designGate });
+  assert.deepEqual(previewLib.previewProblems({}), []);
+  assert.deepEqual(problems({}), []);
+  assert.deepEqual(problems({ platforms: ['web'], devScreen: undefined }), []);
+  assert.match(problems({ start: 'vite --port 5173' })[0], /"preview.start" .* with \{port\}/);
+  for (const port of [0, 70000, '8081', 80.5])
+    assert.match(problems({ port })[0], /"preview.port" .* 1 to 65535/);
+  assert.match(problems({ platforms: ['android'] })[0], /web, expo-web, ios/);
+  assert.match(problems({ platforms: ['web', 'web'] })[0], /each once/);
+  assert.match(problems({ platforms: [] })[0], /"preview.platforms"/);
+  assert.match(problems({ entries: 'app/__preview/{screen}.tsx' })[0], /\{screen\} and \{state\}/);
+  assert.match(problems({ entries: '../x/{screen}/{state}.tsx' })[0], /in the repository/);
+  assert.match(problems({ entries: '/abs/{screen}/{state}.tsx' })[0], /in the repository/);
+  assert.match(problems({ address: '__preview/{screen}/{state}' })[0], /starting with \//);
+  assert.match(problems({ devScreen: undefined })[0], /iOS development build asks/);
+  assert.match(problems({}, null)[0], /needs "designGate" with its "register"/);
+  assert.match(
+    previewLib.previewProblems({ preview: 'npm run dev', designGate: gate })[0],
+    /"preview" must be an object/,
+  );
+  // The whole config: `check` and every hook refuse it through validate, and keep it as given.
+  const base = clone();
+  assert.deepEqual(validate({ ...base, preview }), []);
+  assert.match(validate({ ...base, preview: { ...preview, port: 0 } }).join(' '), /preview.port/);
+  assert.deepEqual(withDefaults({ ...base, preview }).preview, preview);
+  assert.equal(withDefaults(base).preview, null);
+});
+
+test("PREV-3 a screen's entries: one per state its spec lists, else the register's, never guessed", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ck-preview-'));
+  mkdirSync(join(dir, 'docs/spec'), { recursive: true });
+  writeFileSync(
+    join(dir, 'docs/spec/01-practice.md'),
+    '# Practice\n\n## Screens\n\n### Practice block\n\n**States:** default, empty, error (offline)\n',
+  );
+  mkdirSync(join(dir, 'app/__preview/practice-block'), { recursive: true });
+  writeFileSync(join(dir, 'app/__preview/practice-block/default.tsx'), '');
+  const preview = {
+    entries: 'app/__preview/{screen}/{state}.tsx',
+    address: '/__preview/{screen}/{state}',
+  };
+  const listed = previewLib.screenEntries(dir, 'docs/spec', preview, {
+    file: 'app/practice.tsx',
+    screen: 'Practice block',
+    states: [{ name: 'default' }],
+  });
+  assert.equal(listed.problem, null);
+  assert.deepEqual(
+    listed.entries.map((e) => [e.state, e.file, e.address, e.exists]),
+    [
+      [
+        'default',
+        'app/__preview/practice-block/default.tsx',
+        '/__preview/practice-block/default',
+        true,
+      ],
+      ['empty', 'app/__preview/practice-block/empty.tsx', '/__preview/practice-block/empty', false],
+      [
+        'error (offline)',
+        'app/__preview/practice-block/error-offline.tsx',
+        '/__preview/practice-block/error-offline',
+        false,
+      ],
+    ],
+  );
+  // Not in the specs: the register's approved states; a screen without a name: its file's.
+  const fromRegister = previewLib.screenEntries(dir, 'docs/spec', preview, {
+    file: 'app/Sign In.tsx',
+    states: [{ name: 'Default' }, { name: 'Wrong password' }],
+  });
+  assert.deepEqual(
+    fromRegister.entries.map((e) => e.file),
+    ['app/__preview/sign-in/default.tsx', 'app/__preview/sign-in/wrong-password.tsx'],
+  );
+  // PAT-2: neither says, so it's said, not guessed.
+  const unknown = previewLib.screenEntries(dir, 'docs/spec', preview, {
+    file: 'app/settings.tsx',
+    screen: 'Settings',
+    design: 'paper:abc',
+  });
+  assert.deepEqual(unknown.entries, []);
+  assert.match(unknown.problem, /^Settings: neither its spec's ## Screens nor its register entry/);
+  assert.equal(previewLib.slugOf('Lesson in its frame (child)'), 'lesson-in-its-frame-child');
+  assert.equal(previewLib.slugOf('Café'), 'cafe');
+});

@@ -10820,6 +10820,119 @@ else process.exit(1);
       ),
       0,
     );
+    // PREV-7: the read gives the preview config, each register screen's entries, and each lane building
+    // screens in its worktree; a project without `preview` reads null, and the rest of the read as it was.
+    expect(
+      'PREV-7 a project with no preview reads null for it',
+      truth(r.preview === null, JSON.stringify(r.preview)),
+      0,
+    );
+    const kept = Object.fromEntries(
+      ['design/approved-screens.json', 'docs/spec/01-x.md', 'docs/spec/plan.md'].map((f) => [
+        f,
+        existsSync(join(t.dir, f)) ? readFileSync(join(t.dir, f), 'utf8') : null,
+      ]),
+    );
+    const preview = {
+      start: 'pnpm --filter office dev --host 127.0.0.1 --port {port}',
+      port: 3000,
+      platforms: ['web'],
+      entries: 'apps/office/app/__preview/{screen}/{state}.tsx',
+      address: '/__preview/{screen}/{state}',
+    };
+    writeFileSync(
+      join(t.dir, '.claude/code-kit.json'),
+      JSON.stringify({ ...JSON.parse(config), preview }),
+    );
+    tPut(
+      'design/approved-screens.json',
+      JSON.stringify({
+        screens: [
+          {
+            file: 'apps/office/app/practice/page.tsx',
+            screen: 'Practice block',
+            story: 'ST-2',
+            states: [{ name: 'default' }],
+          },
+        ],
+      }),
+    );
+    tPut(
+      'docs/spec/01-x.md',
+      `${kept['docs/spec/01-x.md'] ?? ''}\n## Screens\n\n### Practice block\n\n**States:** default, empty\n`,
+    );
+    tPut(
+      'docs/spec/plan.md',
+      `${kept['docs/spec/plan.md'] ?? ''}\n### ST-2 Practice\n\n**Lane:** web\n**Requirements:** X-1\n**Depends on:** none\n**Status:** todo\n`,
+    );
+    tPut('apps/office/app/__preview/practice-block/default.tsx', 'export default () => null;\n');
+    const laneTree = `${t.dir}-web-st-2`;
+    t.git('worktree', 'add', '-q', laneTree, '-b', 'web/st-2');
+    cleanups.push(laneTree);
+    mkdirSync(join(laneTree, 'apps/office/app/__preview/practice-block'), { recursive: true });
+    writeFileSync(
+      join(laneTree, 'apps/office/app/__preview/practice-block/empty.tsx'),
+      'export default () => null;\n',
+    );
+    const withPreview = readOf();
+    const pr = JSON.parse(withPreview.stdout || '{}');
+    const entriesOf = (screen) => (screen?.entries ?? []).map((e) => [e.state, e.exists]);
+    expect(
+      "PREV-7 the read gives the preview config and each register screen's entries, from the main checkout",
+      truth(
+        withPreview.status === 0 &&
+          pr.preview?.start === preview.start &&
+          pr.preview.port === 3000 &&
+          pr.preview.platforms.join() === 'web' &&
+          pr.preview.devScreen === null &&
+          pr.preview.screens.length === 1 &&
+          pr.preview.screens[0].screen === 'Practice block' &&
+          pr.preview.screens[0].problem === null &&
+          JSON.stringify(entriesOf(pr.preview.screens[0])) ===
+            JSON.stringify([
+              ['default', true],
+              ['empty', false],
+            ]) &&
+          pr.preview.screens[0].entries[1].file ===
+            'apps/office/app/__preview/practice-block/empty.tsx' &&
+          pr.preview.screens[0].entries[1].address === '/__preview/practice-block/empty',
+        withPreview.stderr + JSON.stringify(pr.preview),
+      ),
+      0,
+    );
+    const building = pr.preview?.lanes?.find((l) => l.story === 'ST-2');
+    expect(
+      'PREV-7 a lane building a screen is listed with its worktree, and its entries as the worktree holds them',
+      truth(
+        building?.lane === 'web' &&
+          building.branch === 'web/st-2' &&
+          basename(building.worktree) === basename(laneTree) &&
+          building.screens.length === 1 &&
+          JSON.stringify(entriesOf(building.screens[0])) ===
+            JSON.stringify([
+              ['default', false],
+              ['empty', true],
+            ]),
+        JSON.stringify(pr.preview?.lanes),
+      ),
+      0,
+    );
+    expect(
+      'PREV-7 the rest of the read keeps its shape, at schema 1',
+      truth(
+        pr.schema === 1 &&
+          Object.keys(r).every((k) => k in pr) &&
+          pr.designs.entries[0]?.file === 'apps/office/app/practice/page.tsx',
+        Object.keys(pr).join(),
+      ),
+      0,
+    );
+    t.git('worktree', 'remove', '--force', laneTree);
+    t.git('branch', '-q', '-D', 'web/st-2');
+    rmSync(join(t.dir, 'apps/office/app/__preview'), { recursive: true, force: true });
+    for (const [f, body] of Object.entries(kept))
+      body === null ? rmSync(join(t.dir, f), { force: true }) : writeFileSync(join(t.dir, f), body);
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), config);
     // ASK-6: the session that asked hears an answer given outside its own conversation, once.
     const heard = (session, prompt = 'carry on') => {
       const h = tHook('answer-prompt.mjs', { session_id: session, prompt });
