@@ -30,6 +30,7 @@ import { CONFIG_FILE } from './config.mjs';
 import { COST_APPROVAL, overBudget, overWords, registerFile } from './costs.mjs';
 import { isDependencyFile } from './dependencies.mjs';
 import {
+  designsFor,
   entryProblems,
   freshEntries,
   readRegister,
@@ -40,6 +41,7 @@ import {
 import { movedByCommits, movedSince, movesOf } from './moves.mjs';
 import { evidenceRecords } from './reviews.mjs';
 import { storyOfBranch } from './teamfacts.mjs';
+import { UNPROVEN_SHIPPING, previewEntryProblems, shippingProblems } from './preview.mjs';
 import { literalPath, matchesAny } from './glob.mjs';
 import { languageOf, layerProblems } from './layers.mjs';
 import { cloneCandidate, scanForPromotions } from './promote.mjs';
@@ -270,6 +272,7 @@ export function verifyBranch({
     baseline: [],
     design: [],
     evidence: [],
+    preview: [],
     tests: [],
     regression: [],
     standards: [],
@@ -401,6 +404,7 @@ export function verifyBranch({
   // which a lane may have merged in) is the base's, not the branch's.
   const register = config.designGate?.register;
   let evidenceUnchecked = false;
+  let previewNote = null;
   if (register) {
     const at = (ref) => readRegister(root, config, showAt(root, ref, register) ?? '{}').entries;
     const entries = readRegister(root, config).entries;
@@ -455,6 +459,26 @@ export function verifyBranch({
             `${entry.screen ?? entry.file}'s ${state.name} state (${entry.file}) has no screenshot from the review beside its design (${state.image}). The review takes one of the built state at ${state.viewport ?? "the design's viewport"} and records it: code-kit designs evidence ${story} ${entry.file} ${state.name} <screenshot.png>.`,
           );
       }
+    }
+  }
+
+  // PREV-3 to PREV-5: a lane's branch that builds register screens has an entry for each state, each
+  // importing only its own screen, and none shipping in the production build.
+  if (register && config.preview && lane && lane !== 'lead') {
+    const all = readRegister(root, config).entries;
+    const stories = config.docs?.plan ? readStories(root, config.docs.plan) : [];
+    const id = storyOfBranch(branch ?? currentBranchOf(root));
+    const building = id
+      ? designsFor(all, id, stories)
+      : all.filter((e) => present.includes(e.file));
+    if (building.length) {
+      found.preview.push(...previewEntryProblems(root, config, config.docs?.specs, building));
+      if (config.preview.build && checks)
+        found.preview.push(...shippingProblems(root, config, config.docs?.specs, building));
+      else
+        previewNote = config.preview.build
+          ? 'Not checked: whether the preview entries stay out of the production build (PREV-5): the checks were left out of this run, and the build is one.'
+          : UNPROVEN_SHIPPING;
     }
   }
 
@@ -613,5 +637,5 @@ export function verifyBranch({
   // Whether every problem found is one that couldn't run or finish.
   const total = Object.values(found).reduce((n, list) => n + list.length, 0);
   const unfinished = unrun > 0 && total === unrun;
-  return { changed, found, skipped, unfinished, unrun, evidenceUnchecked };
+  return { changed, found, skipped, unfinished, unrun, evidenceUnchecked, previewNote };
 }

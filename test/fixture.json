@@ -151,5 +151,18 @@
   ],
   "approvals": {
     "delegate": false
+  },
+  "preview": {
+    "start": "pnpm --filter field exec expo start --localhost --port {port}",
+    "port": 8081,
+    "platforms": ["expo-web", "ios"],
+    "entries": "apps/field/app/__preview/{screen}/{state}.tsx",
+    "address": "/__preview/{screen}/{state}",
+    "devScreen": "apps/field/app/__preview/dev.tsx",
+    "current": { "file": "apps/field/public/__preview.json", "address": "/__preview.json" },
+    "build": {
+      "run": "node apps/field/build.mjs",
+      "output": "apps/field/dist"
+    }
   }
 }

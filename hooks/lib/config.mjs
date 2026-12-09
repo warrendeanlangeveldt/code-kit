@@ -6,6 +6,7 @@ import { VIBE, harnessProblems, harnessSettings } from './harness.mjs';
 import { streamProblems } from './streamconfig.mjs';
 import { teamProblems } from './team.mjs';
 import { cloudProblems } from './cloudconfig.mjs';
+import { previewProblems } from './preview.mjs';
 import { join } from 'node:path';
 import { DEFAULT_REGISTER } from './costs.mjs';
 import { ADAPTERS, applyAdapters } from './adapters/index.mjs';
@@ -133,6 +134,8 @@ export function withDefaults(c) {
       : null,
     // Spec 32: the platform whose machine the project's work may run on, as the config has it.
     cloud: c.cloud ?? null,
+    // Spec 35: how the project's previews start and where each state's entry is.
+    preview: c.preview ?? null,
   };
 }
 
@@ -496,6 +499,7 @@ export function validate(c) {
   p.push(...harnessProblems(c.harness));
   p.push(...teamProblems(c));
   p.push(...cloudProblems(c));
+  p.push(...previewProblems(c));
   return p;
 }
 

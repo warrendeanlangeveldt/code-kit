@@ -363,6 +363,7 @@ import {
   watch,
 } from '../hooks/lib/cloud.mjs';
 import { cloudOf } from '../hooks/lib/cloudconfig.mjs';
+import { previewRead } from '../hooks/lib/preview.mjs';
 import {
   appliesTo,
   projectStandards,
@@ -772,6 +773,7 @@ const VERIFY_GROUPS = {
   baseline: 'Baseline',
   design: 'Designs before screens',
   evidence: 'Builds compared with their designs',
+  preview: 'Previews of every state',
   tests: 'Weakened tests',
   regression: 'Fixes and their tests',
   standards: 'Standards',
@@ -2019,6 +2021,9 @@ function readCommand() {
         paused: queuePause(root),
         sentBack: sendBacks(root),
       },
+      // PREV-7: the preview config, each register screen's entries, and each lane building screens in its
+      // worktree; null without a `preview`. Only added: what the read gave before keeps its shape.
+      preview: previewRead(root, config, entries, status.stories, specs),
     };
   });
   // One line: the read is for a tool to parse, and on a large project runs to megabytes.
@@ -2497,7 +2502,7 @@ function verify() {
     }
   }
   const lane = laneOfBranch(branch, config);
-  const { changed, found, skipped, evidenceUnchecked } = verifyBranch({
+  const { changed, found, skipped, evidenceUnchecked, previewNote } = verifyBranch({
     root: resolve('.'),
     base: from,
     config,
@@ -2520,6 +2525,7 @@ function verify() {
           problems: count,
           skipped,
           evidenceUnchecked: Boolean(evidenceUnchecked),
+          previewNote: previewNote ?? null,
         },
         null,
         2,
@@ -2543,6 +2549,7 @@ function verify() {
     out(
       `\nNot checked: whether the review compared each built screen with its design (HAND-7). The review's records are kept with the lead (.claude/state/), not here; the merge queue checks them.`,
     );
+  if (previewNote) out(`\n${previewNote}`);
   if (count) die(`\n${count} problem(s). Fix them on this branch.`);
   out(skipped.length ? 'No problems in what ran.' : 'No problems.');
 }

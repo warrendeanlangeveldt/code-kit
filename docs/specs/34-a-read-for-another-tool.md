@@ -54,6 +54,7 @@ The read, one JSON object:
 | `lanes`                 | each lane's `name`, `agent`, `label`, `paths`, `exclude`                                                                                                                                  |
 | `designs`               | the register's path, its read error, and each entry with its `problems`                                                                                                                   |
 | `reviews`               | the merge queue, whether it's paused, and the branches sent back                                                                                                                          |
+| `preview`               | null without the config's `preview`; otherwise its fields, each register screen's preview entries, and each lane building screens in its worktree (spec 35, PREV-7)                       |
 
 ## Requirements
 

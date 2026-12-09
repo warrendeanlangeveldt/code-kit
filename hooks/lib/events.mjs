@@ -129,7 +129,9 @@ export function classify(tool, input, config) {
 
 /** The story a call belongs to: the branch a lead's act names, a dispatch's story, else the branch it runs on. */
 export function storyOf({ kind, target, branch, root }) {
-  const named = String(target).match(/\b([a-z][a-z0-9-]*\/st-\d+)\b/i)?.[1];
+  // A branch the command names, never a folder on the way to a file: `…/worktrees/st-34/bin/code-kit.mjs`
+  // is a path, so what follows `<name>/st-<n>` is not another path segment or a file's dot.
+  const named = String(target).match(/(?<![\w-])([a-z][a-z0-9-]*\/st-\d+)(?![\w/.-])/i)?.[1];
   if (['merge', 'queue', 'send-back', 'release', 'review', 'push'].includes(kind) && named)
     return { story: storyOfBranch(named), branch: named };
   if (kind === 'merge' && /queue\s+merge/.test(target) && root) {

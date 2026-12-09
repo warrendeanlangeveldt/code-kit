@@ -38,6 +38,7 @@ import { CONFIG_FILE } from './config.mjs';
 import { movedOnBranch } from './moves.mjs';
 import { noteFor } from './standards.mjs';
 import { remembered } from './readcache.mjs';
+import { isPreviewFile } from './preview.mjs';
 
 export const APPROVAL_LOG = '.claude/approval-log.jsonl';
 export const APPROVALS_DIR = '.claude/approvals';
@@ -1078,6 +1079,8 @@ export function screenProblem(rel, root, config, was = () => []) {
     (s) => globToRegExp(s.glob).test(rel) && !(s.not && new RegExp(s.not).test(rel)),
   );
   if (!isScreen) return null;
+  // PREV-3: a preview entry draws a register screen, and the dev-only screen draws none: neither has a design.
+  if (isPreviewFile(config, rel)) return null;
   let screens;
   try {
     screens = JSON.parse(readFileSync(join(root, gate.register), 'utf8')).screens ?? [];
