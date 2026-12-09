@@ -2,6 +2,10 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## Unreleased
+
+- **More of the record in the read, for a tool's Team, Design and Review views.** `code-kit read --json` gives each lane its `line`, `layers`, `skills`, `proves`, `rules` and `approval`; a `reviewer` (the security reviewer's agent, or null); `reviews.evidence` (the screenshots the reviews recorded); each story's `specCheck` (its report's requirement table, or null); and each design entry's `approval` and `feedback` (always `[]`: code-kit records the person's words only with the approval). All come from files code-kit already owns, none is guessed, and `schema` stays 1 (added optional fields).
+
 ## 0.44.0 (2026-12-09)
 
 - **When each story entered its state, in the read.** Each story in `code-kit read --json` has `since`, an ISO time or null: for a story in progress or in review, its first dispatch (else its branch's first commit ahead of the base); for a done story, when the merge queue merged it (else the merge commit naming its branch); for a sent-back story, the latest send-back; null for any other. It comes from what code-kit already records, with at most two git calls however many stories there are. `schema` stays 1, since it is an added optional field.

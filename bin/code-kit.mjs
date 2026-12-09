@@ -366,6 +366,14 @@ import {
 import { cloudOf } from '../hooks/lib/cloudconfig.mjs';
 import { previewRead } from '../hooks/lib/preview.mjs';
 import {
+  approvalLog,
+  designFacts,
+  evidenceFacts,
+  laneFacts,
+  reviewerFact,
+  specCheckFact,
+} from '../hooks/lib/recordreads.mjs';
+import {
   appliesTo,
   projectStandards,
   standardsFile,
@@ -1974,6 +1982,7 @@ function readCommand() {
     };
     const since = from ? storySince(root, status.stories, from) : new Map();
     const { entries, error: registerError } = readRegister(root, config);
+    const log = approvalLog(root);
     return {
       stream: streamGiven ?? null,
       base: from,
@@ -2002,26 +2011,35 @@ function readCommand() {
       })),
       specs: specs ? readSpecs(root, specs, plan) : [],
       requirements: status.requirements,
-      stories: status.stories.map((s) => ({ ...s, since: since.get(s.id) ?? null })),
+      // READ-10: each story's spec-check report as { path, rows }, or null without one.
+      stories: status.stories.map((s) => ({
+        ...s,
+        since: since.get(s.id) ?? null,
+        specCheck: specCheckFact(root, s),
+      })),
       slices: slicesOf(status.stories),
       planProblems: status.problems,
       drift: status.drift,
-      lanes: Object.entries(config.lanes).map(([name, l]) => ({
-        name,
-        agent: l.agent ?? null,
-        label: l.label ?? null,
-        paths: l.paths ?? [],
-        exclude: l.exclude ?? [],
-      })),
+      // READ-7: each lane with its line, layers, skills, proving command, rules and approval.
+      lanes: laneFacts(root, config, log),
+      // READ-8: the security reviewer's agent, or null.
+      reviewer: reviewerFact(root),
       designs: {
         register: config.designGate?.register ?? null,
         error: registerError ?? null,
-        entries: entries.map((e) => ({ ...e, problems: entryProblems(root, e, specs) })),
+        // READ-11: each entry's approval and the feedback code-kit records (none).
+        entries: entries.map((e) => ({
+          ...e,
+          problems: entryProblems(root, e, specs),
+          ...designFacts(log, e),
+        })),
       },
       reviews: {
         queue: readQueue(root),
         paused: queuePause(root),
         sentBack: sendBacks(root),
+        // READ-9: the screenshots the reviews recorded.
+        evidence: evidenceFacts(root),
       },
       // PREV-7: the preview config, each register screen's entries, and each lane building screens in its
       // worktree; null without a `preview`. Only added: what the read gave before keeps its shape.
