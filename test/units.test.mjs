@@ -5431,6 +5431,7 @@ test('READ-3 a read asks each thing once, and outside a read nothing is kept', (
 
 // --- spec 35: previews of every state -----------------------------------------------------------------
 const previewLib = await import('../hooks/lib/preview.mjs');
+const eventsLib = await import('../hooks/lib/events.mjs');
 const { screenProblem } = await import('../hooks/lib/rules.mjs');
 
 test('PREV-1 the preview section is checked, each problem naming its field', () => {
@@ -5695,4 +5696,25 @@ test('PREV-6 the dev-only screen: asks its own dev server, only under the develo
     'utf8',
   );
   assert.match(spec, /## Open questions\s+None\./);
+});
+
+test('DUR-4 a command that runs code-kit from a story worktree names no branch by its path', () => {
+  const path = '/work/code-kit/.claude/worktrees/st-34/bin/code-kit.mjs';
+  const merge = `node "${path}" queue merge --delegated`;
+  // The folder on the way to the file isn't a branch: the story is the one the session is on.
+  assert.deepEqual(eventsLib.storyOf({ kind: 'merge', target: merge, branch: null }), {
+    story: null,
+    branch: null,
+  });
+  assert.equal(
+    eventsLib.storyOf({ kind: 'merge', target: merge, branch: 'web/st-7' }).story,
+    'ST-7',
+  );
+  // A branch the command names still is one, bare or on a remote.
+  for (const target of [
+    'queue add web/st-5',
+    'git merge origin/web/st-5',
+    'git push origin web/st-5',
+  ])
+    assert.equal(eventsLib.storyOf({ kind: 'merge', target, branch: null }).branch, 'web/st-5');
 });
