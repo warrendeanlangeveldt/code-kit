@@ -10836,6 +10836,17 @@ else process.exit(1);
       ),
       0,
     );
+    expect(
+      'READ-6 every story in the read has a `since`, an ISO time or null',
+      truth(
+        r.stories.length > 0 &&
+          r.stories.every(
+            (x) => 'since' in x && (x.since === null || !Number.isNaN(Date.parse(x.since))),
+          ),
+        JSON.stringify(r.stories.map((x) => [x.id, x.state, x.since])).slice(0, 400),
+      ),
+      0,
+    );
     // READ-5: whether each session is mid-turn, from its own hooks: working from a message sent, idle when
     // a Stop really ends the turn, ended with the session.
     const turnOfSession = (id) =>

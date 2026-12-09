@@ -174,6 +174,7 @@ import {
   specCheckRows,
 } from '../hooks/lib/plan.mjs';
 import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
+import { storySince } from '../hooks/lib/since.mjs';
 import {
   atViewport,
   designsFor,
@@ -1971,6 +1972,7 @@ function readCommand() {
       const l = leadSession(root, now, stream);
       return l ? { session: l.id, member: memberOf(l) } : null;
     };
+    const since = from ? storySince(root, status.stories, from) : new Map();
     const { entries, error: registerError } = readRegister(root, config);
     return {
       stream: streamGiven ?? null,
@@ -2000,7 +2002,7 @@ function readCommand() {
       })),
       specs: specs ? readSpecs(root, specs, plan) : [],
       requirements: status.requirements,
-      stories: status.stories,
+      stories: status.stories.map((s) => ({ ...s, since: since.get(s.id) ?? null })),
       slices: slicesOf(status.stories),
       planProblems: status.problems,
       drift: status.drift,

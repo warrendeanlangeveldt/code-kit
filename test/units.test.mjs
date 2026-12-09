@@ -5736,3 +5736,181 @@ test('DUR-4 a command that runs code-kit from a story worktree names no branch b
   ])
     assert.equal(eventsLib.storyOf({ kind: 'merge', target, branch: null }).branch, 'web/st-5');
 });
+
+// READ-6: when each story entered its state, from what code-kit already records.
+test("READ-6 a story's `since` is when it entered its state, or null", async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { storySince } = await import('../hooks/lib/since.mjs');
+  const { recordDispatch } = await import('../hooks/lib/dispatches.mjs');
+  const { recordSentBack } = await import('../hooks/lib/reviews.mjs');
+  const { enqueue, settle } = await import('../hooks/lib/queue.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'code-kit-since-'));
+  const git = (env, ...args) =>
+    execFileSync('git', ['-C', dir, ...args], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@t',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@t',
+        ...env,
+      },
+    });
+  const at = (iso) => ({ GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso });
+  try {
+    git({}, 'init', '-q', '-b', 'main');
+    writeFileSync(join(dir, 'a'), 'a');
+    git({}, 'add', '.');
+    git(at('2026-01-01T00:00:00Z'), 'commit', '-q', '-m', 'base');
+    // ST-2 and ST-3: branches with commits (the first at 10:00 and 11:00).
+    for (const [b, t] of [
+      ['main-process/st-2', '2026-02-01T10:00:00Z'],
+      ['main-process/st-3', '2026-02-02T10:00:00Z'],
+    ]) {
+      git({}, 'checkout', '-q', '-b', b, 'main');
+      writeFileSync(join(dir, b.replace('/', '-')), '1');
+      git({}, 'add', '.');
+      git(at(t), 'commit', '-q', '-m', 'first');
+      writeFileSync(join(dir, b.replace('/', '-')), '2');
+      git(at('2026-02-09T10:00:00Z'), 'commit', '-q', '-am', 'later');
+    }
+    // ST-4: merged into main with a merge commit and no queue record.
+    git({}, 'checkout', '-q', '-b', 'main-process/st-4', 'main');
+    writeFileSync(join(dir, 'four'), '4');
+    git({}, 'add', '.');
+    git(at('2026-02-03T10:00:00Z'), 'commit', '-q', '-m', 'four');
+    git({}, 'checkout', '-q', 'main');
+    git(
+      at('2026-03-01T12:00:00Z'),
+      'merge',
+      '--no-ff',
+      '-q',
+      '-m',
+      'Merge main-process/st-4 into main',
+      'main-process/st-4',
+    );
+    const stories = [
+      {
+        id: 'ST-2',
+        branch: 'main-process/st-2',
+        ref: 'refs/heads/main-process/st-2',
+        ahead: 2,
+        state: 'review',
+      },
+      {
+        id: 'ST-3',
+        branch: 'main-process/st-3',
+        ref: 'refs/heads/main-process/st-3',
+        ahead: 2,
+        state: 'in progress',
+      },
+      {
+        id: 'ST-4',
+        branch: 'main-process/st-4',
+        ref: 'refs/heads/main-process/st-4',
+        ahead: 0,
+        state: 'done',
+      },
+      { id: 'ST-5', branch: 'main-process/st-5', ref: null, ahead: 0, state: 'done' },
+      {
+        id: 'ST-6',
+        branch: 'main-process/st-6',
+        ref: 'refs/heads/main-process/st-6',
+        ahead: 1,
+        state: 'sent back',
+      },
+      { id: 'ST-7', branch: 'main-process/st-7', ref: null, ahead: 0, state: 'ready' },
+      {
+        id: 'ST-8',
+        branch: 'main-process/st-8',
+        ref: 'refs/heads/main-process/st-8',
+        ahead: 0,
+        state: 'in progress',
+      },
+    ];
+    // Nothing recorded yet: a branch's first commit, a merge commit, and null where nothing says.
+    let s = storySince(dir, stories, 'main');
+    assert.equal(
+      s.get('ST-2'),
+      '2026-02-01T10:00:00.000Z',
+      'review: its first commit ahead of the base',
+    );
+    assert.equal(
+      s.get('ST-3'),
+      '2026-02-02T10:00:00.000Z',
+      'in progress: its first commit ahead of the base',
+    );
+    assert.equal(
+      s.get('ST-4'),
+      '2026-03-01T12:00:00.000Z',
+      'done: the merge commit naming its branch',
+    );
+    assert.equal(s.get('ST-5'), null, 'done with no merge named: null');
+    assert.equal(s.get('ST-6'), null, 'sent back with no record: null');
+    assert.equal(s.get('ST-7'), null, 'ready: null');
+    assert.equal(s.get('ST-8'), null, 'a branch level with the base and no dispatch: null');
+    // What code-kit records wins: the first dispatch, the queue's merged record, the latest send-back.
+    recordDispatch(
+      dir,
+      { story: 'ST-3', lane: 'main-process', branch: 'main-process/st-3' },
+      Date.parse('2026-02-02T09:00:00Z'),
+    );
+    recordDispatch(
+      dir,
+      { story: 'ST-3', lane: 'main-process', branch: 'main-process/st-3' },
+      Date.parse('2026-02-05T09:00:00Z'),
+    );
+    recordDispatch(
+      dir,
+      { story: 'ST-8', lane: 'main-process', branch: 'main-process/st-8' },
+      Date.parse('2026-02-06T09:00:00Z'),
+    );
+    enqueue(dir, 'main-process/st-4', 'abc', Date.parse('2026-02-20T00:00:00Z'));
+    settle(dir, 'main-process/st-4', 'merged', null, Date.parse('2026-03-01T12:00:05Z'));
+    recordSentBack(dir, 'main-process/st-6', 'abc', 'first', Date.parse('2026-02-10T08:00:00Z'));
+    recordSentBack(dir, 'main-process/st-6', 'def', 'second', Date.parse('2026-02-11T08:00:00Z'));
+    s = storySince(dir, stories, 'main');
+    assert.equal(s.get('ST-3'), '2026-02-02T09:00:00.000Z', 'in progress: the first dispatch');
+    assert.equal(
+      s.get('ST-8'),
+      '2026-02-06T09:00:00.000Z',
+      'in progress, level with the base: its dispatch',
+    );
+    assert.equal(s.get('ST-2'), '2026-02-01T10:00:00.000Z', 'no dispatch: still its first commit');
+    assert.equal(s.get('ST-4'), '2026-03-01T12:00:05.000Z', "done: the queue's merged record");
+    assert.equal(s.get('ST-6'), '2026-02-11T08:00:00.000Z', 'sent back: the latest send-back');
+    assert.equal(s.get('ST-7'), null);
+    // Dispatched, sent back, dispatched again: the build it is in now started at the re-dispatch.
+    recordDispatch(
+      dir,
+      { story: 'ST-2', lane: 'main-process', branch: 'main-process/st-2' },
+      Date.parse('2026-02-03T09:00:00Z'),
+    );
+    recordSentBack(dir, 'main-process/st-2', 'abc', 'again', Date.parse('2026-02-04T09:00:00Z'));
+    s = storySince(dir, stories, 'main');
+    assert.equal(
+      s.get('ST-2'),
+      '2026-02-01T10:00:00.000Z',
+      'sent back with no dispatch after it: the commit fallback',
+    );
+    recordDispatch(
+      dir,
+      { story: 'ST-2', lane: 'main-process', branch: 'main-process/st-2' },
+      Date.parse('2026-02-04T12:00:00Z'),
+    );
+    recordDispatch(
+      dir,
+      { story: 'ST-2', lane: 'main-process', branch: 'main-process/st-2' },
+      Date.parse('2026-02-05T12:00:00Z'),
+    );
+    s = storySince(dir, stories, 'main');
+    assert.equal(
+      s.get('ST-2'),
+      '2026-02-04T12:00:00.000Z',
+      'review after a send-back: the first dispatch at or after it, not the first ever',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
