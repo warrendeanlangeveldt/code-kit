@@ -10847,6 +10847,26 @@ else process.exit(1);
       ),
       0,
     );
+    expect(
+      'READ-7 to READ-11 the read gives each lane its facts, the reviewer, the evidence, each story a spec-check, each design entry its approval',
+      truth(
+        r.lanes.every(
+          (l) =>
+            'line' in l &&
+            Array.isArray(l.layers) &&
+            Array.isArray(l.skills) &&
+            'proves' in l &&
+            Array.isArray(l.rules) &&
+            'approval' in l,
+        ) &&
+          'reviewer' in r &&
+          Array.isArray(r.reviews.evidence) &&
+          r.stories.every((x) => 'specCheck' in x) &&
+          r.designs.entries.every((e) => 'approval' in e && Array.isArray(e.feedback)),
+        JSON.stringify(r.lanes).slice(0, 300),
+      ),
+      0,
+    );
     // READ-5: whether each session is mid-turn, from its own hooks: working from a message sent, idle when
     // a Stop really ends the turn, ended with the session.
     const turnOfSession = (id) =>
