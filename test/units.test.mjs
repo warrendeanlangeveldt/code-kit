@@ -5881,6 +5881,35 @@ test("READ-6 a story's `since` is when it entered its state, or null", async () 
     assert.equal(s.get('ST-4'), '2026-03-01T12:00:05.000Z', "done: the queue's merged record");
     assert.equal(s.get('ST-6'), '2026-02-11T08:00:00.000Z', 'sent back: the latest send-back');
     assert.equal(s.get('ST-7'), null);
+    // Dispatched, sent back, dispatched again: the build it is in now started at the re-dispatch.
+    recordDispatch(
+      dir,
+      { story: 'ST-2', lane: 'main-process', branch: 'main-process/st-2' },
+      Date.parse('2026-02-03T09:00:00Z'),
+    );
+    recordSentBack(dir, 'main-process/st-2', 'abc', 'again', Date.parse('2026-02-04T09:00:00Z'));
+    s = storySince(dir, stories, 'main');
+    assert.equal(
+      s.get('ST-2'),
+      '2026-02-01T10:00:00.000Z',
+      'sent back with no dispatch after it: the commit fallback',
+    );
+    recordDispatch(
+      dir,
+      { story: 'ST-2', lane: 'main-process', branch: 'main-process/st-2' },
+      Date.parse('2026-02-04T12:00:00Z'),
+    );
+    recordDispatch(
+      dir,
+      { story: 'ST-2', lane: 'main-process', branch: 'main-process/st-2' },
+      Date.parse('2026-02-05T12:00:00Z'),
+    );
+    s = storySince(dir, stories, 'main');
+    assert.equal(
+      s.get('ST-2'),
+      '2026-02-04T12:00:00.000Z',
+      'review after a send-back: the first dispatch at or after it, not the first ever',
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

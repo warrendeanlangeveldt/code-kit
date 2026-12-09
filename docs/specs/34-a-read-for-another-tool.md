@@ -117,7 +117,7 @@ What the hooks can't see: a session that was closed without a `SessionEnd` (a cr
 
 A tool showing "building since 10:42" or "done on Tuesday" may not guess the time. Each story in `stories` has `since`, an ISO time or null, from what code-kit already records, and `schema` stays 1 (an added optional field):
 
-- `in progress` or `review`: the story's first dispatch in the dispatch log; without one, the author time of its branch's first commit ahead of the base;
+- `in progress` or `review`: the story's first dispatch in the dispatch log, or, when a review sent it back, its first dispatch at or after the latest send-back (its current build started there); without one, the author time of its branch's first commit ahead of the base;
 - `done`: when the merge queue merged it (the queue's merged record); without one, the base's merge commit naming its branch;
 - `sent back`: the latest send-back's time;
 - any other state, or where nothing records it: null.
@@ -127,6 +127,7 @@ Git is asked at most twice for all the stories (the merge commits, and one log a
 **Acceptance**
 
 - Given a story dispatched twice, when the tool reads, then its `since` is the first dispatch.
+- Given a story dispatched, sent back, and dispatched again, then `since` is the second dispatch.
 - Given a branch ahead of the base and no dispatch, then `since` is its first commit's author time.
 - Given a story the merge queue merged, then `since` is the record's time; given one merged without a record, the merge commit's time.
 - Given a story sent back twice, then `since` is the second send-back's.

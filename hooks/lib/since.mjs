@@ -24,8 +24,9 @@ function git(root, args) {
 
 /**
  * Each story's `since`: Map(id → ISO time or null), from the stories as `buildStatus` gives them.
- * - in progress, review: its first dispatch in the dispatch log; without one, the author time of the
- *   first commit its branch has ahead of the base;
+ * - in progress, review: its first dispatch in the dispatch log, or, when a review sent it back, the
+ *   first dispatch at or after the latest send-back (the build it is in now started there); without
+ *   one, the author time of the first commit its branch has ahead of the base;
  * - done: when the merge queue merged it (the record's `at`); without one, the base's merge commit
  *   naming its branch;
  * - sent back: the latest send-back's `at`;
@@ -34,14 +35,20 @@ function git(root, args) {
 export function storySince(root, stories, base) {
   const since = new Map();
   const lead = (s) => ['in progress', 'review'].includes(s.state);
-  const firstDispatch = new Map();
+  const backs = stories.some((s) => s.state === 'sent back' || lead(s)) ? sentBack(root) : {};
+  const dispatched = new Map();
   if (stories.some(lead))
     for (const d of dispatches(root)) {
       const at = Date.parse(d.at);
-      if (Number.isFinite(at) && !(firstDispatch.get(d.story) <= at))
-        firstDispatch.set(d.story, at);
+      if (Number.isFinite(at)) dispatched.set(d.story, [...(dispatched.get(d.story) ?? []), at]);
     }
-  const backs = stories.some((s) => s.state === 'sent back') ? sentBack(root) : {};
+  // The earliest dispatch at or after the story's latest send-back (all of them when it has none).
+  const firstDispatch = new Map();
+  for (const s of stories.filter(lead)) {
+    const from = Date.parse(backs[s.branch]?.at);
+    const times = (dispatched.get(s.id) ?? []).filter((t) => !Number.isFinite(from) || t >= from);
+    if (times.length) firstDispatch.set(s.id, Math.min(...times));
+  }
   const merged = new Map();
   if (stories.some((s) => s.state === 'done'))
     for (const e of readQueue(root))
