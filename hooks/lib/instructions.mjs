@@ -16,7 +16,7 @@ import { registerFile } from './costs.mjs';
 import { platformOf, sharedLanes, streamsOf } from './streams.mjs';
 
 /** The version of code-kit's instructions: raised whenever the templates' rules change. */
-export const INSTRUCTIONS_VERSION = 17;
+export const INSTRUCTIONS_VERSION = 18;
 
 const TEMPLATES = fileURLToPath(new URL('../../templates/', import.meta.url));
 const BEGIN = (v) => `<!-- code-kit:begin v${v} -->`;
@@ -56,6 +56,8 @@ function factsOf(root, config, lane = null) {
   }
   return {
     layers: (config.layers ?? []).map((l) => l.name).join(', ') || 'none set',
+    // Spec 35: a project that previews its screens asks its screen lanes for an entry per state.
+    preview: Boolean(config.preview),
     designGate: config.designGate ? '; designs approved before screens' : '',
     personKeeps: kept.length
       ? kept.map((p) => `\`${p.approval}\` (${p.why})`).join(', ')

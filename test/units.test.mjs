@@ -4394,7 +4394,7 @@ test('ONB-8 the instructions version is raised whenever what they say changes', 
       version: INSTRUCTIONS_VERSION,
       rendered: createHash('sha256').update(rendered).digest('hex'),
     },
-    { version: 17, rendered: '46367324084050d89975983d9ece31fb3cc26ad59fd5ad811a877aecd21aca39' },
+    { version: 18, rendered: 'bdb14f15b1f4d2ec405224cb3f28adffd89ead3a05fe38b7ca093c818a479d7e' },
     'The instructions changed: raise INSTRUCTIONS_VERSION in hooks/lib/instructions.mjs, then set this version and hash.',
   );
 });
@@ -5431,6 +5431,7 @@ test('READ-3 a read asks each thing once, and outside a read nothing is kept', (
 
 // --- spec 35: previews of every state -----------------------------------------------------------------
 const previewLib = await import('../hooks/lib/preview.mjs');
+const { screenProblem } = await import('../hooks/lib/rules.mjs');
 
 test('PREV-1 the preview section is checked, each problem naming its field', () => {
   const gate = {
@@ -5463,13 +5464,23 @@ test('PREV-1 the preview section is checked, each problem naming its field', () 
   assert.match(problems({ address: '__preview/{screen}/{state}' })[0], /starting with \//);
   assert.match(problems({ devScreen: undefined })[0], /iOS development build asks/);
   assert.match(problems({}, null)[0], /needs "designGate" with its "register"/);
+  // PREV-5: the build is optional, and says what it is when given.
+  assert.deepEqual(problems({ build: { run: 'npm run build', output: 'dist' } }), []);
+  for (const build of [
+    { run: 'npm run build' },
+    { output: 'dist' },
+    'npm run build',
+    { run: 'x', output: '../dist' },
+  ])
+    assert.match(problems({ build })[0], /"preview.build" must be \{ run, output \}/);
   assert.match(
     previewLib.previewProblems({ preview: 'npm run dev', designGate: gate })[0],
     /"preview" must be an object/,
   );
   // The whole config: `check` and every hook refuse it through validate, and keep it as given.
-  const base = clone();
+  const { preview: fixturePreview, ...base } = clone();
   assert.deepEqual(validate({ ...base, preview }), []);
+  assert.deepEqual(validate({ ...base, preview: fixturePreview }), []);
   assert.match(validate({ ...base, preview: { ...preview, port: 0 } }).join(' '), /preview.port/);
   assert.deepEqual(withDefaults({ ...base, preview }).preview, preview);
   assert.equal(withDefaults(base).preview, null);
@@ -5531,4 +5542,157 @@ test("PREV-3 a screen's entries: one per state its spec lists, else the register
   assert.match(unknown.problem, /^Settings: neither its spec's ## Screens nor its register entry/);
   assert.equal(previewLib.slugOf('Lesson in its frame (child)'), 'lesson-in-its-frame-child');
   assert.equal(previewLib.slugOf('Café'), 'cafe');
+});
+
+test('PREV-3 a preview entry is no screen for the design gate; the screens it draws still are', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ck-preview-gate-'));
+  mkdirSync(join(dir, 'design'), { recursive: true });
+  writeFileSync(join(dir, 'design/approved-screens.json'), '{"screens":[]}');
+  const config = {
+    designGate: {
+      register: 'design/approved-screens.json',
+      screens: [{ glob: 'app/**/*.tsx' }],
+      howTo: 'Design it first.',
+    },
+    preview: {
+      start: 'vite --port {port}',
+      port: 5173,
+      platforms: ['ios'],
+      entries: 'app/__preview/{screen}/{state}.tsx',
+      address: '/__preview/{screen}/{state}',
+      devScreen: 'app/__preview/dev.tsx',
+    },
+  };
+  assert.equal(previewLib.isPreviewFile(config, 'app/__preview/practice-block/error.tsx'), true);
+  assert.equal(previewLib.isPreviewFile(config, 'app/__preview/dev.tsx'), true);
+  assert.equal(previewLib.isPreviewFile(config, 'app/__preview/practice-block.tsx'), false);
+  assert.equal(previewLib.isPreviewFile(config, 'app/practice-block.tsx'), false);
+  assert.equal(
+    previewLib.isPreviewFile({ designGate: config.designGate }, 'app/__preview/a/b.tsx'),
+    false,
+  );
+  assert.equal(screenProblem('app/__preview/practice-block/error.tsx', dir, config), null);
+  assert.equal(screenProblem('app/__preview/dev.tsx', dir, config), null);
+  assert.match(screenProblem('app/practice-block.tsx', dir, config), /its design is not approved/);
+  assert.match(
+    screenProblem('app/__preview/practice-block/error.tsx', dir, { designGate: config.designGate }),
+    /its design is not approved/,
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('PREV-4 an entry imports its own screen, fixtures and providers; no other screen, no registry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ck-preview-imports-'));
+  const put = (rel, body) => {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), body);
+  };
+  put(
+    'design/approved-screens.json',
+    JSON.stringify({
+      screens: [
+        {
+          file: 'app/practice.tsx',
+          screen: 'Practice',
+          story: 'ST-1',
+          states: [{ name: 'default' }],
+        },
+        { file: 'app/stats.tsx', screen: 'Stats', story: 'ST-1', states: [{ name: 'default' }] },
+      ],
+    }),
+  );
+  const config = {
+    designGate: { register: 'design/approved-screens.json', screens: [], howTo: 'x' },
+    importAliases: { '@': 'app' },
+    preview: {
+      start: 'vite --port {port}',
+      port: 5173,
+      platforms: ['web'],
+      entries: 'app/__preview/{screen}/{state}.tsx',
+      address: '/__preview/{screen}/{state}',
+    },
+  };
+  put('app/practice.tsx', 'export default () => null;\n');
+  put('app/stats.tsx', 'export default () => null;\n');
+  put('app/fixtures.ts', 'export const rows = [];\n');
+  put('app/theme.tsx', 'export const Theme = () => null;\n');
+  put('app/registry.ts', "import './practice';\nimport './stats';\n");
+  const screens = [{ file: 'app/practice.tsx', screen: 'Practice', states: [{ name: 'default' }] }];
+  const run = () => previewLib.previewEntryProblems(dir, config, null, screens);
+  put(
+    'app/__preview/practice/default.tsx',
+    "import Practice from '../../practice';\nimport { rows } from '@/fixtures';\nimport { Theme } from '../../theme';\n",
+  );
+  assert.deepEqual(run(), []);
+  put('app/__preview/practice/default.tsx', "import Stats from '../../stats';\n");
+  assert.match(
+    run()[0],
+    /app\/__preview\/practice\/default\.tsx .* imports app\/stats\.tsx, another screen/,
+  );
+  put('app/__preview/practice/default.tsx', "import '@/registry';\n");
+  assert.match(run()[0], /imports app\/registry\.ts, which imports 2 screens/);
+  rmSync(join(dir, 'app/__preview'), { recursive: true });
+  assert.match(
+    run()[0],
+    /Practice's default state has no preview entry: write it at app\/__preview\/practice\/default\.tsx/,
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('PREV-2 init asks for previews when a lane owns screens, drafts them, and asks none otherwise', () => {
+  const init = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'skills/init/SKILL.md'),
+    'utf8',
+  );
+  const section = init.slice(
+    init.indexOf('- **`preview`:**'),
+    init.indexOf('- **`shell.block`:**'),
+  );
+  assert.match(section, /whenever you set a `designGate`/);
+  assert.match(section, /package\.json` scripts/);
+  assert.match(section, /with `\{port\}` where the port goes/);
+  assert.match(section, /`entries` and `address`.*`\{screen\}` and `\{state\}`/);
+  assert.match(section, /Show it with the rest of the config before anything is enforced/);
+  assert.match(section, /whose lanes own no screens has no `designGate` and isn't asked/);
+  assert.match(
+    section,
+    /existing setup with a `designGate` and no `preview` is asked on its next update/,
+  );
+  assert.match(section, /a list per app is the way when a project needs it/);
+});
+
+test('PREV-3 the lane rule and the brief name the entries a screen story owes', () => {
+  const agent = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'templates/agent.md'),
+    'utf8',
+  );
+  assert.match(agent, /Every state of each register screen you build has a preview entry/);
+  assert.match(agent, /isn't a screen for the design gate/);
+  const dispatch = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'skills/dispatch/SKILL.md'),
+    'utf8',
+  );
+  assert.match(dispatch, /Previews: .*every state's entry, as `file` and `address`/);
+  const review = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'skills/review/SKILL.md'),
+    'utf8',
+  );
+  assert.match(review, /Previews of every state \(PREV-3 to PREV-6\)/);
+});
+
+test('PREV-6 the dev-only screen: asks its own dev server, only under the development flag', () => {
+  const init = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'skills/init/SKILL.md'),
+    'utf8',
+  );
+  assert.match(init, /\*\*The dev-only screen\*\* \(`preview\.devScreen`, PREV-6\)/);
+  assert.match(init, /asks its own dev server which entry to show/);
+  assert.match(init, /no deep link per entry/);
+  assert.match(init, /no server code of its own/);
+  assert.match(init, /registered only under the development flag/);
+  const spec = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'docs/specs/35-previews-of-every-state.md'),
+    'utf8',
+  );
+  assert.match(spec, /## Open questions\s+None\./);
 });

@@ -5129,7 +5129,7 @@ else process.exit(2);
       0,
     );
     // ONB-6: what an older setup is missing, named, and nothing new starts until init adds it.
-    const { designGate: __, ...ungated } = unversioned;
+    const { designGate: __, preview: _preview, ...ungated } = unversioned;
     const { qa: ___, ...noQa } = unversioned.lanes;
     writeFileSync(
       join(o.dir, '.claude/code-kit.json'),
@@ -5696,6 +5696,201 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
     );
   }
 
+  // --- spec 35: a lane's preview entries, one per state, each importing only its screen, none shipping ---
+  {
+    const e = newRepo();
+    cleanups.push(e.dir);
+    const eKit = (...args) =>
+      spawnSync('node', [kitCli, ...args], { cwd: e.dir, encoding: 'utf8' });
+    const eJson = (...args) => JSON.parse(eKit(...args, '--json').stdout);
+    const ePut = (rel, body) => {
+      mkdirSync(dirname(join(e.dir, rel)), { recursive: true });
+      writeFileSync(join(e.dir, rel), body);
+    };
+    const asMobile = (name, input) =>
+      spawnSync('node', [join(hooks, name)], {
+        input: JSON.stringify({ cwd: e.dir, agent_type: 'mobile-engineer', ...input }),
+        env: { ...process.env, CLAUDE_PROJECT_DIR: e.dir },
+        encoding: 'utf8',
+      });
+    const screen = 'apps/field/app/practice.tsx';
+    const other = 'apps/field/app/stats.tsx';
+    const entry = (state) => `apps/field/app/__preview/practice-block/${state}.tsx`;
+    ePut(
+      'docs/spec/01-practice.md',
+      '# 01. Practice\n\n### PRAC-1 Practice a block\n\nx\n\n## Screens\n\n| Screen | What it shows | States |\n| ------ | ------------- | ------ |\n| Practice block | a block | default, empty, error |\n| Stats | totals | default |\n',
+    );
+    ePut(
+      'docs/spec/plan.md',
+      '# Plan\n\n## M1\n\n### ST-1 Design: practice\n\n**Lane:** design\n**Requirements:** PRAC-1\n**Status:** done\n\n### ST-2 Practice block\n\n**Lane:** mobile\n**Requirements:** PRAC-1\n**Depends on:** ST-1\n**Status:** todo\n',
+    );
+    const block = approvedDesign(e.dir, screen, 'Practice block', ['default', 'empty', 'error']);
+    // Another story's screen: ST-2 builds the practice block, and owes no entries for it.
+    const stats = { ...approvedDesign(e.dir, other, 'Stats'), story: 'ST-9' };
+    ePut(
+      'design/approved-screens.json',
+      `${JSON.stringify({ screens: [block, stats] }, null, 2)}\n`,
+    );
+    ePut('apps/field/fixtures.ts', 'export const rows = [];\n');
+    ePut('apps/field/theme.tsx', 'export const Theme = () => null;\n');
+    ePut('apps/field/registry.ts', "import './app/practice';\nimport './app/stats';\n");
+    ePut('apps/field/routes.txt', '/practice\n');
+    ePut(
+      'apps/field/build.mjs',
+      "import { cpSync, mkdirSync } from 'node:fs';\nmkdirSync('apps/field/dist', { recursive: true });\ncpSync('apps/field/routes.txt', 'apps/field/dist/routes.txt');\n",
+    );
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'specs, designs and the app');
+    e.git('checkout', '-q', '-b', 'mobile/st-2');
+    ePut(screen, 'export default function Practice() { return null; }\n');
+    ePut(other, 'export default function Stats() { return null; }\n');
+    ePut(
+      entry('default'),
+      "import Practice from '../../practice';\nimport { rows } from '../../../fixtures';\nimport { Theme } from '../../../theme';\n",
+    );
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 the screen and its default entry');
+    const preview = () => eJson('verify', '--base', 'main', '--no-checks');
+
+    ePut(
+      '.claude/state/spec-check/mobile_st-2.md',
+      '| Requirement | Status |\n| ----------- | ------ |\n| PRAC-1 | to build |\n',
+    );
+    const writes = (rel) =>
+      asMobile('guard-paths.mjs', { tool_input: { file_path: join(e.dir, rel) } });
+    expect(
+      'PREV-3 the gate lets a preview entry and the dev-only screen through',
+      truth(
+        writes(entry('error')).status === 0 &&
+          writes('apps/field/app/__preview/dev.tsx').status === 0,
+        writes(entry('error')).stderr,
+      ),
+      0,
+    );
+    expect(
+      'PREV-3 and still holds a screen with no approved design',
+      writes('apps/field/app/dev.tsx'),
+      2,
+      'its design is not approved',
+    );
+    const missing = preview().found.preview;
+    expect(
+      'PREV-3 verify names each state with no entry, with the file it should be at',
+      truth(
+        missing.length === 2 &&
+          missing[0].includes("Practice block's empty state has no preview entry") &&
+          missing[0].includes(entry('empty')) &&
+          missing[1].includes("Practice block's error state") &&
+          missing[1].includes(entry('error')),
+        JSON.stringify(missing),
+      ),
+      0,
+    );
+    for (const state of ['empty', 'error'])
+      ePut(
+        entry(state),
+        "import Practice from '../../practice';\nimport { rows } from '../../../fixtures';\n",
+      );
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 the other states');
+    expect(
+      'PREV-4 an entry that imports its screen, a fixture and the theme passes',
+      truth(preview().found.preview.length === 0, JSON.stringify(preview().found.preview)),
+      0,
+    );
+    ePut(entry('error'), "import '../../../registry';\n");
+    ePut(entry('empty'), "import Stats from '../../stats';\n");
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 entries that import too much');
+    const wide = preview().found.preview;
+    expect(
+      'PREV-4 verify names an entry that imports a registry, and one that imports another screen',
+      truth(
+        wide.length === 2 &&
+          wide.some(
+            (p) =>
+              p.includes(entry('error')) &&
+              p.includes('apps/field/registry.ts') &&
+              p.includes('2 screens'),
+          ) &&
+          wide.some((p) => p.includes(entry('empty')) && p.includes('another screen')),
+        JSON.stringify(wide),
+      ),
+      0,
+    );
+    for (const state of ['empty', 'error'])
+      ePut(entry(state), "import Practice from '../../practice';\n");
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 entries that import only their screen');
+
+    // PREV-5: only the built output proves the entries stay out; the fixture's preview names its build.
+    const config = JSON.parse(readFileSync(join(e.dir, '.claude/code-kit.json'), 'utf8'));
+    const built = eJson('verify', '--base', 'main');
+    expect(
+      'PREV-5 a production build that holds no entry passes, built in a fresh checkout',
+      truth(
+        built.found.preview.length === 0 && built.previewNote === null,
+        JSON.stringify(built.found.preview),
+      ),
+      0,
+    );
+    ePut('apps/field/routes.txt', `/practice\n${'/__preview/practice-block/empty'}\n`);
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 routes that serve an entry');
+    const ships = eJson('verify', '--base', 'main').found.preview;
+    expect(
+      'PREV-5 a production build that serves an entry is named',
+      truth(
+        ships.length === 1 &&
+          ships[0].includes('/__preview/practice-block/empty') &&
+          ships[0].includes('apps/field/dist/routes.txt'),
+        JSON.stringify(ships),
+      ),
+      0,
+    );
+    ePut('apps/field/routes.txt', '/practice\napps/field/app/__preview/dev\n');
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 routes that serve the dev-only screen');
+    expect(
+      'PREV-5 and one that holds the dev-only screen',
+      truth(
+        eJson('verify', '--base', 'main').found.preview.some((p) =>
+          p.includes('apps/field/app/__preview/dev'),
+        ),
+      ),
+      0,
+    );
+    ePut('apps/field/build.mjs', 'process.exit(3);\n');
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'ST-2 a build that fails');
+    expect(
+      'PREV-5 a build that fails proves nothing, and verify says so',
+      truth(
+        eJson('verify', '--base', 'main').found.preview.some((p) =>
+          p.includes("failed in a fresh checkout, so it can't be proved"),
+        ),
+      ),
+      0,
+    );
+    const { build: _build, ...noBuild } = config.preview;
+    writeFileSync(
+      join(e.dir, '.claude/code-kit.json'),
+      JSON.stringify({ ...config, preview: noBuild }),
+    );
+    e.git('add', '-A');
+    e.git('commit', '-q', '-m', 'the preview without a build');
+    const unproven = eJson('verify', '--base', 'main', '--no-checks');
+    expect(
+      "PREV-5 without a build, verify says plainly it can't prove the entries don't ship",
+      truth(
+        unproven.previewNote?.startsWith("Can't prove: that the preview entries") &&
+          unproven.previewNote.includes('preview.build { run, output }'),
+        String(unproven.previewNote),
+      ),
+      0,
+    );
+  }
+
   // --- spec 24: a design story in progress, designs handed over first, builds compared, per branch ----
   {
     const e = newRepo();
@@ -5731,6 +5926,9 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
     );
     plan('todo');
     eRegister([]);
+    // Spec 24's checks are of designs, not of previews (spec 35 has its own block): this project has none.
+    const { preview: _noPreview, ...designsOnly } = JSON.parse(fixture);
+    ePut('.claude/code-kit.json', JSON.stringify(designsOnly));
     e.git('add', '-A');
     e.git('commit', '-q', '-m', 'specs');
 
@@ -8023,6 +8221,9 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
     truth(res.stdout.includes(text) || res.stderr.includes(text), res.stdout + res.stderr);
   const failsWith = (res, text) =>
     truth(res.status === 1 && (res.stdout + res.stderr).includes(text), res.stdout + res.stderr);
+  // These checks are of branches and their rules, not of previews (spec 35 has its own block): none here.
+  const { preview: _v35, ...vRules } = JSON.parse(fixture);
+  vPut('.claude/code-kit.json', JSON.stringify(vRules));
   vPut('design/approved-screens.json', JSON.stringify({ screens: [] }));
   vPut('packages/schemas/src/s.ts', 'export const S = 1;\n');
   vCommit('base');
@@ -10822,9 +11023,23 @@ else process.exit(1);
     );
     // PREV-7: the read gives the preview config, each register screen's entries, and each lane building
     // screens in its worktree; a project without `preview` reads null, and the rest of the read as it was.
+    const { preview: _fixturePreview, ...withoutPreview } = JSON.parse(config);
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), JSON.stringify(withoutPreview));
+    const none = JSON.parse(readOf().stdout || '{}');
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), config);
     expect(
       'PREV-7 a project with no preview reads null for it',
-      truth(r.preview === null, JSON.stringify(r.preview)),
+      truth(none.preview === null, JSON.stringify(none.preview)),
+      0,
+    );
+    expect(
+      "PREV-8 the fixture's preview is read, with its build and the dev-only screen",
+      truth(
+        r.preview?.devScreen === 'apps/field/app/__preview/dev.tsx' &&
+          r.preview.build?.output === 'apps/field/dist' &&
+          r.preview.platforms.join() === 'expo-web,ios',
+        JSON.stringify(r.preview),
+      ),
       0,
     );
     const kept = Object.fromEntries(

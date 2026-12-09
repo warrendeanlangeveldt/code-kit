@@ -1,6 +1,6 @@
 # 35. Previews of every state
 
-**Status:** being built: PREV-1 and PREV-7 built, with their checks in `test/units.test.mjs` and `test/hooks.test.mjs`; PREV-2 to PREV-6 and PREV-8 follow in the same pull request
+**Status:** built: PREV-1 to PREV-8, with their checks in `test/units.test.mjs` and `test/hooks.test.mjs`
 **Outcome:** The person watches a project's screens being built, every state of every screen the design register holds, drawn from the branch a lane is writing, in a tool they keep beside their sessions, without asking anyone for a screenshot.
 **Actors:** the person; the lanes that build screens, each in its own worktree; the person's own tool, which runs each preview's dev server and reads code-kit's CLI; code-kit's `check`, `init`, `verify` and review
 **Depends on:** 17-onboarding (init, the design gate), 24-designs-handed-over (the register and each screen's states), 34-a-read-for-another-tool (`read --json`)
@@ -9,16 +9,20 @@ A tool that draws a project's screens needs three things code-kit can say and th
 
 ## Decisions
 
-| Date       | Decision                                                                                                              | Why                                                                                                                                                    |
-| ---------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 2026-12-09 | How previews start, and where their entries are, is a `preview` section of code-kit's config                          | It's the project's rule, kept with its other rules, read by any tool through code-kit's CLI rather than set up again in each tool                      |
-| 2026-12-09 | The start command takes the port as `{port}`                                                                          | A tool runs several previews at once, the base's and up to three lanes', each on a port it chooses; `port` is the one a person running it by hand uses |
-| 2026-12-09 | An entry's file and address come from two patterns with `{screen}` and `{state}`, not from a list kept by hand        | A list drifts as screens and states are added; a pattern gives every state's entry, and says which are missing                                         |
-| 2026-12-09 | `{screen}` is the register screen's name, and `{state}` the state's, each in lower case with dashes                   | The register's name is what the spec and the person call the screen; a path moves when a screen is refactored, the name doesn't                        |
-| 2026-12-09 | A preview entry imports only its own screen, never a registry of all of them                                          | Measured: through a registry, a save to one screen reloaded every page, and redrew in up to 9.8 s against 2.1 s                                        |
-| 2026-12-09 | An iOS development build asks its dev server which entry to show, through one dev-only screen; no deep link per entry | iOS asks "Open in the app?" each time a link is opened, and nothing headless can answer it; Simulator automation needs the Accessibility permission    |
-| 2026-12-09 | Previews are of the design register's screens only                                                                    | Every screen built goes through the design gate first, and the register names each screen's states                                                     |
-| 2026-12-09 | `read --json` gains a `preview` field; nothing it already gives changes                                               | A tool built against the read as it was keeps working; `schema` stays 1                                                                                |
+| Date       | Decision                                                                                                              | Why                                                                                                                                                                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-09 | How previews start, and where their entries are, is a `preview` section of code-kit's config                          | It's the project's rule, kept with its other rules, read by any tool through code-kit's CLI rather than set up again in each tool                                                                                                               |
+| 2026-12-09 | The start command takes the port as `{port}`                                                                          | A tool runs several previews at once, the base's and up to three lanes', each on a port it chooses; `port` is the one a person running it by hand uses                                                                                          |
+| 2026-12-09 | An entry's file and address come from two patterns with `{screen}` and `{state}`, not from a list kept by hand        | A list drifts as screens and states are added; a pattern gives every state's entry, and says which are missing                                                                                                                                  |
+| 2026-12-09 | `{screen}` is the register screen's name, and `{state}` the state's, each in lower case with dashes                   | The register's name is what the spec and the person call the screen; a path moves when a screen is refactored, the name doesn't                                                                                                                 |
+| 2026-12-09 | A preview entry imports only its own screen, never a registry of all of them                                          | Measured: through a registry, a save to one screen reloaded every page, and redrew in up to 9.8 s against 2.1 s                                                                                                                                 |
+| 2026-12-09 | An iOS development build asks its dev server which entry to show, through one dev-only screen; no deep link per entry | iOS asks "Open in the app?" each time a link is opened, and nothing headless can answer it; Simulator automation needs the Accessibility permission                                                                                             |
+| 2026-12-09 | Previews are of the design register's screens only                                                                    | Every screen built goes through the design gate first, and the register names each screen's states                                                                                                                                              |
+| 2026-12-09 | `read --json` gains a `preview` field; nothing it already gives changes                                               | A tool built against the read as it was keeps working; `schema` stays 1                                                                                                                                                                         |
+| 2026-12-09 | `start` must contain `{port}`; `entries` and `address` are patterns with `{screen}` and `{state}`, never a list       | `check` refuses a `start` without `{port}`, since previews run side by side; a list of entries drifts, a pattern says which are missing                                                                                                         |
+| 2026-12-09 | Whether entries ship is proved by an optional `preview.build { run, output }`                                         | Only the built output proves it: verify builds in a fresh checkout and searches the output for each entry's address and file and the dev-only screen. Without `build`, verify says plainly it can't prove it, rather than guessing from imports |
+| 2026-12-09 | The dev-only screen reads the current entry from a file the project's dev server serves, which the tool writes        | The project needs no server code of its own; a static file the dev server already serves is enough                                                                                                                                              |
+| 2026-12-09 | One `preview` object for the project; a list per app is the way when a project needs it                               | No project needs it yet: the current projects run one dev server                                                                                                                                                                                |
 
 ## In scope
 
@@ -26,7 +30,7 @@ A tool that draws a project's screens needs three things code-kit can say and th
 - Init asking for it when a lane owns screens.
 - A screen story's lane writing a preview entry for every state of each register screen it builds, from the project's own fixture data.
 - The one dev-only screen an iOS development build uses to ask its dev server which entry to show.
-- `verify` and the review checking that every state has its entry, that each entry imports only its own screen, and that neither the entries nor the dev-only screen ship.
+- `verify` and the review checking that every state has its entry, that each entry imports only its own screen, and, with `preview.build`, that neither the entries nor the dev-only screen ship.
 - `read --json` giving the preview config, each register screen's entries, and each active lane's worktree with the screens its story builds.
 - The test fixture project with a preview.
 
@@ -48,6 +52,7 @@ The config's `preview`:
 | `entries`   | where each entry's file is, a path in the repository with `{screen}` and `{state}`: `app/__preview/{screen}/{state}.tsx`                                                    | yes             |
 | `address`   | the path the dev server serves each entry at, starting with `/`, with `{screen}` and `{state}`: `/__preview/{screen}/{state}`                                               | yes             |
 | `devScreen` | the dev-only screen's file, through which an iOS development build asks its dev server which entry to show                                                                  | with `ios` only |
+| `build`     | `{ run, output }`: the command that builds the production app, and the folder in the repository it writes, which `verify` searches for the entries (PREV-5)                 | no              |
 
 A project with a `preview` has a design gate with a register: previews are of the register's screens.
 
@@ -104,7 +109,7 @@ A preview entry imports its own screen, and fixtures and the project's providers
 
 ### PREV-5 Entries never ship
 
-The preview entries and the dev-only screen are served only by the development build: the production build holds neither the entries nor the dev-only screen's route. `verify` and the review check it for a screen story's branch, and send it back naming what ships.
+The preview entries and the dev-only screen are served only by the development build: the production build holds neither the entries nor the dev-only screen's route. `verify` and the review check it for a screen story's branch, and send it back naming what ships. With `preview.build { run, output }`, `verify` builds the production app in a fresh checkout and searches the output for each entry's address and file, the entries' folder and the dev-only screen. Without `build`, it says plainly that it can't prove the entries don't ship, rather than guessing from imports.
 
 **Acceptance**
 
@@ -113,7 +118,7 @@ The preview entries and the dev-only screen are served only by the development b
 
 ### PREV-6 The dev-only screen for iOS
 
-A project previewing `ios` has one small screen, at `devScreen`, that only a development build has. Opened when the development build starts, it asks its own dev server which entry to show and shows it, and asks again when told the entry changed, so a tool can move the simulator from state to state without a deep link per entry, Simulator automation or the Accessibility permission. Each lane's development build asks its own lane's dev server. The lane that owns the app's navigation writes it, once, and the review checks it is dev-only (PREV-5).
+A project previewing `ios` has one small screen, at `devScreen`, that only a development build has. Opened when the development build starts, it asks its own dev server which entry to show and shows it (the tool writes the current entry's address to a file the dev server serves, and the screen reads it, so the project has no server code of its own for this), and asks again when told the entry changed, so a tool can move the simulator from state to state without a deep link per entry, Simulator automation or the Accessibility permission. Each lane's development build asks its own lane's dev server. The lane that owns the app's navigation writes it, once, and the review checks it is dev-only (PREV-5).
 
 **Acceptance**
 
@@ -145,8 +150,4 @@ code-kit's test fixture has a `preview`, a register screen with entries for each
 
 ## Open questions
 
-| Question                                                                                                                                                                                                                                                                                                                                                                    | Owner | Blocks |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------ |
-| How do `verify` and the review prove entries never ship? (a) An optional `preview.build` `{ run, output }`: the production build runs in a fresh checkout and its output is searched for each entry's address and the dev-only screen; (b) without building: no file outside the entries imports one, and the dev-only screen is registered only under the development flag | lead  | PREV-5 |
-| How does the dev-only screen learn which entry to show? It asks its own dev server, but the dev server is the project's: (a) the tool writes the entry's address to a file in the build's folder that the dev server serves; (b) the project's dev server gets a dev-only endpoint the tool sets                                                                            | lead  | PREV-6 |
-| A project whose web and iOS apps are separate (a Vite app beside an Expo app) has two dev servers: (a) `preview` becomes a list, one per app, each with its platforms; (b) `start` may be given per platform                                                                                                                                                                | lead  | none   |
+None.
