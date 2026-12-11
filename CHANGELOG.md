@@ -2,7 +2,7 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
-## Unreleased
+## 0.47.0 (2026-12-12)
 
 - **Point at a design state in a build.** A design state's id may end in `@<build>`: `design:<screen file>#<n>@ST-1601` names the lane build the state was drawn from, `@base` the base branch's build. `point --json` gives the id as set and a title ending ` · ST-1601` (or ` · base`), and the session is told which build is meant. Without the suffix nothing changes.
 
