@@ -365,6 +365,7 @@ import {
 } from '../hooks/lib/cloud.mjs';
 import { cloudOf } from '../hooks/lib/cloudconfig.mjs';
 import { previewRead } from '../hooks/lib/preview.mjs';
+import { readArgs } from '../hooks/lib/args.mjs';
 import {
   approvalLog,
   designFacts,
@@ -395,16 +396,9 @@ const die = (s) => {
 
 // `--` ends the options: what follows it is text, however it's spelled, so `ask answer Q-3 -- --via`
 // answers "--via" and never sets the flag. A value can also be given as `--name=value`.
-const argv = process.argv.slice(2);
-const endOfOptions = argv.indexOf('--');
-const args = endOfOptions < 0 ? argv : argv.slice(0, endOfOptions);
-const afterOptions = endOfOptions < 0 ? [] : argv.slice(endOfOptions + 1);
-const option = (name) => {
-  const joined = args.findIndex((a) => a.startsWith(`${name}=`));
-  if (joined >= 0) return args.splice(joined, 1)[0].slice(name.length + 1);
-  const at = args.indexOf(name);
-  return at >= 0 ? args.splice(at, 2)[1] : undefined;
-};
+// hooks/lib/args.mjs reads them, for the hooks too, so a hook reads a call as this will.
+const given = readArgs(process.argv.slice(2));
+const option = (name) => given.options[name];
 const file = option('--config') ?? CONFIG_FILE;
 const depth = Number(option('--depth') ?? 2);
 const baseRef = option('--base');
@@ -441,15 +435,13 @@ const touchesGiven = option('--touches');
 const techLeadGiven = option('--tech-lead');
 const staleDaysGiven = option('--stale-days');
 const intentsGiven = option('--intents');
-const ownersGiven = [];
-for (let o = option('--owner'); o !== undefined; o = option('--owner')) ownersGiven.push(o);
+const ownersGiven = option('--owner') ?? [];
 const storyGiven = option('--story');
 const whyGiven = option('--why');
 const needsGiven = option('--needs');
 const whatGiven = option('--what');
 // `--with a --with b` and `--with a,b` alike.
-const withsGiven = [];
-for (let o = option('--with'); o !== undefined; o = option('--with')) withsGiven.push(o);
+const withsGiven = option('--with') ?? [];
 const untilGiven = option('--until');
 const expectedGiven = option('--expected');
 const commandGiven = option('--command');
@@ -464,32 +456,10 @@ const platformGiven = option('--platform');
 const stageGiven = option('--stage');
 const providerGiven = option('--provider');
 const streamGiven = option('--stream');
-const optionsGiven = [];
-for (let o = option('--option'); o !== undefined; o = option('--option')) optionsGiven.push(o);
-const FLAGS = [
-  '--write',
-  '--all',
-  '--no-checks',
-  '--json',
-  '--brief',
-  '--delegated',
-  '--person',
-  '--fresh',
-  '--peek',
-  '--off',
-  '--blocks',
-  '--take',
-  '--dry-run',
-  '--for',
-  '--discard',
-  '--once',
-  '--unattended',
-  '--detached',
-  '--visit',
-];
-const flag = (name) => args.includes(name);
+const optionsGiven = option('--option') ?? [];
+const flag = given.flag;
 const writeBaseline = flag('--write');
-const [command, ...rest] = [...args.filter((a) => !FLAGS.includes(a)), ...afterOptions];
+const { command, rest } = given;
 
 const tracked = () =>
   execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
@@ -2318,6 +2288,10 @@ function ciCommand() {
         existsSync(join(root, WORKFLOWS_DIR))
           ? "Nothing in the project's workflows multiplies their cost: no full run per merge or pull request, every job has a time limit."
           : `No workflows in ${WORKFLOWS_DIR}.`,
+      );
+    if (found.some((f) => f.kind === 'injection'))
+      out(
+        'A security fix first: a workflow runs text a contributor controls as shell code (injection, below). Fix it before anything about cost.\n',
       );
     let last = null;
     for (const f of found) {

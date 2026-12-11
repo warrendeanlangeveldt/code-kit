@@ -183,11 +183,20 @@ function pushRunsOnBase(push, base) {
 }
 
 const TESTING = /\b(test|tests|e2e|playwright|cypress|integration|pytest|vitest|jest)\b/i;
+// Text a contributor controls (a branch name, a title, a body, a comment, a dispatch's inputs), which
+// GitHub writes into a step's `run:` before the shell reads it: there it becomes shell code. Passed
+// through `env:` and quoted, it stays text.
+const UNTRUSTED =
+  /\$\{\{[^}]*\b(?:github\.head_ref|github\.event\.(?:pull_request\.(?:title|body|head\.ref|head\.label)|issue\.(?:title|body)|comment\.body|review\.body|review_comment\.body|head_commit\.message|commits\b[^}]*\.message|discussion\.(?:title|body)|workflow_run\.head_branch)|inputs\.)[^}]*\}\}/;
+/** The steps whose `run:` has text a contributor controls written straight into it. */
+export const injectedSteps = (steps) =>
+  steps.filter((s) => typeof s?.run === 'string' && UNTRUSTED.test(s.run));
 const runsCodeKitVerify = (step) =>
   typeof step?.run === 'string' && /code-kit(@\S+)?\s+verify\b/.test(step.run.replace(/\n/g, ' '));
 
 /**
  * CIC-2: what in one workflow multiplies its cost with a story per branch: [{ file, kind, what, fix }].
+ * First, kind `injection`: a step that writes a contributor's text into a shell command.
  * `base` is the branch lanes merge into.
  */
 export function workflowFindings(file, text, base) {
@@ -203,6 +212,14 @@ export function workflowFindings(file, text, base) {
   const ours = steps.some(runsCodeKitVerify);
   const out = [];
   const add = (kind, what, fix) => out.push({ file, kind, what, fix });
+  // Security before cost: a step that runs a contributor's text as shell code.
+  const injected = injectedSteps(steps);
+  if (injected.length)
+    add(
+      'injection',
+      `${injected.length === 1 ? 'a step puts' : `${injected.length} steps put`} text a contributor controls (such as the branch name) straight into a shell command, so a crafted name can run commands in CI`,
+      'pass it through env: (for example HEAD_REF: ${{ github.head_ref }}) and use "$HEAD_REF", quoted, in run:',
+    );
   if ('push' in on && pushRunsOnBase(on.push, base))
     add(
       'every-merge',

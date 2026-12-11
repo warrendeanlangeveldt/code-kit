@@ -20,6 +20,7 @@
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -412,8 +413,15 @@ export function owns(actor, rel, config) {
 
 /** An approval file's { reason, grantedAt } while fresh and explained, else null. */
 function inForce(file) {
-  if (!existsSync(file) || !statSync(file).isFile()) return null;
-  const { mtimeMs } = statSync(file);
+  // A plain file only: a link can point anywhere, at a file nobody wrote as an approval.
+  let mtimeMs;
+  try {
+    const s = lstatSync(file);
+    if (!s.isFile()) return null;
+    mtimeMs = s.mtimeMs;
+  } catch {
+    return null;
+  }
   if (Date.now() - mtimeMs >= approvalMinutes(basename(file)) * 60_000) return null;
   const reason = readFileSync(file, 'utf8').trim();
   return reason ? { reason, grantedAt: new Date(mtimeMs).toISOString() } : null;

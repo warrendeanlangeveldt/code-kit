@@ -527,7 +527,14 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   // ONB-8: code-kit's own instructions to the lead and the lanes, brought up to date before the next step:
   // a newer code-kit's rules reach the agents only through them.
   // CIC-2: what in the project's workflows runs per story, or with no time limit.
-  const ci = ciFindings(root, config.branches.protected[0]);
+  const found = ciFindings(root, config.branches.protected[0]);
+  // A workflow that runs a contributor's text as shell code is a security fix, said before any cost.
+  const injected = [...new Set(found.filter((f) => f.kind === 'injection').map((f) => f.file))];
+  if (injected.length)
+    attention.push(
+      `The project's CI puts a branch name or other contributor text straight into a shell command (${injected.join(', ')}), so a crafted name can run commands in CI. \`code-kit ci check\` shows the fix; changing CI is the person's to approve (approval ci).`,
+    );
+  const ci = found.filter((f) => f.kind !== 'injection');
   if (ci.length) {
     const files = [...new Set(ci.map((f) => f.file))];
     attention.push(

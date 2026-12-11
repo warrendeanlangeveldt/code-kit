@@ -1591,6 +1591,97 @@ try {
       2,
       "the person's own act",
     );
+    // The flags are read as the CLI reads them: quoted, joined, reordered, or in a shell it starts.
+    for (const [label, command] of [
+      ['quoted', `node "${kitCli}" approve dep-zod --reason yes "--via" pane`],
+      ['joined to its value', `node "${kitCli}" approve dep-zod --reason yes --via=pane`],
+      ['in pieces', `node "${kitCli}" approve dep-zod --reason yes --v"ia" pane`],
+      [
+        'after an option the CLI reads later',
+        `node "${kitCli}" approve dep-zod --reason yes --why --via pane`,
+      ],
+      ['in bash -c', `bash -c 'node "${kitCli}" approve dep-zod --reason yes --via pane'`],
+      ['in sh -c', `sh -c "node ${kitCli} merge web/st-1 --person"`],
+      ['in eval', `eval "node ${kitCli} merge web/st-1 --person"`],
+      ['on another subcommand', `node "${kitCli}" hold Q-1 --answer yes --via pane`],
+    ])
+      expect(
+        `ACT-2 acting as the person is refused however it's written: ${label}`,
+        bash(command),
+        2,
+        'own act',
+      );
+    expect(
+      "ACT-2 a code-kit call whose words the shell makes as it runs can't be read, so it's refused",
+      bash(`F=--person; node "${kitCli}" merge web/st-1 $F`),
+      2,
+      "write code-kit's arguments out in full",
+    );
+    expect(
+      'ACT-2 and so is one xargs feeds',
+      bash(`echo --via pane | xargs node "${kitCli}" approve kit --reason x`),
+      2,
+      "write code-kit's arguments out in full",
+    );
+    for (const [label, command] of [
+      ['settings set in bash -c', `bash -c 'node ${kitCli} settings set approvals.lead true'`],
+      ['loop pause in eval', `eval "node ${kitCli} loop pause"`],
+      ['a quoted subcommand', `node "${kitCli}" "settings" set approvals.lead true`],
+      ['through env', `env -u CLAUDECODE node "${kitCli}" loop pause`],
+      ['by a path the line sets', `CK="${kitCli}"; node "$CK" loop pause`],
+    ])
+      expect(
+        `the person's own commands are refused however they're run: ${label}`,
+        bash(command),
+        2,
+      );
+    expect(
+      'the program may be named through the plugin root, as the skills write it',
+      hook('guard-bash.mjs', {
+        tool_input: { command: 'node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" loop pause' },
+      }),
+      2,
+    );
+    expect(
+      'a reason with $ in single quotes is written out in full',
+      bash(`node "${kitCli}" approve kit --reason 'costs $40'`),
+      0,
+    );
+    expect(
+      'a reason that is the word --via is a reason, as the CLI reads it',
+      bash(`node "${kitCli}" approve kit --reason "--via"`),
+      0,
+    );
+    expect(
+      'and the program run through the plugin root reads as itself',
+      hook('guard-bash.mjs', {
+        tool_input: { command: 'node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" status' },
+      }),
+      0,
+    );
+    expect(
+      'a commit message that names code-kit commands runs none of them',
+      bash('git status && echo "code-kit.mjs settings set x"'),
+      0,
+    );
+    // The approvals folder named in pieces.
+    expect(
+      'approvals written after moving into .claude are refused',
+      bash('cd .claude && echo ok > approvals/kit'),
+      2,
+      'Approvals are created only by a person',
+    );
+    expect(
+      'and through a variable that names .claude',
+      bash('D=.claude; echo ok > $D/approvals/kit'),
+      2,
+      'Approvals are created only by a person',
+    );
+    expect(
+      "a project's own approvals folder, in a command that doesn't name .claude, is the project's",
+      bash('ls src/approvals/'),
+      0,
+    );
     put('.claude/code-kit.json', fixture);
 
     // CARD-5: a read-only agent (a reviewer) is never asked about: what it changed goes back.
@@ -15648,6 +15739,52 @@ else process.exit(1);
           ),
         ),
         JSON.stringify(nextIn(c.dir).attention),
+      ),
+      0,
+    );
+    // A project set up before 0.46.0 holds the workflow that wrote the branch name into the shell.
+    const filledIn = (text) =>
+      text.replace('{{code-kit version}}', '0.45.0').replace(/^\s*# \{\{init[\s\S]*?\}\}\n/m, '');
+    cPut(
+      '.github/workflows/code-kit.yml',
+      filledIn(readFileSync(join(here, 'code-kit-workflow-0.45.0.yml'), 'utf8')),
+    );
+    cCommit('the workflow 0.45.0 printed');
+    const injected = JSON.parse(cCli(['ci', 'check', '--json']).stdout || '[]');
+    const saidFirst = cCli(['ci', 'check']).stdout;
+    expect(
+      "CIC-2 ci check finds the old workflow's branch name in its shell command, and says it's a security fix first",
+      truth(
+        injected
+          .filter((f) => f.kind === 'injection')
+          .map((f) => f.file)
+          .join() === '.github/workflows/code-kit.yml' &&
+          saidFirst.startsWith('A security fix first') &&
+          saidFirst.includes('injection: a step puts text a contributor controls'),
+        saidFirst,
+      ),
+      0,
+    );
+    const ahead = nextIn(c.dir).attention;
+    const security = ahead.findIndex((a) =>
+      /straight into a shell command \(\.github\/workflows\/code-kit\.yml\)/.test(a),
+    );
+    const cost = ahead.findIndex((a) =>
+      /4 things in the project's CI \(\.github\/workflows\/ci\.yml\)/.test(a),
+    );
+    expect(
+      'CIC-2 next says so before the cost findings, which leave it out of their count',
+      truth(security >= 0 && cost > security, JSON.stringify(ahead)),
+      0,
+    );
+    cPut('.github/workflows/code-kit.yml', filledIn(template));
+    cCommit('the workflow brought up to date');
+    expect(
+      'CIC-2 and the workflow this version prints has no injection',
+      truth(
+        !JSON.parse(cCli(['ci', 'check', '--json']).stdout || '[]').some(
+          (f) => f.kind === 'injection',
+        ),
       ),
       0,
     );

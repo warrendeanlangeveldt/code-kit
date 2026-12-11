@@ -16,8 +16,8 @@ import {
   isDependencyFile,
 } from './lib/dependencies.mjs';
 import {
-  CODE_KIT,
   GIT,
+  codeKitCalls,
   codeOf,
   commandsOf,
   outputRedirects,
@@ -29,6 +29,7 @@ import {
   withoutHarmlessRedirects,
 } from './lib/shell.mjs';
 import { block, start } from './lib/hook.mjs';
+import { readArgs } from './lib/args.mjs';
 import { CONFIG_FILE, committedConfig } from './lib/config.mjs';
 import { BASELINE_FILE, baselineShrinks } from './lib/baseline.mjs';
 import { laneOfBranch, storyOfBranch, teamOf, teamProvider, whoami } from './lib/team.mjs';
@@ -102,6 +103,14 @@ const ALWAYS = [
     "Approvals are created only by a person, with a `!` shell command. A shell command may not name them, even to read them; read them with the Read tool (or Glob to list them), which can't write.",
     cmd,
   ],
+  // The same folder named in pieces (`cd .claude && … approvals/x`, `D=.claude; … $D/approvals/x`):
+  // an `approvals/` path outside quotes, in a command that names the .claude folder anywhere. A project's
+  // own approvals feature (src/approvals/) in a command that doesn't name .claude isn't it.
+  [
+    /(?:^|[\s=:/}])approvals\//,
+    "Approvals are created only by a person, with a `!` shell command. A shell command may not name them, even to read them; read them with the Read tool (or Glob to list them), which can't write.",
+    /claude/.test(cmd) ? codeOf(cmd) : '',
+  ],
   [
     /approval-log\.jsonl/,
     "The approval audit log is appended only by the commit hook; nobody edits it. A shell command may name it only to read it: git diff, log, show or blame, or cat, head, tail, grep, wc, jq, cut, sort, uniq, awk or sed -n printing lines, piped only into each other, with no redirect but 2>&1 or into /dev/null, no command's output in its arguments ($(…) or backticks) and no variable set before a command; other commands may come before or after it with ; or &&, if none defines an alias or a function the read calls, exports a variable or sets one a command reads, such as PATH. Run the read in that form, or read the file with the Read tool, which can't write. To put it back as the last commit has it (after a `git revert --no-commit` or `git cherry-pick --no-commit` took entries out), run `git restore --staged --worktree .claude/approval-log.jsonl` in the same form, and commit in a command after it.",
@@ -112,16 +121,25 @@ for (const [re, why, text] of ALWAYS) {
   if (re.test(text)) block(`Blocked: ${why}\nCommand: ${cmd}`);
 }
 const packages = addedPackages(cmd);
-const approves = runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+approve\b`));
+// code-kit's own calls, read as its command line reads them (lib/args.mjs), inside `sh -c` and `eval`
+// too: the subcommand and every option as the program gets them, whatever their quoting or order.
+const kitCalls = codeKitCalls(cmd).map((c) => ({ ...c, ...readArgs(c.args) }));
+/** Whether a code-kit call runs `command`, its first word after it one of `subs` when given. */
+const kitRuns = (command, subs, also = () => true) =>
+  kitCalls.some((c) => c.command === command && (!subs || subs.includes(c.rest[0])) && also(c));
+// A call whose words the shell makes as it runs can't be read here, so it's refused: what it does
+// is decided by words nobody can see before it runs.
+if (kitCalls.some((c) => c.builds))
+  block(
+    `Blocked: write code-kit's arguments out in full, with no variables, command output, globs or xargs in them, so the hooks can read what the command does. Put a value with $ or a backtick in single quotes.\nCommand: ${cmd}`,
+  );
+const approves = kitRuns('approve');
 // Merging into a protected branch, and publishing what's merged to the remote's (MQ-6), are alike.
-const delegatedMerge = runs(
-  cmd,
-  new RegExp(String.raw`^${CODE_KIT}\s+(?:(?:queue\s+)?merge|publish)\b`),
-);
-const queues = runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+queue\s+(?:add|drop)\b`));
-const rulesOntoBase = runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+queue\s+rules\b`));
-const asks = runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+ask\b\s+(?!--json\b)\S`));
-const dropsRequests = runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+requests\s+drop\b`));
+const delegatedMerge = kitRuns('merge') || kitRuns('publish') || kitRuns('queue', ['merge']);
+const queues = kitRuns('queue', ['add', 'drop']);
+const rulesOntoBase = kitRuns('queue', ['rules']);
+const asks = kitCalls.some((c) => c.command === 'ask' && c.rest.length > 0);
+const dropsRequests = kitRuns('requests', ['drop']);
 const commits = runs(cmd, new RegExp(String.raw`^${GIT}commit(?![\w-])`));
 if (error) {
   if (commits) block(`Blocked: ${error}\nFix the config before committing.`);
@@ -219,14 +237,21 @@ if (approves && !leads)
     `Blocked: only the lead records or grants approvals. Write a short change request for the lead (what needs approving, and why), and stop.\nCommand: ${cmd}`,
   );
 // The pane's acts are the person's: no agent passes --person or --via, whatever its other permissions.
-if ((delegatedMerge && /\s--person\b/.test(cmd)) || (approves && /\s--via\b/.test(cmd)))
+// Read as the CLI reads them, so a quoted, joined (--via=pane) or reordered flag is the flag.
+if (
+  kitCalls.some(
+    (c) =>
+      ['approve', 'merge', 'publish', 'queue'].includes(c.command) &&
+      (c.options['--via'] !== undefined || c.flag('--person')),
+  )
+)
   block(
     `Blocked: merging or approving as the person is the person's own act, from the code-kit pane or their terminal. Ask them, and stop.\nCommand: ${cmd}`,
   );
 // ASK-2, CARD-7: answering as the person, or dismissing their request, is theirs, from the pane.
-if ((asks || dropsRequests) && /\s--via\b/.test(cmd))
+if (kitCalls.some((c) => c.options['--via'] !== undefined || c.flag('--person')))
   block(
-    `Blocked: answering a question or dismissing a request in the person's name is their own act, from the code-kit pane or their terminal. Ask them, and stop.\nCommand: ${cmd}`,
+    `Blocked: answering a question, dismissing a request or acting in any other way in the person's name (--via, --person) is their own act, from the code-kit pane or their terminal. Ask them, and stop.\nCommand: ${cmd}`,
   );
 // ASK-1: questions for the person, and taking back requests, go through the lead.
 if ((asks || dropsRequests) && !leads)
@@ -235,71 +260,71 @@ if ((asks || dropsRequests) && !leads)
   );
 // POINT-4: what the person points at is theirs, set from their own tool: an agent pointing would put
 // words in their message.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+point\s+(set|clear)\b`)))
+if (kitRuns('point', ['set', 'clear']))
   block(
     `Blocked: pointing at something for a session's next message is the person's own act, from their own tool. Name the id in what you write instead.\nCommand: ${cmd}`,
   );
 // REPORT-3: sending a report to code-kit's GitHub, under the person's account, or discarding it, is theirs.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+report\s+(send|discard)\b`)))
+if (kitRuns('report', ['send', 'discard']))
   block(
     `Blocked: sending a bug report to code-kit's GitHub, or discarding it, is the person's own act, from the code-kit pane or their terminal. Tell them it's drafted, and carry on.\nCommand: ${cmd}`,
   );
 // Pausing and resuming the lead loop is the person's, from the band or their terminal.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+loop\s+(pause|resume)\b`)))
+if (kitRuns('loop', ['pause', 'resume']))
   block(
     `Blocked: pausing or resuming the lead loop is the person's own act, from the code-kit band or their terminal. Ask them, and stop.\nCommand: ${cmd}`,
   );
 // LOOP-10, SESS-2: which session leads is recorded by code-kit's hooks and band, and choosing it is
 // the person's own act.
-if (
-  runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+loop\s+(lead|release)\b`)) ||
-  runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+sessions\s+(lead|beat|stream)\b`))
-)
+if (kitRuns('loop', ['lead', 'release']) || kitRuns('sessions', ['lead', 'beat', 'stream']))
   block(
     `Blocked: which session leads the project is recorded by code-kit, and choosing it is the person's own act (they type \`/code-kit:lead\`, with the stream in a project built as streams, or use Lead from here in the code-kit band). Carry on with your work.\nCommand: ${cmd}`,
   );
 // TEAM-9: handing someone's claim to someone else is the tech lead's own decision too.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+team\s+reassign\b`)))
+if (kitRuns('team', ['reassign']))
   block(
     `Blocked: reassigning a claim is the tech lead's own decision, from their terminal or the code-kit pane. Tell them who holds it, since when, and who you'd suggest, and stop.\nCommand: ${cmd}`,
   );
 // TEAM-5: agreeing or dropping an intent is the tech lead's own decision, from their terminal or the pane.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+intend\s+(agree|drop|duplicate)\b`)))
+if (kitRuns('intend', ['agree', 'drop', 'duplicate']))
   block(
     `Blocked: agreeing or dropping an intent is the tech lead's own decision, from their terminal or the code-kit pane. Tell them what you'd recommend and why, and stop.\nCommand: ${cmd}`,
   );
 // TEAM-13: setting the team up, or taking it out, rewrites the config: the lead's, once the person agrees.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+team\s+init\b.*\s--write\b`)) && !leads)
+if (kitRuns('team', ['init'], (c) => c.flag('--write')) && !leads)
   block(
     `Blocked: the team's setup is the lead's to write, once the person agrees (/code-kit:team-init). Tell the lead what you'd change, and stop.\nCommand: ${cmd}`,
   );
 // The harness settings are the person's to change, from the pane or their terminal.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+settings\s+set\b`)))
+if (kitRuns('settings', ['set']))
   block(
     `Blocked: changing the harness settings is the person's own act, from the code-kit pane (/harness) or their terminal. Tell them what you'd change and why, and stop.\nCommand: ${cmd}`,
   );
 // DUR-4: what an interrupted act came to is the lead's to record, which found out.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+reconcile\s+\S+.*\s--act\b`)) && !leads)
+if (
+  kitRuns('reconcile', null, (c) => c.rest.length > 0 && c.options['--act'] !== undefined) &&
+  !leads
+)
   block(
     `Blocked: recording what an interrupted act came to is the lead's, which checks what happened. Tell the lead what you know, and carry on.\nCommand: ${cmd}`,
   );
 // LEAN-6: releasing or pruning worktrees is the lead's, which knows which stories are still at work.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+worktrees\s+(?:release|prune)\b`)) && !leads)
+if (kitRuns('worktrees', ['release', 'prune']) && !leads)
   block(
     `Blocked: releasing worktrees is the lead's, which knows which stories are still at work. Finish your story and hand back.\nCommand: ${cmd}`,
   );
 // CLOUD-9: removing a cloud machine with work on it that isn't on the remote is the person's.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+cloud\s+down\b.*--discard\b`)))
+if (kitRuns('cloud', ['down'], (c) => c.flag('--discard')))
   block(
     `Blocked: removing the project's cloud machine with work on it that isn't on the remote is the person's own act, from their terminal. Tell them what \`cloud down\` said the machine holds, and carry on.\nCommand: ${cmd}`,
   );
 // LEAN-8: discarding a worktree's uncommitted changes is the person's, from the band, whoever asks.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+worktrees\s+discard\b`)))
+if (kitRuns('worktrees', ['discard']))
   block(
     `Blocked: discarding a worktree that still holds uncommitted changes is the person's own act, from the code-kit band. Tell them which worktree and what it holds, and carry on.\nCommand: ${cmd}`,
   );
 // ONB-8: code-kit's instructions are the lead's to bring up to date, like the rest of the kit.
-if (runs(cmd, new RegExp(String.raw`^${CODE_KIT}\s+instructions\b.*\s--write\b`)) && !leads)
+if (kitRuns('instructions', null, (c) => c.flag('--write')) && !leads)
   block(
     `Blocked: code-kit's instructions in CLAUDE.md and the agent files are the lead's to update. Tell the lead they're behind, and carry on.\nCommand: ${cmd}`,
   );
