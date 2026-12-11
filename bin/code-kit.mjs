@@ -3394,7 +3394,7 @@ code-kit ask withdraw <id> --reason "…"`;
 const POINT_USAGE = `code-kit point --session <id> [--json]       what the person points at in that session, with titles
 code-kit point set <kind>:<id>... --session <id> [--json]   set it from the person's own tool (at most five)
 code-kit point clear --session <id> [--json]
-  kinds: ${POINTING_KINDS.join(', ')}; a design state is design:<screen file>#<its place in the register's entry>`;
+  kinds: ${POINTING_KINDS.join(', ')}; a design state is design:<screen file>#<its place in the register's entry>[@ST-<n>|@base], the build it was drawn from`;
 
 // POINT-1: what the person points at in a session, set from their own tool and added
 // to that session's next message by the UserPromptSubmit hook. The hooks refuse `point set` and
