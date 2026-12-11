@@ -386,9 +386,55 @@ const WRAPPER = String.raw`(?:(?:npx|bunx|pnpx)(?:\s+-\S+)*\s+|(?:pnpm|yarn|bun)
 const SHELL_SCRIPT = /^(?:ba|z|da|k)?sh\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*c[a-zA-Z]*\s/;
 const SCRIPT_FLAG = /^-[a-zA-Z]*c[a-zA-Z]*$/;
 
+/**
+ * A command's words as the shell hands them to the program: quotes and backslashes taken off and the
+ * pieces of a word joined (`--"x"` is `--x`), each `{ value, dynamic }`. `dynamic` when the shell
+ * builds the word as it runs: a `$` or backtick outside single quotes, or a glob or brace outside any.
+ */
+export function shellWords(text) {
+  const words = [];
+  let word = null;
+  const end = () => {
+    if (word) words.push(word);
+    word = null;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (/\s/.test(c)) {
+      end();
+      continue;
+    }
+    word ??= { value: '', dynamic: false };
+    if (c === "'") {
+      const close = text.indexOf("'", i + 1);
+      const to = close < 0 ? text.length : close;
+      word.value += text.slice(i + 1, to);
+      i = to;
+    } else if (c === '"') {
+      let j = i + 1;
+      for (; j < text.length && text[j] !== '"'; j++) {
+        if (text[j] === '\\' && '$`"\\\n'.includes(text[j + 1] ?? '')) {
+          word.value += text[++j];
+          continue;
+        }
+        if (text[j] === '$' || text[j] === '`') word.dynamic = true;
+        word.value += text[j];
+      }
+      i = j;
+    } else if (c === '\\' && i + 1 < text.length) {
+      word.value += text[++i];
+    } else {
+      if ('$`*?[{'.includes(c)) word.dynamic = true;
+      word.value += c;
+    }
+  }
+  end();
+  return words;
+}
+
 /** The script a command hands a shell it starts (`sh -c '…'`) or `eval`, or null. */
 function scriptOf({ text, code }) {
-  const words = wordsOf(text);
+  const words = shellWords(text).map((w) => w.value);
   if (/^eval\s/.test(code)) return words.slice(1).join(' ');
   if (!SHELL_SCRIPT.test(code)) return null;
   const at = words.findIndex((w, i) => i > 0 && SCRIPT_FLAG.test(w));
@@ -411,6 +457,132 @@ export function runsNamed(cmd, pattern, depth = 0) {
     if (re.test(subject)) return true;
     const script = depth < 3 ? scriptOf(c) : null;
     return script !== null && runsNamed(script, pattern, depth + 1);
+  });
+}
+
+// What may come before code-kit's own program in a command: assignments, programs that run the command
+// they're given (each with its options), node, and package runners. The options that take a value say so.
+const LAUNCHERS = new Set([
+  'sudo',
+  'exec',
+  'time',
+  'command',
+  'nohup',
+  'env',
+  'nice',
+  'xargs',
+  'stdbuf',
+  'timeout',
+  'caffeinate',
+]);
+const RUNTIMES = new Set(['node', 'bun', 'deno', 'npx', 'pnpx', 'bunx']);
+const RUNNERS = /^(?:pnpm|yarn|bun|npm|uv|poetry|pipenv)$/;
+const RUNNER_VERBS = new Set(['exec', 'dlx', 'x', 'run']);
+const VALUED = new Set([
+  '-u',
+  '--unset',
+  '-C',
+  '--chdir',
+  '-n',
+  '-s',
+  '-k',
+  '--signal',
+  '--kill-after',
+  '-I',
+  '-L',
+  '-P',
+  '-E',
+  '-d',
+  '-a',
+  '-r',
+  '--require',
+  '--import',
+  '--loader',
+  '--experimental-loader',
+  '--conditions',
+  '--package',
+  '-g',
+  '-i',
+  '-o',
+]);
+// A word that hands what follows to a program to read as code (node -e, env -S): no call to read.
+const SCRIPTED = new Set(['-e', '--eval', '-p', '--print', '-S', '--split-string']);
+/** code-kit's own program: installed, its file by path, or the published package. */
+const PROGRAM = /(?:^|\/)code-kit(?:\.mjs)?$|^@warren-dean\/code-kit(?:@\S+)?$/;
+
+/** `$NAME` or `${NAME}` in `word`, given its value from the line's own assignment or the environment. */
+function expanded(word, cmd, env) {
+  return word.replace(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g, (all, a, b) => {
+    const name = a ?? b;
+    const set = [
+      ...String(cmd).matchAll(
+        new RegExp(
+          String.raw`(?:^|[\s;&|(])(?:export\s+)?${name}=(?:"([^"$\`]*)"|'([^']*)'|([^\s"'$\`;&|)]*))`,
+          'g',
+        ),
+      ),
+    ];
+    if (set.length === 1) return set[0][1] ?? set[0][2] ?? set[0][3];
+    return set.length === 0 && env[name] !== undefined ? env[name] : all;
+  });
+}
+
+/**
+ * Each call to code-kit's own command line that `cmd` makes, inside `sh -c` and `eval` too, as
+ * `{ text, args, builds }`: `args` its words after the program, as the program gets them, and `builds`
+ * whether the shell makes any of them as it runs (a variable, a command's output, a glob, words fed by
+ * xargs), so what the call does can't be read from the line. The program's own path may use a variable
+ * the line or the environment sets: agents run `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`.
+ */
+export function codeKitCalls(cmd, env = process.env, depth = 0) {
+  return commandsOf(cmd).flatMap((c) => {
+    const words = shellWords(c.text);
+    let i = 0;
+    let fed = false;
+    let scripted = false;
+    const options = () => {
+      while (i < words.length && words[i].value.startsWith('-') && words[i].value !== '--') {
+        if (SCRIPTED.has(words[i].value)) scripted = true;
+        i += VALUED.has(words[i].value) ? 2 : 1;
+      }
+      if (words[i]?.value === '--') i++;
+    };
+    for (;;) {
+      const w = words[i]?.value;
+      if (w === undefined) break;
+      if (/^[A-Za-z_]\w*=/.test(w)) i++;
+      // A launcher's own options, where commandsOf took the launcher itself off already.
+      else if (w.startsWith('-')) options();
+      else if (LAUNCHERS.has(w)) {
+        if (w === 'xargs') fed = true;
+        i++;
+        options();
+        if (w === 'timeout' && words[i]) i++; // its duration
+      } else if (RUNTIMES.has(w)) {
+        i++;
+        options();
+      } else if (RUNNERS.test(w) && RUNNER_VERBS.has(words[i + 1]?.value)) {
+        i += 2;
+        options();
+      } else break;
+    }
+    const program = words[i];
+    const named =
+      program &&
+      !scripted &&
+      PROGRAM.test(program.dynamic ? expanded(program.value, cmd, env) : program.value);
+    const after = words.slice(i + 1);
+    const own = named
+      ? [
+          {
+            text: c.text,
+            args: after.map((w) => w.value),
+            builds: fed || after.some((w) => w.dynamic),
+          },
+        ]
+      : [];
+    const script = depth < 3 ? scriptOf(c) : null;
+    return script === null ? own : [...own, ...codeKitCalls(script, env, depth + 1)];
   });
 }
 

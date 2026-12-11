@@ -3274,6 +3274,55 @@ test('CIC-2 what multiplies a workflow’s cost with a story per branch, each wi
   assert.match(f.fix, /release\/\*\*/);
 });
 
+test('CIC-2 a step that writes a contributor’s text into a shell command is an injection, before any cost', async () => {
+  const { workflowFindings, parseYaml } = await import('../hooks/lib/ci.mjs');
+  const { default: sprites } = await import('../hooks/lib/adapters/sprites.mjs');
+  const { machineWorkflow } = await import('../hooks/lib/cloudfacts.mjs');
+  const here = dirname(fileURLToPath(import.meta.url));
+  const filled = (text) =>
+    text.replace('{{code-kit version}}', '0.46.0').replace(/^\s*# \{\{init[\s\S]*?\}\}\n/m, '');
+  const kinds = (text) => workflowFindings('code-kit.yml', text, 'main').map((f) => f.kind);
+  // What 0.45.0's template printed: the branch name written into the verify command.
+  const old = filled(readFileSync(join(here, 'code-kit-workflow-0.45.0.yml'), 'utf8'));
+  assert.deepEqual(kinds(old), ['injection']);
+  const [f] = workflowFindings('code-kit.yml', old, 'main');
+  assert.match(f.what, /a step puts text a contributor controls \(such as the branch name\)/);
+  assert.match(f.fix, /HEAD_REF: \$\{\{ github\.head_ref \}\}/);
+  // This version's template: no expression in any step's run:, read-only, and nothing found.
+  const now = filled(readFileSync(join(here, '..', 'templates', 'github-workflow.yml'), 'utf8'));
+  const doc = parseYaml(now);
+  const runs = Object.values(doc.jobs).flatMap((j) => j.steps.map((s) => s.run).filter(Boolean));
+  assert.ok(runs.length && runs.every((r) => !r.includes('${{')), runs.join('\n'));
+  assert.deepEqual(doc.permissions, { contents: 'read' });
+  assert.ok(now.includes('--branch "$HEAD_REF"'));
+  assert.deepEqual(kinds(now), []);
+  // The cloud machine's workflow names its inputs only in run-name, name and env:, never in run:.
+  assert.ok(!kinds(machineWorkflow(sprites)).includes('injection'));
+  // Each kind of contributor text, and safe uses of the same names.
+  const step = (run, env = '') =>
+    `on:\n  pull_request:\nconcurrency:\n  group: x\n  cancel-in-progress: true\njobs:\n  a:\n    timeout-minutes: 5\n    steps:\n      - name: x\n${env}        run: ${run}\n`;
+  for (const expr of [
+    'github.head_ref',
+    'github.event.pull_request.title',
+    'github.event.pull_request.head.ref',
+    'github.event.issue.body',
+    'github.event.comment.body',
+    'github.event.head_commit.message',
+    'inputs.name',
+  ])
+    assert.deepEqual(kinds(step(`echo "\${{ ${expr} }}"`)), ['injection'], expr);
+  assert.deepEqual(kinds(step('echo "${{ github.base_ref }} ${{ github.sha }}"')), []);
+  assert.deepEqual(
+    kinds(step('echo "$T"', '        env:\n          T: ${{ github.event.pull_request.title }}\n')),
+    [],
+  );
+  const two = step('echo ${{ github.head_ref }}').replace(
+    '        run:',
+    '        run: echo ${{ inputs.a }}\n      - name: y\n        run:',
+  );
+  assert.match(workflowFindings('x.yml', two, 'main')[0].what, /^2 steps put/);
+});
+
 test('CIC-4 the runs summed by workflow and trigger, most minutes first, cancelled and failed counted', async () => {
   const { usageSummary } = await import('../hooks/lib/ci.mjs');
   const run = (name, event, minutes, conclusion = 'success') => ({
@@ -5913,4 +5962,69 @@ test("READ-6 a story's `since` is when it entered its state, or null", async () 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the CLI and the hooks read code-kit’s arguments alike: an option takes the next word, in the CLI’s order', async () => {
+  const { readArgs, OPTIONS } = await import('../hooks/lib/args.mjs');
+  const V = '--' + 'via';
+  const read = (...words) => readArgs(words);
+  // --reason is read before --via, so it takes the word; --why is read after, so --via goes first.
+  assert.equal(read('approve', 'kit', '--reason', V, 'pane').options[V], undefined);
+  assert.equal(read('approve', 'kit', '--reason', 'x', '--why', V, 'pane').options[V], 'pane');
+  assert.equal(read('approve', 'kit', `${V}=pane`).options[V], 'pane');
+  assert.equal(read('ask', 'answer', 'Q-3', '--', V).options[V], undefined);
+  assert.deepEqual(read('ask', 'answer', 'Q-3', '--', V).rest, ['answer', 'Q-3', V]);
+  assert.ok(read('merge', 'web/st-1', '--person').flag('--person'));
+  assert.ok(!read('merge', 'web/st-1', '--story', '--person').flag('--person'));
+  assert.deepEqual(read('queue', 'add', 'a', '--with', 'b', '--with', 'c').options['--with'], [
+    'b',
+    'c',
+  ]);
+  assert.equal(read('status', '--json').command, 'status');
+  // Every option the CLI takes is one the reader knows, in the same order.
+  const cli = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'code-kit.mjs'),
+    'utf8',
+  );
+  const taken = [...cli.matchAll(/option\('(--[a-z-]+)'\)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(taken)], OPTIONS);
+});
+
+test('a shell command’s code-kit calls, with their words as the program gets them', async () => {
+  const { codeKitCalls } = await import('../hooks/lib/shell.mjs');
+  const env = { CLAUDE_PLUGIN_ROOT: '/plugins/code-kit' };
+  const args = (cmd) => codeKitCalls(cmd, env).map((c) => c.args.join(' '));
+  assert.deepEqual(args('node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" status'), ['status']);
+  assert.deepEqual(args(`bash -c 'node x/code-kit.mjs loop pause' && code-kit next`), [
+    'loop pause',
+    'next',
+  ]);
+  assert.deepEqual(args('npx --yes @warren-dean/code-kit@0.45.0 "settings" s\\et a'), [
+    'settings set a',
+  ]);
+  assert.deepEqual(args('env -u CLAUDECODE timeout 30 node bin/code-kit.mjs loop pause'), [
+    'loop pause',
+  ]);
+  assert.deepEqual(args('CK=bin/code-kit.mjs; node "$CK" loop pause'), ['loop pause']);
+  assert.deepEqual(args('git commit -m "code-kit.mjs settings set"; rg code-kit approve'), []);
+  assert.deepEqual(args('node -e "x" bin/code-kit.mjs loop pause'), []);
+  const builds = (cmd) => codeKitCalls(cmd, env).map((c) => c.builds);
+  assert.deepEqual(builds(`code-kit approve kit --reason 'costs $40'`), [false]);
+  assert.deepEqual(builds('code-kit approve kit --reason "costs $40"'), [true]);
+  assert.deepEqual(builds('code-kit merge x $(echo y)'), [true]);
+  assert.deepEqual(builds('code-kit merge x --*'), [true]);
+  assert.deepEqual(builds('echo y | xargs code-kit merge'), [true]);
+});
+
+test('an approval in force is a plain file: a link to one is not', async () => {
+  const { approval } = await import('../hooks/lib/rules.mjs');
+  const { symlinkSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'ck-approval-'));
+  mkdirSync(join(dir, '.claude', 'approvals'), { recursive: true });
+  writeFileSync(join(dir, 'elsewhere'), 'a reason\n');
+  symlinkSync(join(dir, 'elsewhere'), join(dir, '.claude', 'approvals', 'kit'));
+  assert.equal(approval(dir, 'kit', { kind: 'lead' }), null);
+  writeFileSync(join(dir, '.claude', 'approvals', 'spec'), 'a reason\n');
+  assert.equal(approval(dir, 'spec', { kind: 'lead' })?.reason, 'a reason');
+  rmSync(dir, { recursive: true, force: true });
 });

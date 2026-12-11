@@ -6,6 +6,10 @@ name: code-kit
 on:
   pull_request:
 
+# Read-only: verify reads the branch and its base, and writes nothing to the repository.
+permissions:
+  contents: read
+
 concurrency:
   group: code-kit-${{ github.head_ref }}
   cancel-in-progress: true
@@ -23,8 +27,13 @@ jobs:
           node-version: 22
       # {{init replaces this line with the steps that install the project's dependencies, e.g.
       #   pnpm/action-setup and `pnpm install --frozen-lockfile`: a fix story's test is run without its fix (REG-1)}}
+      # Branch names reach the shell through env: and quoted, never written into the command, so a
+      # name can only ever be a name.
       - name: Verify
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: >
           npx --yes @warren-dean/code-kit@{{code-kit version}} verify --no-checks
-          --base origin/${{ github.base_ref }}
-          --branch ${{ github.head_ref }}
+          --base "origin/$BASE_REF"
+          --branch "$HEAD_REF"

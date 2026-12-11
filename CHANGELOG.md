@@ -2,6 +2,12 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## Unreleased
+
+- **The CI template passes branch names through environment variables.** code-kit's workflow wrote the pull request's branch name straight into its verify command; it now passes it through `env:` and quotes it, and the workflow asks for read-only access. Projects set up before this version keep their old `.github/workflows/code-kit.yml`: run `code-kit ci check`, which now names any workflow step that puts a branch name, title or other contributor text into a shell command (finding `injection`, shown first and in `next`), and apply its fix (approval ci).
+- **Acting as the person is read the way the command line reads it.** The hooks now read every code-kit call an agent makes with the same reader as the CLI, inside `sh -c` and `eval` too, so `--via` and `--person` are refused however they're quoted or ordered, and so are the person's own commands (`settings set`, `loop pause`, `point set` and the rest) however they're run. A code-kit call whose arguments the shell builds as it runs (a variable, `$(…)`, a glob, `xargs`) is refused with a note to write them out; put a reason with `$` in single quotes.
+- **Approvals named in pieces are refused, and an approval must be a plain file.** A command that names `.claude` and an `approvals/` path, however it gets there, is refused like one naming `.claude/approvals`; a link in the approvals folder is never in force.
+
 ## 0.45.0 (2026-12-10)
 
 - **More of the record in the read, for a tool's Team, Design and Review views.** `code-kit read --json` gives each lane its `line`, `layers`, `skills`, `proves`, `rules` and `approval`; a `reviewer` (the security reviewer's agent, or null); `reviews.evidence` (the screenshots the reviews recorded); each story's `specCheck` (its report's requirement table, or null); and each design entry's `approval` and `feedback` (always `[]`: code-kit records the person's words only with the approval). All come from files code-kit already owns, none is guessed, and `schema` stays 1 (added optional fields).
