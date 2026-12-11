@@ -2748,50 +2748,62 @@ test("LEAN-4 past compact.at the lead's context is compacted between turns, with
   expect(w.asked.filter((a) => /Compact/.test(a.question))).toEqual([]);
 });
 
-test('LOOP-3 an agent whose work is done is never nudged or restarted: it handed back, or its branch waits in the merge queue', async ($, on) => {
-  const w = project();
-  w.next = { step: 'wait', args: '', then: [] };
-  w.agents = [
-    { id: 'a1', type: 'web-engineer', description: 'ST-4 booking form', status: 'running' },
-  ];
-  const clock = await start($, on, w);
-  await clock.advance(2000);
-  // The agent hands its work back, but stays listed as running while it waits for messages.
-  await $.turn.complete({
-    turnId: 't-a1',
-    agentId: 'a1',
-    answer: 'ST-4 done.',
-    durationMs: 1,
-    isAborted: false,
-  } as any);
-  await clock.advance(11 * 60000);
-  expect(w.sent).toEqual([]);
-  expect(w.prompts).toEqual([]);
-  // Another, whose story's branch is in the merge queue, isn't stalled either.
-  w.agents = [
-    { id: 'a2', type: 'web-engineer', description: 'ST-4 booking form', status: 'running' },
-  ];
-  w.queue = [{ branch: 'web/st-4', passed: '2026-10-11T00:00:00Z', state: 'waiting' }];
-  await clock.advance(11 * 60000);
-  expect(w.sent).toEqual([]);
-  expect(w.prompts).toEqual([]);
-});
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  'LOOP-3 an agent whose work is done is never nudged or restarted: it handed back, or its branch waits in the merge queue',
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = project();
+    w.next = { step: 'wait', args: '', then: [] };
+    w.agents = [
+      { id: 'a1', type: 'web-engineer', description: 'ST-4 booking form', status: 'running' },
+    ];
+    const clock = await start($, on, w);
+    await clock.advance(2000);
+    // The agent hands its work back, but stays listed as running while it waits for messages.
+    await $.turn.complete({
+      turnId: 't-a1',
+      agentId: 'a1',
+      answer: 'ST-4 done.',
+      durationMs: 1,
+      isAborted: false,
+    } as any);
+    await clock.advance(11 * 60000);
+    expect(w.sent).toEqual([]);
+    expect(w.prompts).toEqual([]);
+    // Another, whose story's branch is in the merge queue, isn't stalled either.
+    w.agents = [
+      { id: 'a2', type: 'web-engineer', description: 'ST-4 booking form', status: 'running' },
+    ];
+    w.queue = [{ branch: 'web/st-4', passed: '2026-10-11T00:00:00Z', state: 'waiting' }];
+    await clock.advance(11 * 60000);
+    expect(w.sent).toEqual([]);
+    expect(w.prompts).toEqual([]);
+  },
+);
 
-test('LOOP-3 until the person has chosen how hands-off the loop is, a restart is offered, not taken', async ($, on) => {
-  const w = project();
-  (w.check as any).harnessSet = [];
-  w.next = { step: 'wait', args: '', then: [] };
-  w.agents = [
-    { id: 'a1', type: 'web-engineer', description: 'ST-4 booking form', status: 'running' },
-  ];
-  const clock = await start($, on, w);
-  await clock.advance(10 * 60000 + 4000);
-  expect(w.prompts).toEqual([]);
-  const band = await bandUi($);
-  expect(await band.find({ type: 'Text', text: /Next: Restart ST-4/ })).toBeDefined();
-  expect(await band.find({ key: 'band-keepGoing' })).toBeDefined();
-  await band.unmount();
-});
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  'LOOP-3 until the person has chosen how hands-off the loop is, a restart is offered, not taken',
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = project();
+    (w.check as any).harnessSet = [];
+    w.next = { step: 'wait', args: '', then: [] };
+    w.agents = [
+      { id: 'a1', type: 'web-engineer', description: 'ST-4 booking form', status: 'running' },
+    ];
+    const clock = await start($, on, w);
+    await clock.advance(10 * 60000 + 4000);
+    expect(w.prompts).toEqual([]);
+    const band = await bandUi($);
+    expect(await band.find({ type: 'Text', text: /Next: Restart ST-4/ })).toBeDefined();
+    expect(await band.find({ key: 'band-keepGoing' })).toBeDefined();
+    await band.unmount();
+  },
+);
 
 // It steps the clock through tens of minutes of the mod's 2-second refresh, each tick a real round of
 // stubbed CLI runs: about 1.5 to 3 seconds locally, and more on a shared CI runner.
@@ -3181,104 +3193,116 @@ test("LOOP-13 a review the lead's turn didn't move isn't prompted again while ot
   expect(w.prompts).toHaveLength(2);
 });
 
-test('LOOP-13 a story asked about again after waiting with nothing moving comes with how to hold it', async ($, on) => {
-  const w = project();
-  w.stories.push({
-    id: 'ST-160',
-    title: 'Content security policy',
-    lane: 'web',
-    state: 'in review',
-    branch: 'web/st-160',
-    waitingOn: [],
-  });
-  w.refs += ' p1 refs/heads/web/st-160\n';
-  w.next = { step: 'review', args: 'ST-160', then: [] };
-  w.sideReply = unread;
-  const clock = await start($, on, w);
-  await leadTurn($);
-  await settle(clock);
-  expect(w.prompts).toEqual(['Review ST-160: run /code-kit:review ST-160.']);
-  // The lead leaves it: it waits on a run next week, and nothing it watches moves.
-  await leadSays($, 't-2', 'ST-160 waits on a scheduled run; not reviewing it yet.');
-  await settle(clock);
-  expect(w.prompts).toHaveLength(1);
-  // Half an hour on, other lanes have committed, and it's asked about again.
-  await clock.advance(31 * 60_000);
-  w.refs += ' x1 refs/heads/core/st-1\n';
-  await leadTurn($, 't-3');
-  await settle(clock);
-  expect(w.prompts).toHaveLength(2);
-  expect(w.prompts[1]).toMatch(/^Review ST-160: run \/code-kit:review ST-160\. /);
-  expect(w.prompts[1]).toContain('defer ST-160 --reason');
-  // Once it moves, the prompt is the plain one again.
-  w.refs = w.refs.replace(' p1 refs/heads/web/st-160', ' p2 refs/heads/web/st-160');
-  await leadSays($, 't-4', 'ST-160 still waits.');
-  await settle(clock);
-  w.refs = w.refs.replace(' p2 refs/heads/web/st-160', ' p3 refs/heads/web/st-160');
-  await leadTurn($, 't-5');
-  await settle(clock);
-  expect(w.prompts.at(-1)).toBe('Review ST-160: run /code-kit:review ST-160.');
-});
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  'LOOP-13 a story asked about again after waiting with nothing moving comes with how to hold it',
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = project();
+    w.stories.push({
+      id: 'ST-160',
+      title: 'Content security policy',
+      lane: 'web',
+      state: 'in review',
+      branch: 'web/st-160',
+      waitingOn: [],
+    });
+    w.refs += ' p1 refs/heads/web/st-160\n';
+    w.next = { step: 'review', args: 'ST-160', then: [] };
+    w.sideReply = unread;
+    const clock = await start($, on, w);
+    await leadTurn($);
+    await settle(clock);
+    expect(w.prompts).toEqual(['Review ST-160: run /code-kit:review ST-160.']);
+    // The lead leaves it: it waits on a run next week, and nothing it watches moves.
+    await leadSays($, 't-2', 'ST-160 waits on a scheduled run; not reviewing it yet.');
+    await settle(clock);
+    expect(w.prompts).toHaveLength(1);
+    // Half an hour on, other lanes have committed, and it's asked about again.
+    await clock.advance(31 * 60_000);
+    w.refs += ' x1 refs/heads/core/st-1\n';
+    await leadTurn($, 't-3');
+    await settle(clock);
+    expect(w.prompts).toHaveLength(2);
+    expect(w.prompts[1]).toMatch(/^Review ST-160: run \/code-kit:review ST-160\. /);
+    expect(w.prompts[1]).toContain('defer ST-160 --reason');
+    // Once it moves, the prompt is the plain one again.
+    w.refs = w.refs.replace(' p1 refs/heads/web/st-160', ' p2 refs/heads/web/st-160');
+    await leadSays($, 't-4', 'ST-160 still waits.');
+    await settle(clock);
+    w.refs = w.refs.replace(' p2 refs/heads/web/st-160', ' p3 refs/heads/web/st-160');
+    await leadTurn($, 't-5');
+    await settle(clock);
+    expect(w.prompts.at(-1)).toBe('Review ST-160: run /code-kit:review ST-160.');
+  },
+);
 
 /** LOOP-17: the check's reading of a step against the project. */
 const checked = (o: any) => ({ isAnswered: true, text: JSON.stringify(o), usage: null });
 
-test('LOOP-16 the person talking with the lead about something else holds the loop until they have been quiet', async ($, on) => {
-  const w = project();
-  w.next = { step: 'merge', args: 'lead/st-1', then: [] };
-  const merges = () => w.prompts.filter((p: string) => p.startsWith('Merge lead/st-1'));
-  const clock = await start($, on, w);
-  // Mid-build, the person asks the lead something that isn't the build.
-  w.sideReply = outcome({ outcome: 'done', talk: 'conversation' });
-  await personSays($, 'Which model does the web lane run on?');
-  await leadSays($, 't-1', 'The web lane runs on Sonnet.');
-  await settle(clock);
-  expect(merges()).toEqual([]);
-  // The reading of the reply was told what the person said.
-  expect(w.sideAsks.some((a: any) => /Which model does the web lane run on\?/.test(a.prompt))).toBe(
-    true,
-  );
-  const ui = await bandUi($);
-  expect(
-    await ui.find({
-      type: 'Text',
-      text: "You're talking with the lead: the loop waits until you've been quiet for 10 minutes",
-    }),
-  ).toBeDefined();
-  await ui.unmount();
-  // Nine minutes on, still nothing; past ten, the step is prompted.
-  await clock.advance(9 * 60_000);
-  await settle(clock);
-  expect(merges()).toEqual([]);
-  await clock.advance(2 * 60_000);
-  await settle(clock);
-  expect(merges()).toHaveLength(1);
-  // Asking the lead to carry on with the build holds nothing: the next step is prompted at once.
-  w.next = { step: 'decide', args: '1', then: [] };
-  w.sideReply = outcome({ outcome: 'done', talk: 'build' });
-  await personSays($, 'Carry on with the build.');
-  await leadSays($, 't-3', 'Carrying on.');
-  await settle(clock);
-  expect(w.prompts.at(-1)).toMatch(/Run \/code-kit:decide 1\.$/);
-  // The lead takes it; then the person talks again, a new step comes due meanwhile, and Carry on in
-  // the band lets the loop go on at once.
-  w.sideReply = outcome({ outcome: 'done' });
-  await leadSays($, 't-3b', 'Decided request 1.');
-  await settle(clock);
-  w.sideReply = outcome({ outcome: 'done', talk: 'conversation' });
-  await personSays($, 'What does the Trail show?');
-  await leadSays($, 't-4', 'Each requirement and its tests.');
-  await settle(clock);
-  w.next = { step: 'dispatch', args: 'ST-9', then: [] };
-  w.refs += ' d1 refs/heads/core/st-2\n';
-  await clock.advance(4000);
-  await settle(clock);
-  expect(w.prompts.at(-1)).toBe('What does the Trail show?');
-  const band = await bandUi($);
-  await press($, 'band-carryOn');
-  await band.unmount();
-  expect(w.prompts.at(-1)).toBe('Dispatch ST-9: run /code-kit:dispatch ST-9.');
-});
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  'LOOP-16 the person talking with the lead about something else holds the loop until they have been quiet',
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = project();
+    w.next = { step: 'merge', args: 'lead/st-1', then: [] };
+    const merges = () => w.prompts.filter((p: string) => p.startsWith('Merge lead/st-1'));
+    const clock = await start($, on, w);
+    // Mid-build, the person asks the lead something that isn't the build.
+    w.sideReply = outcome({ outcome: 'done', talk: 'conversation' });
+    await personSays($, 'Which model does the web lane run on?');
+    await leadSays($, 't-1', 'The web lane runs on Sonnet.');
+    await settle(clock);
+    expect(merges()).toEqual([]);
+    // The reading of the reply was told what the person said.
+    expect(
+      w.sideAsks.some((a: any) => /Which model does the web lane run on\?/.test(a.prompt)),
+    ).toBe(true);
+    const ui = await bandUi($);
+    expect(
+      await ui.find({
+        type: 'Text',
+        text: "You're talking with the lead: the loop waits until you've been quiet for 10 minutes",
+      }),
+    ).toBeDefined();
+    await ui.unmount();
+    // Nine minutes on, still nothing; past ten, the step is prompted.
+    await clock.advance(9 * 60_000);
+    await settle(clock);
+    expect(merges()).toEqual([]);
+    await clock.advance(2 * 60_000);
+    await settle(clock);
+    expect(merges()).toHaveLength(1);
+    // Asking the lead to carry on with the build holds nothing: the next step is prompted at once.
+    w.next = { step: 'decide', args: '1', then: [] };
+    w.sideReply = outcome({ outcome: 'done', talk: 'build' });
+    await personSays($, 'Carry on with the build.');
+    await leadSays($, 't-3', 'Carrying on.');
+    await settle(clock);
+    expect(w.prompts.at(-1)).toMatch(/Run \/code-kit:decide 1\.$/);
+    // The lead takes it; then the person talks again, a new step comes due meanwhile, and Carry on in
+    // the band lets the loop go on at once.
+    w.sideReply = outcome({ outcome: 'done' });
+    await leadSays($, 't-3b', 'Decided request 1.');
+    await settle(clock);
+    w.sideReply = outcome({ outcome: 'done', talk: 'conversation' });
+    await personSays($, 'What does the Trail show?');
+    await leadSays($, 't-4', 'Each requirement and its tests.');
+    await settle(clock);
+    w.next = { step: 'dispatch', args: 'ST-9', then: [] };
+    w.refs += ' d1 refs/heads/core/st-2\n';
+    await clock.advance(4000);
+    await settle(clock);
+    expect(w.prompts.at(-1)).toBe('What does the Trail show?');
+    const band = await bandUi($);
+    await press($, 'band-carryOn');
+    await band.unmount();
+    expect(w.prompts.at(-1)).toBe('Dispatch ST-9: run /code-kit:dispatch ST-9.');
+  },
+);
 
 test('LOOP-17 a merge the lead said waits stays held when the person speaks and lanes commit, until the check finds it due', async ($, on) => {
   const w = project();
@@ -3372,68 +3396,83 @@ async function failedTurn($: any, id: string, answer = "You've hit your weekly l
   } as any);
 }
 
-test("LOOP-14 a lead turn that ends on Claude's usage limit holds the loop until the limit resets", async ($, on) => {
-  const w = project();
-  w.next = { step: 'merge', args: 'lead/st-1', then: [] };
-  const clock = await start($, on, w);
-  await leadTurn($);
-  await settle(clock);
-  expect(w.prompts).toEqual([expect.stringMatching(/^Merge lead\/st-1/)]);
-  // The weekly window is used up, resetting in half an hour, and the next turn fails on it.
-  const resets = clock.now() + 30 * 60 * 1000;
-  w.limits = [
-    { kind: 'five_hour', percentUsed: 40 },
-    { kind: 'seven_day', percentUsed: 100, resetsAt: new Date(resets).toISOString() },
-  ];
-  w.next = { step: 'decide', args: '1', then: [] };
-  await failedTurn($, 't-2');
-  await settle(clock);
-  // Steps change and the project moves, and still nothing is prompted, past the 5 minutes an error waits.
-  for (let i = 0; i < 4; i++) {
-    w.refs += ` h${i} refs/heads/core/st-${i}\n`;
-    w.next =
-      i % 2
-        ? { step: 'decide', args: '1', then: [] }
-        : { step: 'merge', args: 'lead/st-1', then: [] };
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  "LOOP-14 a lead turn that ends on Claude's usage limit holds the loop until the limit resets",
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = project();
+    w.next = { step: 'merge', args: 'lead/st-1', then: [] };
+    const clock = await start($, on, w);
+    await leadTurn($);
+    await settle(clock);
+    expect(w.prompts).toEqual([expect.stringMatching(/^Merge lead\/st-1/)]);
+    // The weekly window is used up, resetting in half an hour, and the next turn fails on it.
+    const resets = clock.now() + 30 * 60 * 1000;
+    w.limits = [
+      { kind: 'five_hour', percentUsed: 40 },
+      { kind: 'seven_day', percentUsed: 100, resetsAt: new Date(resets).toISOString() },
+    ];
+    w.next = { step: 'decide', args: '1', then: [] };
+    await failedTurn($, 't-2');
+    await settle(clock);
+    // Steps change and the project moves, and still nothing is prompted, past the 5 minutes an error waits.
+    for (let i = 0; i < 4; i++) {
+      w.refs += ` h${i} refs/heads/core/st-${i}\n`;
+      w.next =
+        i % 2
+          ? { step: 'decide', args: '1', then: [] }
+          : { step: 'merge', args: 'lead/st-1', then: [] };
+      await clock.advance(6 * 60 * 1000);
+      await settle(clock);
+    }
+    expect(w.prompts).toHaveLength(1);
+    const ui = await bandUi($);
+    expect(
+      await ui.find({
+        type: 'Text',
+        text: /Claude's usage limit is reached: the loop waits until/,
+      }),
+    ).toBeDefined();
+    await ui.unmount();
+    // Past the reset, the loop takes its next step.
+    await clock.advance(7 * 60 * 1000);
+    await settle(clock);
+    expect(w.prompts).toHaveLength(2);
+  },
+);
+
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  'LOOP-14 with no window used up, the loop tries again after 5 minutes, then 10; the person speaking ends the hold',
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = project();
+    w.next = { step: 'merge', args: 'lead/st-1', then: [] };
+    const clock = await start($, on, w);
+    await failedTurn($, 't-1', 'API Error: 529 overloaded');
+    await settle(clock);
+    await clock.advance(4 * 60 * 1000);
+    await settle(clock);
+    expect(w.prompts).toEqual([]);
+    await clock.advance(2 * 60 * 1000);
+    await settle(clock);
+    expect(w.prompts).toHaveLength(1);
+    // It fails again: ten minutes this time.
+    await failedTurn($, 't-2', 'API Error: 529 overloaded');
+    await settle(clock);
     await clock.advance(6 * 60 * 1000);
     await settle(clock);
-  }
-  expect(w.prompts).toHaveLength(1);
-  const ui = await bandUi($);
-  expect(
-    await ui.find({ type: 'Text', text: /Claude's usage limit is reached: the loop waits until/ }),
-  ).toBeDefined();
-  await ui.unmount();
-  // Past the reset, the loop takes its next step.
-  await clock.advance(7 * 60 * 1000);
-  await settle(clock);
-  expect(w.prompts).toHaveLength(2);
-});
-
-test('LOOP-14 with no window used up, the loop tries again after 5 minutes, then 10; the person speaking ends the hold', async ($, on) => {
-  const w = project();
-  w.next = { step: 'merge', args: 'lead/st-1', then: [] };
-  const clock = await start($, on, w);
-  await failedTurn($, 't-1', 'API Error: 529 overloaded');
-  await settle(clock);
-  await clock.advance(4 * 60 * 1000);
-  await settle(clock);
-  expect(w.prompts).toEqual([]);
-  await clock.advance(2 * 60 * 1000);
-  await settle(clock);
-  expect(w.prompts).toHaveLength(1);
-  // It fails again: ten minutes this time.
-  await failedTurn($, 't-2', 'API Error: 529 overloaded');
-  await settle(clock);
-  await clock.advance(6 * 60 * 1000);
-  await settle(clock);
-  expect(w.prompts).toHaveLength(1);
-  // The person types to the lead, and that turn answers: the loop goes on after it.
-  await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' } } as any);
-  await leadTurn($, 't-3');
-  await settle(clock);
-  expect(w.prompts.filter((p: string) => p.startsWith('Merge lead/st-1'))).toHaveLength(2);
-});
+    expect(w.prompts).toHaveLength(1);
+    // The person types to the lead, and that turn answers: the loop goes on after it.
+    await $.prompt.submit({ text: 'carry on', origin: { kind: 'composer' } } as any);
+    await leadTurn($, 't-3');
+    await settle(clock);
+    expect(w.prompts.filter((p: string) => p.startsWith('Merge lead/st-1'))).toHaveLength(2);
+  },
+);
 
 test('LOOP-14 steps taken in turn are each prompted once while the project stands still', async ($, on) => {
   const w = project();
@@ -3976,16 +4015,22 @@ test("REVW-3 and REVW-4 the reviewer's findings, a failed verify as a blocker, g
   await ui.unmount();
 });
 
-test("REVW-1 a reviewer that hasn't reported in 15 minutes is passed over: the lead reviews without it", async ($, on) => {
-  const w = reviewing();
-  const clock = await start($, on, w);
-  await leadTurn($);
-  await settle(clock);
-  await clock.advance(15 * 60000 + 2000);
-  await leadTurn($, 't-2');
-  await settle(clock);
-  expect(w.prompts[1]).toMatch(/didn't report: no report within 15 minutes\. Review it yourself/);
-});
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  "REVW-1 a reviewer that hasn't reported in 15 minutes is passed over: the lead reviews without it",
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = reviewing();
+    const clock = await start($, on, w);
+    await leadTurn($);
+    await settle(clock);
+    await clock.advance(15 * 60000 + 2000);
+    await leadTurn($, 't-2');
+    await settle(clock);
+    expect(w.prompts[1]).toMatch(/didn't report: no report within 15 minutes\. Review it yourself/);
+  },
+);
 
 test('REVW-1 a branch that moves gets a new review', async ($, on) => {
   const w = reviewing();
@@ -5552,18 +5597,24 @@ test("with a live provider (the hub), the band says when it fell back to GitHub,
   await ui.unmount();
 });
 
-test('TEAM-12 with a board, the mod syncs it in the background, at most every 10 minutes', async ($, on) => {
-  const w = project();
-  w.team = teamOf('sam');
-  (w.check as any).team = { techLead: 'alex', board: { owner: 'o', number: 3 } };
-  const clock = await start($, on, w);
-  const syncs = () => w.acts.filter((a) => a[0] === 'team' && a[1] === 'board').length;
-  expect(syncs()).toBe(1);
-  await clock.advance(60000);
-  expect(syncs()).toBe(1);
-  await clock.advance(10 * 60000);
-  expect(syncs()).toBe(2);
-});
+// It steps the clock through minutes of the mod's 2-second refresh, each tick a real round of stubbed
+// CLI runs: a second or more locally, and more on a shared CI runner.
+test(
+  'TEAM-12 with a board, the mod syncs it in the background, at most every 10 minutes',
+  { timeoutMs: 30000 },
+  async ($, on) => {
+    const w = project();
+    w.team = teamOf('sam');
+    (w.check as any).team = { techLead: 'alex', board: { owner: 'o', number: 3 } };
+    const clock = await start($, on, w);
+    const syncs = () => w.acts.filter((a) => a[0] === 'team' && a[1] === 'board').length;
+    expect(syncs()).toBe(1);
+    await clock.advance(60000);
+    expect(syncs()).toBe(1);
+    await clock.advance(10 * 60000);
+    expect(syncs()).toBe(2);
+  },
+);
 
 test('HUBR-6 with a hosted provider, the mod sends the session agents and token use every 30 seconds', async ($, on) => {
   const w = project();
