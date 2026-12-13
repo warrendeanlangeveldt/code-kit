@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>code-kit v2 spec map</title>
-<meta name="claude:search" content="A spec map for code-kit v2, a proposed major version that makes the core provider-neutral while keeping the product led by Claude. It shows a C4 container diagram, the path one Codex lane's edit takes through its adapter, a table of the new specs and the existing specs they change, and a roadmap by phase. Also called an architecture overview or roadmap.">
+<title>code-kit 1.0 spec map</title>
+<meta name="claude:search" content="A spec map for code-kit 1.0, a proposed major version that makes the core provider-neutral while keeping the product led by Claude. It shows a C4 container diagram, the path one Codex lane's edit takes through its adapter, a table of the new specs and the existing specs they change, and a roadmap by phase. Also called an architecture overview or roadmap.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -41,12 +41,12 @@ td:first-child{white-space:nowrap;font-weight:600}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header><div>
-<h1>code-kit v2: a <mark>provider-neutral core</mark>, still led by Claude</h1>
+<h1>code-kit 1.0: a <mark>provider-neutral core</mark>, still led by Claude</h1>
 <p>The records, rules and gates stop belonging to any one agent tool. They move to a <code>.code-kit/</code> folder, and each tool plugs in through an adapter. Claude Code keeps the lead, the loop, the pane and the skills. Codex runs lanes beside Claude's, so a backlog gets OpenAI's capacity on top of Anthropic's.</p>
 <p class="small">A proposal drawn on 13 December 2026. The spec numbers continue from spec 35. Nothing here is built yet.</p>
 </div></header>
 <main>
-<nav class="scroll"><a href="#shape">The shape</a><a href="#call">One edit</a><a href="#specs">The specs</a><a href="#phases">Phases</a><a href="#v1">v1 specs it changes</a><a href="#open">Open questions</a></nav>
+<nav class="scroll"><a href="#shape">The shape</a><a href="#call">One edit</a><a href="#specs">The specs</a><a href="#phases">Phases</a><a href="#v1">Existing specs it changes</a><a href="#open">Open questions</a></nav>
 
 <h2 id="shape">One record, many agent tools</h2>
 <ul class="points">
@@ -57,10 +57,10 @@ td:first-child{white-space:nowrap;font-weight:600}
 </ul>
 <figure>
 <div class="d">
-<svg viewBox="0 0 740 724" role="img" aria-label="Container diagram of code-kit v2: the lead and CLI use provider-neutral rules that record into .code-kit; Claude Code and Codex each reach the rules through their own adapter." xmlns="http://www.w3.org/2000/svg" font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif">
+<svg viewBox="0 0 740 724" role="img" aria-label="Container diagram of code-kit 1.0: the lead and CLI use provider-neutral rules that record into .code-kit; Claude Code and Codex each reach the rules through their own adapter." xmlns="http://www.w3.org/2000/svg" font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif">
   <defs><marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 9 5 L 0 9 z" fill="#475569"/></marker></defs>
   <rect x="0" y="0" width="740" height="724" fill="#ffffff"/>
-  <text x="20" y="26" font-size="12" font-weight="700" fill="#0f172a">Container diagram · code-kit v2</text>
+  <text x="20" y="26" font-size="12" font-weight="700" fill="#0f172a">Container diagram · code-kit 1.0</text>
 
   <circle cx="110" cy="52" r="11" fill="#eef2f7" stroke="#475569" stroke-width="1.3"/>
   <rect x="30" y="64" width="160" height="70" rx="14" fill="#eef2f7" stroke="#475569" stroke-width="1.3"/>
@@ -70,7 +70,7 @@ td:first-child{white-space:nowrap;font-weight:600}
   <text x="110" y="126" text-anchor="middle" font-size="8.5" fill="#475569">approves.</text>
 
   <rect x="20" y="160" width="540" height="388" rx="8" fill="none" stroke="#0d9488" stroke-dasharray="5 4" stroke-width="1.2"/>
-  <text x="32" y="538" font-size="10.5" font-weight="600" fill="#0d9488">code-kit v2 <tspan font-size="8.5" font-weight="400" fill="#64748b">[Software System]</tspan></text>
+  <text x="32" y="538" font-size="10.5" font-weight="600" fill="#0d9488">code-kit 1.0 <tspan font-size="8.5" font-weight="400" fill="#64748b">[Software System]</tspan></text>
 
   <rect x="36" y="176" width="148" height="88" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
   <text x="110" y="202" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Lead</text>
@@ -197,7 +197,7 @@ td:first-child{white-space:nowrap;font-weight:600}
   <rect x="356" y="690" width="16" height="10" rx="2" fill="none" stroke="#0d9488" stroke-width="1.2" stroke-dasharray="3 2"/>
   <text x="377" y="699" font-size="8.5" fill="#475569">System boundary</text>
   <rect x="460" y="690" width="16" height="10" rx="2" fill="#fff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <text x="481" y="699" font-size="8.5" fill="#475569">Later, not in 2.0.0</text>
+  <text x="481" y="699" font-size="8.5" fill="#475569">Later, not in 1.0.0</text>
   <text x="20" y="716" font-size="8.5" fill="#475569">Arrows: who calls or reads whom; label = what it does [how]. Rules and .code-kit/ are drawn heavier: they are the shared core.</text>
 </svg>
 </div>
@@ -253,28 +253,28 @@ td:first-child{white-space:nowrap;font-weight:600}
   <text x="20" y="222" font-size="10" fill="#64748b">Only the adapter knows how a tool asks.</text>
 </svg>
 </div>
-<figcaption>Steps 3 and 4 are code-kit today. Steps 1 and 2 are new in v2, and a Claude lane takes the same path through its own adapter.</figcaption>
+<figcaption>Steps 3 and 4 are code-kit today. Steps 1 and 2 are new in 1.0, and a Claude lane takes the same path through its own adapter.</figcaption>
 </figure>
 
 <h2 id="specs">Nine specs, numbered from 36</h2>
 <div class="scroll">
 <table class="stack">
-<thead><tr><th>Spec</th><th>What it adds</th><th>v1 specs it changes</th><th>Phase</th></tr></thead>
+<thead><tr><th>Spec</th><th>What it adds</th><th>Existing specs it changes</th><th>Phase</th></tr></thead>
 <tbody id="specrows"></tbody>
 </table>
 </div>
 
-<h2 id="phases">Phases, and where 2.0.0 lands</h2>
-<p>Each phase is released only when it's complete. Phase 1 changes nothing a user can see beyond the folder move, so 2.0.0 waits for Codex lanes working end to end.</p>
+<h2 id="phases">Phases, and where 1.0.0 lands</h2>
+<p>Each phase is released only when it's complete. Phase 1 changes nothing a user can see beyond the folder move, so 1.0.0 waits for Codex lanes working end to end.</p>
 <figure>
 <div class="d">
-<svg viewBox="0 0 740 512" role="img" aria-label="Roadmap: phase 1 the neutral core (specs 36 to 38), phase 2 Codex lanes (39, 40), phase 3 mixed lanes (41 to 43), release 2.0.0, then cloud for every tool and the Studio as lead." xmlns="http://www.w3.org/2000/svg" font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif">
+<svg viewBox="0 0 740 512" role="img" aria-label="Roadmap: phase 1 the neutral core (specs 36 to 38), phase 2 Codex lanes (39, 40), phase 3 mixed lanes (41 to 43), release 1.0.0, then cloud for every tool and the Studio as lead." xmlns="http://www.w3.org/2000/svg" font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif">
   <rect x="0" y="0" width="740" height="512" fill="#ffffff"/>
-  <text x="20" y="24" font-size="12" font-weight="700" fill="#0f172a">Phases · code-kit v2 specs</text>
+  <text x="20" y="24" font-size="12" font-weight="700" fill="#0f172a">Phases · code-kit 1.0 specs</text>
   <text x="204" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">Phase 1 · neutral core</text>
   <text x="352" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">Phase 2 · Codex lanes</text>
   <text x="500" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">Phase 3 · mixed lanes</text>
-  <text x="647" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">After 2.0.0</text>
+  <text x="647" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">After 1.0.0</text>
   <line x1="278" y1="58" x2="278" y2="460" stroke="#e2e8f0"/>
   <line x1="426" y1="58" x2="426" y2="460" stroke="#e2e8f0"/>
   <line x1="574" y1="58" x2="574" y2="460" stroke="#e2e8f0"/>
@@ -283,16 +283,16 @@ td:first-child{white-space:nowrap;font-weight:600}
   <rect x="272" y="462" width="12" height="12" transform="rotate(45 278 468)" fill="#0d9488"/>
   <text x="278" y="492" text-anchor="middle" font-size="9" fill="#64748b">Codex spike answers</text>
   <rect x="568" y="462" width="12" height="12" transform="rotate(45 574 468)" fill="#0d9488"/>
-  <text x="574" y="492" text-anchor="middle" font-size="9" fill="#64748b">2.0.0 released</text>
+  <text x="574" y="492" text-anchor="middle" font-size="9" fill="#64748b">1.0.0 released</text>
 </svg>
 </div>
 <figcaption>Phase 1 is the groundwork every later phase stands on. The spike is a few hours at the start of phase 2 and settles how Codex's hooks behave before spec 39 is written in full.</figcaption>
 </figure>
 
-<h2 id="v1">The v1 specs that change</h2>
+<h2 id="v1">The existing specs that change</h2>
 <div class="scroll">
 <table class="stack">
-<thead><tr><th>v1 spec</th><th>What changes in v2</th></tr></thead>
+<thead><tr><th>Spec</th><th>What changes in 1.0</th></tr></thead>
 <tbody id="v1rows"></tbody>
 </table>
 </div>
@@ -306,14 +306,14 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const code = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 const specs = [
   ['36 · The project\'s own folder', 'Config, state, approvals and lane worktrees move to `.code-kit/`. `.claude/` and `.codex/` keep only wiring. Hooks protect the new paths as they protect the old ones.', '03, 17, 20, 26, 31', '1'],
-  ['37 · Moving a project to v2', '`code-kit migrate`: a dry run listing every move, a refusal while lanes run or work isn\'t on the remote, one commit, and each tool\'s wiring regenerated. v2 reads the old layout for one release.', '17, 21, 32', '1'],
+  ['37 · Moving a project to 1.0', '`code-kit migrate`: a dry run listing every move, a refusal while lanes run or work isn\'t on the remote, one commit, and each tool\'s wiring regenerated. 1.0 reads the old layout for one release.', '17, 21, 32', '1'],
   ['38 · Agent tools as adapters', 'The hook protocol: an adapter reads its tool\'s call, asks the rules, and answers in that tool\'s form. Claude Code\'s becomes the first adapter, and the rules stop reading hook input themselves.', '04, 26, every hook', '1'],
   ['39 · Codex lanes', 'The Codex adapter: `apply_patch` split per file, Bash as today, a lane started with `codex exec` in its worktree, and hand-back when it stops. Starts with the spike.', '05, 23, 26', '2'],
   ['40 · Instructions for every tool', '`AGENTS.md` and `.codex/` rendered from the same templates as `CLAUDE.md` and the lane agents. A session with no code-kit hooks wired is refused, not warned.', '17 (ONB-8)', '2'],
   ['41 · The tool for each story', 'The scheduler picks Claude or Codex for a story from its size, the lane\'s setting and which provider has headroom, as it picks a model today.', '05, 23 (SCHED-3)', '3'],
   ['42 · Hand-over across tools', 'A story started on one model and finished on the other, through the event log and the hand-over brief. The brief says what the earlier tool did.', '26', '3'],
   ['43 · Capacity and cost per provider', 'Each provider\'s usage limit and reset, and its cost in the register, so the loop moves work to whichever has room when one runs out.', '08, 29', '3'],
-  ['44 · Cloud machines for every tool', 'The Codex sign-in on the machine, and a Sprite per stream lead on Sprites 2 (forks of the project\'s checkpoint).', '31, 32', 'After 2.0.0'],
+  ['44 · Cloud machines for every tool', 'The Codex sign-in on the machine, and a Sprite per stream lead on Sprites 2 (forks of the project\'s checkpoint).', '31, 32', 'After 1.0.0'],
 ];
 document.getElementById('specrows').innerHTML = specs.map(([s, w, c, p]) => `<tr><td>${esc(s)}</td><td>${code(w)}</td><td>${esc(c)}</td><td>${esc(p)}</td></tr>`).join('');
 
@@ -334,7 +334,6 @@ const v1 = [
 document.getElementById('v1rows').innerHTML = v1.map(([s, w]) => `<tr><td>${esc(s)}</td><td>${code(w)}</td></tr>`).join('');
 
 const open = [
-  ['Is 2.0.0 the right number?', 'code-kit is at 0.46. Going straight to 2.0.0 matches the name "v2". 1.0.0 is the semver step.'],
   ['What does the spike find?', 'What Codex\'s `apply_patch` hook call contains, whether a refusal reaches the model, and how `codex exec` ends. Spec 39 waits on it.'],
   ['Worktrees outside .claude/', 'Claude Code puts its own agent worktrees in `.claude/worktrees`. Check that lane worktrees under `.code-kit/` work for its sub-agents.'],
   ['Sprites 2', 'In beta, Virginia only, on its own API. Spec 44 waits until it is generally available or a project needs it.'],
