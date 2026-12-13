@@ -373,3 +373,106 @@ Refusals tell a lane what the lead decides, with no command for the person; `req
 **Status:** done
 
 Lanes write their full report to `.claude/state/reports/<branch>.md` and hand back a few lines, required by the stop hook; the lane template stops progress messages; the review, dispatch and decide skills read the report when they need it; `harness.compact.milestone` compacts the lead's context when a milestone finishes, asked by default.
+
+## Milestone 9: code-kit 1.0, phase 1: a neutral record and adapters
+
+Specs 36 to 38. The same in both 1.0 maps (`docs/code-kit-1.0-spec-map.html`, `docs/code-kit-1.0-spec-map-any-lead.html`). The record moves first behind one module of paths, then the hooks go through adapters, then the migration, which needs both.
+
+### ST-39 One module names every record path
+
+**Lane:** lead
+**Requirements:** DIR-2
+**Depends on:** none
+**Size:** medium
+**Slice:** The project's own folder
+**Status:** todo
+
+Every path under `.claude/` that the record uses comes from one module, for the old layout only so far; nothing else spells one. The units test that searches for literal paths. No behaviour changes: `npm test` passes unchanged.
+
+### ST-40 The record in `.code-kit/`, and the old layout beside it
+
+**Lane:** lead
+**Requirements:** DIR-1, DIR-3, DIR-5, DIR-6, DIR-7
+**Depends on:** ST-39
+**Size:** large
+**Slice:** The project's own folder
+**Status:** todo
+
+The module gives both layouts and the project's layout (`new`, `old`, `both`, `none`); init writes the new layout with its `.gitignore` and `.gitattributes`; a project in the old layout behaves as on 0.46 and is told a migration is due; `both` refuses writes. `test/hooks.test.mjs` runs against a fixture in each layout.
+
+### ST-41 The hooks protect the new paths, and lanes' worktrees move
+
+**Lane:** lead
+**Requirements:** DIR-4, DIR-8
+**Depends on:** ST-40
+**Size:** large
+**Slice:** The project's own folder
+**Status:** todo
+
+Every protection of the old paths applies to the new; lanes' worktrees are made at `.code-kit/worktrees/lane-<lane>`; writing the layout code-kit isn't reading is refused.
+
+### ST-42 The act and the answer
+
+**Lane:** lead
+**Requirements:** ADPT-1, ADPT-2, ADPT-7
+**Depends on:** none
+**Size:** large
+**Slice:** Agent tools as adapters
+**Status:** todo
+
+The neutral act and answer, and Claude Code's adapter turning its input into acts and answers into exit codes and output. An unreadable `before` is refused.
+
+### ST-43 Every hook through Claude Code's adapter
+
+**Lane:** lead
+**Requirements:** ADPT-3, ADPT-4
+**Depends on:** ST-42
+**Size:** large
+**Slice:** Agent tools as adapters
+**Status:** todo
+
+Every hook's rules take the act; the project, model and usage limit come through it; nothing outside the adapters reads a tool's input, environment or transcript. `test/hooks.test.mjs` passes unchanged.
+
+### ST-44 What a tool supplies, and which tool acted
+
+**Lane:** lead
+**Requirements:** ADPT-5, ADPT-6, ADPT-8
+**Depends on:** ST-43
+**Size:** medium
+**Slice:** Agent tools as adapters
+**Status:** todo
+
+`code-kit adapters` lists agent tools and what each supplies; sessions, the event log and approvals record the tool; running a hook entry from a shell is refused.
+
+### ST-45 `code-kit migrate`: the dry run and the refusals
+
+**Lane:** lead
+**Requirements:** MIG-1, MIG-2, MIG-8
+**Depends on:** ST-41, ST-44
+**Size:** medium
+**Slice:** Moving a project to 1.0
+**Status:** todo
+
+The dry run lists every move and what would refuse it; `--apply` refuses while anything is in flight, and for a lane agent.
+
+### ST-46 `code-kit migrate --apply`: the move, the wiring, finishing
+
+**Lane:** lead
+**Requirements:** MIG-3, MIG-4, MIG-5, MIG-7
+**Depends on:** ST-45
+**Size:** large
+**Slice:** Moving a project to 1.0
+**Status:** todo
+
+The journal, the moves in order, the wiring rendered again, the one commit; an interrupted move carries on; sessions and `next` say a migration is due. Raises `INSTRUCTIONS_VERSION`.
+
+### ST-47 Other clones, the cloud machine and the hub follow
+
+**Lane:** lead
+**Requirements:** MIG-6
+**Depends on:** ST-46
+**Size:** medium
+**Slice:** Moving a project to 1.0
+**Status:** todo
+
+A clone that pulled the migration moves only its local records; the cloud machine's status and the hub client read the new layout. Run on one of the person's own projects before the phase is called done.

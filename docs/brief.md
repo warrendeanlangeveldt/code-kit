@@ -1,7 +1,7 @@
 # code-kit in the session: a continuous engineering harness
 
 **Status:** planned
-**Updated:** 2026-10-09
+**Updated:** 2026-12-13
 
 ## Problem
 
@@ -118,8 +118,15 @@ Built plugin by plugin: spikes first, then code-kit's harness and panes, then Co
 | 2026-10-09 | Background agents are started by the lead on the mod's prompt; the mod follows them by `agentId`. | Spike C: auto mode refuses an agent a mod starts itself; the lead's own start passes, and the agent's report starts a lead turn. | The mod spawning agents (refused in auto mode). |
 | 2026-10-09 | Drawing works in VS Code's integrated terminal (it runs the terminal surface); only the VS Code extension's chat panel, `-p`, the SDK and cloud sessions draw nothing. | Seen in use. | v1's assumption that VS Code draws nothing. |
 
+| 2026-12-13 | code-kit 1.0 (not 2.0) makes Claude Code and Codex equals; phases 1 and 2 are shared by the Claude-led and any-lead maps, and the choice between them waits until phase 3. | Both maps need the same neutral record and adapters first. | Deciding the lead's shape before phase 1. |
+| 2026-12-13 | The record moves to `.code-kit/`, with its own `.gitignore` and `.gitattributes` (spec 36). | Neutral between tools; the project's own `.gitignore` is never edited again. | Lines in the project's `.gitignore`. State outside the repository. |
+| 2026-12-13 | The old `.claude/` layout keeps working through 1.x; it goes in 2.0. | Projects move one at a time. | One release only. Refusing it from 1.0. |
+| 2026-12-13 | A project migrates only when someone runs `code-kit migrate --apply` (spec 37); a clone that pulled the migration moves only its local records. | The migration makes a commit, so it stays deliberate. | Migrating automatically when it's safe. |
+| 2026-12-13 | Spec 38 (adapters) is written now from Claude Code's hooks and Codex's published hook reference, ahead of the Codex spike. | The person's call; the two tools' hooks share their shape. | Running the spike first. |
+
 ## Open questions
 
-| Question                                                                                    | Owner  | Blocks      |
-| ------------------------------------------------------------------------------------------- | ------ | ----------- |
-| What Raster and Client regions look like in the person's VS Code terminal (the probe pane). | Warren | Pane design |
+| Question                                                                                    | Owner  | Blocks            |
+| ------------------------------------------------------------------------------------------- | ------ | ----------------- |
+| Whether phase 1 (specs 36–38) ships as a 0.x release before 1.0.0, or waits for phase 3.    | Warren | Releasing phase 1 |
+| What Raster and Client regions look like in the person's VS Code terminal (the probe pane). | Warren | Pane design       |
