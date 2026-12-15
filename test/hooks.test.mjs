@@ -242,6 +242,7 @@ try {
   });
   await import('./phase-two.mjs');
   await import('./lead.mjs');
+  await import('./runner-routing.mjs');
   if (spawnSync('claude', ['--version'], { encoding: 'utf8' }).status === 0)
     await import('./claude-cli.mjs');
   else

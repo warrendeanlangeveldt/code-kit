@@ -49,6 +49,7 @@ export const OPTIONS = [
   '--platform',
   '--stage',
   '--provider',
+  '--model',
   '--stream',
   '--option',
 ];
@@ -86,7 +87,8 @@ export const FLAGS = [
  * The CLI's arguments read: `{ options, flag, command, rest }`. `options` maps each option given to its
  * value (an array for a repeated one); `flag(name)` says whether a word is given before `--`; `command`
  * and `rest` are the words left. `--` ends the options: what follows it is text, however it's spelled.
- * A value can also be given as `--name=value`.
+ * A value can also be given as `--name=value`. `strays` are the words before `--` that look like an
+ * option code-kit doesn't know, so a command can refuse them instead of reading them as text.
  */
 export function readArgs(argv) {
   const endOfOptions = argv.indexOf('--');
@@ -110,5 +112,6 @@ export function readArgs(argv) {
     }
   }
   const [command, ...rest] = [...args.filter((a) => !FLAGS.includes(a)), ...afterOptions];
-  return { options, flag: (name) => args.includes(name), command, rest };
+  const strays = args.filter((a) => /^-./.test(a) && !FLAGS.includes(a));
+  return { options, flag: (name) => args.includes(name), command, rest, strays };
 }

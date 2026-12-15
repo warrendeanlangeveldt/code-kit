@@ -306,7 +306,11 @@ function finish(job) {
 }
 
 function execute(job, prompt) {
-  const { command, args, env: inherited } = toolOf(job.tool).launch(job.cwd, job.planned);
+  const {
+    command,
+    args,
+    env: inherited,
+  } = toolOf(job.tool).launch(job.cwd, { model: job.planned });
   const bin = mkdtempSync(join(tmpdir(), 'code-kit-bin-'));
   symlinkSync(CLI, join(bin, 'code-kit'));
   const env = { ...inherited, PATH: bin + delimiter + process.env.PATH, CODE_KIT_RUN: job.id };
@@ -328,7 +332,20 @@ function execute(job, prompt) {
     });
   });
 }
-export async function runLane({ root, session, story, tool, brief, dryRun }) {
+/**
+ * The worker's model, as the person or lead chose it, checked before anything else reads the
+ * project: a model name that could pass as a flag is refused, never passed on as text.
+ */
+export function laneRoute({ model = null } = {}) {
+  if (model !== null && (model.length > 128 || !/^[\w.][\w.:/\[\]-]*$/.test(model)))
+    throw Error(
+      'Use a model name of letters, numbers, dots, dashes, colons or slashes, such as gpt-5.5, not ' +
+        JSON.stringify(model) +
+        '.',
+    );
+  return { model };
+}
+export async function runLane({ root, session, story, tool, brief, dryRun, route: chosen }) {
   const adapter = toolOf(tool);
   if (!adapter?.capabilities.process || !/^ST-\d+$/.test(story ?? ''))
     throw Error(
@@ -337,8 +354,9 @@ export async function runLane({ root, session, story, tool, brief, dryRun }) {
           .filter((t) => t.capabilities.process)
           .map((t) => t.capabilities.name)
           .join('|') +
-        ' [--dry-run] [-- text]',
+        ' [--model name] [--dry-run] [-- text]',
     );
+  const route = laneRoute(chosen);
   const state = recordStatus(root);
   if (state.blocked || state.layout !== 'new' || root !== process.cwd())
     throw Error('Run from the main checkout after code-kit init or migration.');
@@ -396,14 +414,15 @@ export async function runLane({ root, session, story, tool, brief, dryRun }) {
   const setting = config.harness.agents.lanes.model;
   const agentFile = join(root, '.claude/agents', type + '.md');
   const ownModel = existsSync(agentFile) ? agentFileModel(readFileSync(agentFile, 'utf8')) : null;
-  if (adapter.supportsLaneModel)
+  if (route.model) job.planned = route.model;
+  else if (adapter.supportsLaneModel)
     job.planned =
       ownModel && ownModel !== 'inherit'
         ? ownModel
         : setting === 'story'
           ? plannedModel(root, config, story)?.model
           : setting;
-  if (job.planned && !/^[\w.\[\]-]+$/.test(job.planned))
+  if (job.planned && !route.model && !/^[\w.\[\]-]+$/.test(job.planned))
     throw Error('Invalid model in the lane settings.');
   const check = (dir) => {
     const states = instructionsState(dir, config);
@@ -424,15 +443,31 @@ export async function runLane({ root, session, story, tool, brief, dryRun }) {
     ).trim()
   )
     throw Error('Commit the project wiring, config and story first.');
-  await adapter.preflight(root, root);
-  if (dryRun)
+  // The tool may settle the model itself (Codex checks it against the models its CLI can run).
+  const settle = (checked) => {
+    if (checked) job.planned = laneRoute({ model: checked }).model;
+  };
+  settle(await adapter.preflight(root, root, { model: job.planned ?? null }));
+  if (dryRun) {
+    // The worker exactly as a launch would start it, built by the same adapter call, so the dry run
+    // shows what would run rather than what was asked for.
+    const { command, args } = adapter.launch(job.cwd, { model: job.planned });
     return {
       story,
       lane,
       tool,
       branch: s.branch,
-      message: 'Tool and project wiring checked. The lane checkout is checked again at launch.',
+      model: job.planned ?? null,
+      worker: { command, args, cwd: job.cwd },
+      launched: false,
+      message:
+        'Nothing launched. The ' +
+        tool +
+        ' worker would run: ' +
+        [command, ...args].join(' ') +
+        '\nTool, routing and project wiring checked. At launch the lane claim, the agent rules (the model cap included), the lane checkout and its hooks are checked again.',
     };
+  }
   enforce(
     {
       event: 'before',
@@ -472,7 +507,7 @@ export async function runLane({ root, session, story, tool, brief, dryRun }) {
     );
     git(job.cwd, ...switchArgs);
     check(job.cwd);
-    await adapter.preflight(job.cwd, root);
+    settle(await adapter.preflight(job.cwd, root, { model: job.planned ?? null }));
     job.started = Date.now();
     job.head = headOf(job.cwd);
     save(job);

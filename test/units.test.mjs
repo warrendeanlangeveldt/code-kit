@@ -6130,3 +6130,25 @@ test('ADPT-1 to ADPT-5 every Claude event and answer, and an absent worktree cap
     /separate processes/,
   );
 });
+
+test('PROC-3 a Codex lane runs on a model its CLI lists: --model, else configured, else default', async () => {
+  const { availableModel } = await import('../hooks/lib/adapters/codex-hooks.mjs');
+  const models = [
+    { id: 'gpt-5.4', model: 'gpt-5.4', isDefault: true },
+    { id: 'gpt-5.5', model: 'gpt-5.5' },
+    { id: 'gpt-6.3', model: 'gpt-6.3', hidden: true },
+  ];
+  assert.equal(availableModel({}, models), 'gpt-5.4');
+  assert.equal(availableModel({ configured: 'gpt-5.5' }, models), 'gpt-5.5');
+  assert.equal(availableModel({ chosen: 'gpt-5.5', configured: 'gpt-5.4' }, models), 'gpt-5.5');
+  assert.throws(
+    () => availableModel({ chosen: 'gpt-6.3' }, models),
+    /"gpt-6\.3" is not available.*with --model.*Available models: gpt-5\.4, gpt-5\.5\./,
+  );
+  assert.throws(
+    () => availableModel({ configured: 'gpt-6.3' }, models),
+    /\.codex\/config\.toml.*update Codex/,
+  );
+  assert.throws(() => availableModel({}, [{ model: 'gpt-5.5' }]), /no selected or default/);
+  assert.throws(() => availableModel({}, []), /no available models/);
+});

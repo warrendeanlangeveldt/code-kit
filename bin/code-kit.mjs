@@ -386,7 +386,7 @@ import {
 } from '../hooks/lib/cloud.mjs';
 import { cloudOf } from '../hooks/lib/cloudconfig.mjs';
 import { previewRead } from '../hooks/lib/preview.mjs';
-import { readArgs } from '../hooks/lib/args.mjs';
+import { OPTIONS, readArgs } from '../hooks/lib/args.mjs';
 import {
   approvalLog,
   designFacts,
@@ -481,6 +481,7 @@ const linesGiven = option('--lines');
 const platformGiven = option('--platform');
 const stageGiven = option('--stage');
 const providerGiven = option('--provider');
+const modelGiven = option('--model');
 const streamGiven = option('--stream');
 const optionsGiven = option('--option') ?? [];
 const flag = given.flag;
@@ -5021,6 +5022,20 @@ async function runCommand() {
   try {
     if (option('--config') || option('--session'))
       die('Use the active project and session to run a lane.');
+    // A word that looks like an option is never part of the brief: routing given as text would
+    // reach the worker as an instruction instead of choosing its model.
+    const argv = process.argv.slice(2);
+    const options = argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv;
+    const twice = given.strays.find((word) => OPTIONS.includes(word.split('=')[0]));
+    if (twice) die(`Give ${twice.split('=')[0]} once.`);
+    if (given.strays.length)
+      die(
+        `code-kit run doesn't take ${given.strays.join(' ')}. Choose the worker's model with --model <name>, and put the brief after --.`,
+      );
+    if (options.some((word) => word.split('=')[0] === '--provider'))
+      die("code-kit run doesn't take --provider. Choose the worker's model with --model <name>.");
+    if (options.includes('--model') && !modelGiven)
+      die('Give --model a value, for example --model <name>, before --.');
     const result = await runLane({
       root: location.root,
       session: caller(),
@@ -5028,6 +5043,7 @@ async function runCommand() {
       tool: toolName,
       brief: rest.slice(1).join(' '),
       dryRun: flag('--dry-run'),
+      route: { model: modelGiven ?? null },
     });
     out(flag('--json') ? JSON.stringify(result, null, 2) : result.message);
   } catch (e) {

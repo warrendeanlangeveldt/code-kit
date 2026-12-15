@@ -193,7 +193,26 @@ try {
         JSON.stringify(h.currentHash),
     )
     .join('\n');
-  writeFileSync(home + '/config.toml', config + trust + '\n');
+  const trusted = config + trust + '\n';
+  // CODEX-2. A trusted CLI still must reject an unavailable model before taking the lane.
+  writeFileSync(home + '/config.toml', trusted.replace('model="local-test"', 'model="absent"'));
+  for (const flags of [['--dry-run'], []]) {
+    const refused = kit(...args, ...flags);
+    assert.equal(refused.status, 1, refused.stdout);
+    assert.match(refused.stderr, /absent.*not available.*local-test/);
+    assert.deepEqual(laneClaims(cwd), []);
+    assert.equal(existsSync(join(cwd, '.code-kit/worktrees/lane-web')), false);
+    assert.equal(input.length, 0);
+  }
+  for (const settings of [trusted.replace('model="local-test"\n', ''), trusted]) {
+    writeFileSync(home + '/config.toml', settings);
+    const dry = kit(...args, '--dry-run');
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.equal(JSON.parse(dry.stdout).model, 'local-test');
+    assert.equal(readFileSync(home + '/config.toml', 'utf8'), settings);
+    assert.deepEqual(laneClaims(cwd), []);
+    assert.equal(input.length, 0);
+  }
   async function launch(id, expected) {
     const child = spawn(process.execPath, [cli, ...args.map((a) => (a === 'ST-1' ? id : a))], {
       cwd,
@@ -214,6 +233,7 @@ try {
   }
   const result = await launch('ST-1', 0);
   assert.equal(input.length, 6);
+  assert.equal(JSON.parse(input[0]).model, 'local-test');
   assert.match(input[2], /blocked by PreToolUse/i);
   assert.match(input[2], /docs\/illegal.txt/);
   assert.match(input[4], /save-report report on this branch/);

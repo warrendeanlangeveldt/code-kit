@@ -328,7 +328,7 @@ The current lead or the person can run a ready or sent-back story with either CL
 
 1. In the main checkout, use the new layout and run `code-kit init` after migration. Review and commit the project config, plan, relevant specs, `CLAUDE.md`, `AGENTS.md`, `.codex/hooks.json` and generated project skills. `code-kit instructions --json` reports missing or stale wiring and `code-kit instructions --write` refreshes it.
 2. Keep `code-kit` on PATH. For Codex, inspect project trust and the six Code-Kit commands in `/hooks`. See [Codex hook trust](https://developers.openai.com/codex/hooks). For a Claude process, use Claude Code 2.1.336 or later with hooks enabled. Code-Kit supplies the managed process hooks at launch.
-3. Choose a ready story from `code-kit next`. For example, preview with `code-kit run ST-12 --tool claude --dry-run` and launch with `code-kit run ST-12 --tool claude`. Use `--tool codex` for Codex. A brief can follow `--`. Add `--json` before the separator for the branch, session, report and resulting commit.
+3. Choose a ready story from `code-kit next`. For example, preview with `code-kit run ST-12 --tool claude --dry-run` and launch with `code-kit run ST-12 --tool claude`. Use `--tool codex` for Codex. Choose the worker's model with `--model <name>` (for example `code-kit run ST-12 --tool codex --model gpt-5.5 --dry-run`): the runner passes it to the tool itself, refuses a name that could be read as a flag, and never reads an option as part of the brief. A Codex lane always runs on a named model: the one chosen, else the one in its configuration, else its default, and it must be one the installed Codex CLI and account list, so an outdated CLI is refused, with the models it can run, instead of falling back. The runner checks it again in the lane checkout before the worker starts, and never changes your Codex settings. The dry run prints the exact worker command and starts nothing. A brief can follow `--`. Add `--json` before the separator for the branch, session, report and resulting commit.
 4. Code-Kit claims the lane, checks the worktree and starts `claude -p` or `codex exec`. The worker submits its requirement table and report with `code-kit save-report spec-check` and `code-kit save-report report` on stdin. The runner checks the changes, commits locally on the story branch and runs the normal Stop check. Review the branch and report before queueing it.
 
 If a run stops, inspect `code-kit replay ST-12 --brief` and `code-kit worktrees`. A dirty lane stays in place until you recover its work. A stopped run records no successful hand-back. The launcher checks trusted hooks for managed runs. A separate invocation of Codex can skip untrusted project hooks.
@@ -651,7 +651,7 @@ code-kit skill [name] [--tool claude|codex] [--json]
 code-kit skill resource <path>
 code-kit lead checkpoint [--story ST-n] -- "goal, progress, next step"
 code-kit adapters agents [--json]  # agent tools, tested versions, events and guards
-code-kit run <story> --tool claude|codex [--dry-run] [--json] [-- "brief"]  # run one managed lane
+code-kit run <story> --tool claude|codex [--model name] [--dry-run] [--json] [-- "brief"]  # run one managed lane
 code-kit migrate [--json]   # preview the record move
 code-kit migrate --apply [--json]  # move or resume in the main checkout
 code-kit migrate --paused [--with <evidence-test>] [--apply] [--json]  # carry paused work across the move

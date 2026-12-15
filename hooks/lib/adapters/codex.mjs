@@ -1,5 +1,6 @@
 // Codex CLI's wire format, including its native freeform patches (spec 39).
 import { readFileSync } from 'node:fs';
+import { checkHooks } from './codex-hooks.mjs';
 import { isAbsolute, resolve } from 'node:path';
 import { patchFiles } from './codex-patch.mjs';
 export { preview } from './codex-patch.mjs';
@@ -121,8 +122,10 @@ export const wiring = [instructionsFile, hooksFile];
 export const processFacts = {
   'tool.edit': 'Use apply_patch for file changes and Bash for commands.',
 };
-export { checkHooks as preflight } from './codex-hooks.mjs';
-export function launch(cwd) {
+// The hook trust and the model, both from the Codex CLI and account the lane will run with
+// (codex-hooks.mjs). Returns the model checked, which the launch passes with --model.
+export const preflight = (cwd, main, route) => checkHooks(cwd, main, route);
+export function launch(cwd, { model } = {}) {
   const env = { ...process.env };
   delete env.CLAUDE_PROJECT_DIR;
   delete env.CLAUDE_CODE_SESSION_ID;
@@ -130,7 +133,15 @@ export function launch(cwd) {
   return {
     env,
     command: 'codex',
-    args: ['exec', '--sandbox', 'workspace-write', '--cd', cwd, '-'],
+    args: [
+      'exec',
+      '--sandbox',
+      'workspace-write',
+      ...(model ? ['--model', model] : []),
+      '--cd',
+      cwd,
+      '-',
+    ],
   };
 }
 

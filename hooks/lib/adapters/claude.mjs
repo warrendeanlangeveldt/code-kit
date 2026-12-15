@@ -278,7 +278,7 @@ export function preflight(cwd) {
   if (process.env.CLAUDE_CODE_SAFE_MODE === '1' || process.env.CLAUDE_CODE_SIMPLE === '1')
     throw Error('This Claude session cannot run the managed hooks. Choose a hook-enabled session.');
 }
-export function launch(cwd, model) {
+export function launch(cwd, { model } = {}) {
   const env = { ...process.env };
   for (const key of [
     'CLAUDE_PROJECT_DIR',
