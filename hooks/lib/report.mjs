@@ -5,6 +5,7 @@
 // addresses taken out, and waits for the person: they read the exact text and send it, or discard it.
 // Sending files a GitHub issue on code-kit's repository through their own `gh`, or, without it, gives
 // them the new-issue link to open; a report someone already filed gets a comment instead of a second issue.
+import { statePath } from './record.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
@@ -22,14 +23,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectWorktrees } from './rules.mjs';
 
-export const REPORTS_FILE = '.claude/state/reports.jsonl';
 const PLUGIN = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../.claude-plugin/plugin.json', import.meta.url)), 'utf8'),
 );
 /** code-kit's own repository, where reports go: `owner/name`. */
 export const REPO = PLUGIN.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
 
-const fileOf = (root) => join(projectWorktrees(root)[0] ?? root, REPORTS_FILE);
+const fileOf = (root) => join(projectWorktrees(root)[0] ?? root, statePath(root, 'reports.jsonl'));
 /** REPORT-3: held while a report is being sent, so a second Send can't file it again. */
 const sendingOf = (root, id) => join(dirname(fileOf(root)), `report-sending-${id}`);
 /** A send that's held its claim this long died before it finished, and the report is a draft again. */

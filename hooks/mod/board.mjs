@@ -160,6 +160,7 @@ export function buildProgress(state, status) {
       )
     : null;
   const mine = inMilestone ? requirements.filter((r) => inMilestone.has(r.id)) : requirements;
+  if (!mine.length) return null;
   const out = { name: goal?.name ?? null, total: mine.length, ids: {} };
   for (const p of PROGRESS) {
     const ids = mine.filter((r) => kindOfCell(cellOf(r)) === p.id).map((r) => r.id);
@@ -187,8 +188,9 @@ export function buildBar(progress, width) {
 }
 
 /** The Build panel's words: "Milestone 3: Booking · 9 of 14 tested · 3 untested". */
-export function buildWords(progress) {
-  if (!progress) return null;
+export function buildWords(progress, goal = null) {
+  if (!progress)
+    return goal ? goal.name + ' · ' + goal.done + ' of ' + goal.total + ' stories done' : null;
   const head = progress.name ? `${progress.name} · ` : '';
   return `${head}${progress.tested} of ${progress.total} tested${progress.untested ? ` · ${progress.untested} untested` : ''}`;
 }
@@ -688,7 +690,12 @@ export function board(view, els, on) {
               ],
             }),
           ]
-        : [text('No requirements in the specs yet.', { dimColor: true })]),
+        : [
+            text(buildWords(null, goalOf(state.stories)) ?? 'No requirements in the specs yet.', {
+              dimColor: true,
+              wrap: 'truncate-end',
+            }),
+          ]),
       ...(state.planGaps
         ? [
             text(`The plan has ${state.planGaps} gap(s): run code-kit status.`, {

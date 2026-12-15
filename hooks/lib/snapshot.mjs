@@ -3,6 +3,7 @@
 // usage, the rules), as metadata only. SNAPSHOT_SCHEMA is the allow-list: every field a snapshot may
 // hold, and what kind of value it is. A provider validates against the same list, and `validSnapshot`
 // refuses anything else, so file contents, diffs, prompts and messages have nowhere to go.
+import { specCheckFile, statePath } from './record.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -377,11 +378,9 @@ export function mainCheckout(root) {
   return common ? dirname(common) : root;
 }
 
-export const USAGE_DIR = '.claude/state/usage';
-
 /** The usage every session recorded (USE-1's ledgers, written by the mod): [{ story, kind, … }]. */
 export function recordedUsage(root) {
-  const dir = join(mainCheckout(root), USAGE_DIR);
+  const dir = join(mainCheckout(root), statePath(root, 'usage'));
   const sums = new Map();
   let files = [];
   try {
@@ -412,9 +411,8 @@ export function recordedUsage(root) {
 
 /** The spec-check report's status for each requirement of a story, from its branch's report. */
 function checkedRows(root, story) {
-  const name = `${story.branch.replace(/[^\w.-]+/g, '_')}.md`;
   for (const dir of [story.worktree, root].filter(Boolean)) {
-    const file = join(dir, '.claude/state/spec-check', name);
+    const file = join(dir, specCheckFile(root, story.branch));
     if (existsSync(file)) return specCheckRows(readFileSync(file, 'utf8'));
   }
   return [];

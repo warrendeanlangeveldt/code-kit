@@ -3,13 +3,14 @@
 // asked through code-kit so it waits in the Decisions tab instead of scrolling away in the chat. A question
 // may hold its story ("waiting on you") until it's answered. Kept in the main checkout, so every lane's
 // worktree sees the same questions.
+import { decisionOwners, decisionScope } from './sessions.mjs';
+import { statePath } from './record.mjs';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { projectWorktrees } from './rules.mjs';
 
-export const QUESTIONS_FILE = '.claude/state/questions.jsonl';
-
-const fileOf = (root) => join(projectWorktrees(root)[0] ?? root, QUESTIONS_FILE);
+const fileOf = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'questions.jsonl'));
 
 function records(root) {
   try {
@@ -90,12 +91,13 @@ export function askQuestion(
   now = Date.now(),
 ) {
   const text = String(question).trim();
+  const owner = decisionOwners(root);
   // OWN-3: the same question still open in the same session is one decision, asked again.
   const open = openQuestions(root).find(
     (q) =>
       q.question === text &&
       (q.story ?? null) === (story ?? null) &&
-      (q.session ?? null) === (session ?? null),
+      (owner(q) ?? null) === (session ?? null),
   );
   if (open) {
     append(root, { kind: 'again', id: open.id, at: new Date(now).toISOString() });
@@ -109,6 +111,7 @@ export function askQuestion(
     by,
     // OWN-1: the session that asked it: it's asked, answered and heard there only.
     session: session ?? null,
+    ...decisionScope(root, session),
     question: text,
     why: why?.trim() || null,
     story: story ?? null,
@@ -176,12 +179,13 @@ export function answerWords(q) {
  */
 export function unheardAnswers(root, session) {
   if (!session) return [];
+  const owner = decisionOwners(root);
   return readQuestions(root).filter(
     (q) =>
       q.state === 'answered' &&
-      q.session === session &&
+      owner(q) === session &&
       !q.heard &&
-      q.answer.via !== 'pane' &&
+      (q.answer.via !== 'pane' || q.session !== session) &&
       !(q.answer.via === 'chat' && (q.answer.session ?? session) === session),
   );
 }

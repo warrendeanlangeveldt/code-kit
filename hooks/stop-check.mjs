@@ -2,13 +2,15 @@
 // Stop / SubagentStop: before an actor finishes, run the checks that prove the work rather than
 // asking it to. Read-only agents are skipped. Order: ownership audit, layer rules on changed files,
 // then each of the project's checks whose files changed; a lane finishes with its work committed.
+import { record, statePath } from './lib/record.mjs';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadBaseline, newProblems } from './lib/baseline.mjs';
 import { runChecks } from './lib/checks.mjs';
 import { noteLimit, noteTurnEnd } from './lib/cloud.mjs';
 import { noteTurn } from './lib/sessions.mjs';
-import { apiStopOf, block, limitOf, start } from './lib/hook.mjs';
+import { noteFinish } from './lib/lead.mjs';
+import { block, start } from './lib/hook.mjs';
 import { brokenLayerRule, layerProblems } from './lib/layers.mjs';
 import { noteFor } from './lib/standards.mjs';
 import { actorFor, actorRoot, currentBranch, reportPath } from './lib/rules.mjs';
@@ -19,18 +21,20 @@ import { auditProblems, changedFiles } from './lane-audit.mjs';
 // CLOUD-7: on the project's machine, a turn ending means none of this agent's tool calls is running,
 // whatever a refused one left noted. A machine made for a repository with no config yet notes it too.
 const { input, project, config, error } = start({
+  event: 'stop',
   first: (input, project) =>
-    noteTurnEnd(project, { session: input.session_id, agent: input.agent_id }),
+    noteTurnEnd(project, { session: input.session, agent: input.agent?.id }),
 });
 
 // READ-5: the session's own Stop that lets the turn end (exit 0, however: checks passed, nothing to
 // check, the same refusal given up on) makes it idle. A Stop this hook refuses (exit 2) sends Claude on
 // with the turn, so it stays working. A lane agent's SubagentStop is its agent's, not the session's.
-if (!input.agent_id)
+if (!input.agent?.id)
   process.on('exit', (code) => {
     if (code === 0)
       try {
-        noteTurn(project, input.session_id, 'idle');
+        noteTurn(project, input.session, 'idle');
+        noteFinish(project, input);
       } catch {
         // a read-only checkout: the turn goes unrecorded
       }
@@ -39,21 +43,20 @@ if (!input.agent_id)
 // A turn Claude's API ended (its usage limit, an overload) didn't finish its work: there's nothing to
 // check, a refusal would only prompt it into the same error, and a lane agent keeps its lane for the
 // restart. CLOUD-8: where it was the usage limit, the project's machine keeps when the limit resets.
-if (apiStopOf(input)) {
-  const limit = limitOf(input);
-  if (limit) noteLimit(project, limit.until);
+if (input.stoppedOn) {
+  if (input.stoppedOn.resetsAt) noteLimit(project, input.stoppedOn.resetsAt);
   process.exit(0);
 }
 
 // SCHED-1: a lane agent whose finish goes through frees its lane for the next story. A refused finish
 // (exit 2) keeps it: the agent carries on.
 const finishingLane =
-  input.agent_id && config
-    ? Object.entries(config.lanes).find(([, l]) => l.agent === input.agent_type)?.[0]
+  input.agent?.id && config
+    ? Object.entries(config.lanes).find(([, l]) => l.agent === input.agent?.type)?.[0]
     : null;
 if (finishingLane)
   process.on('exit', (code) => {
-    if (code === 0) releaseLane(project, finishingLane, { session: input.session_id ?? null });
+    if (code === 0) releaseLane(project, finishingLane, { session: input.session ?? null });
   });
 
 // Stop hooks share one `stop_hook_active` flag, so another plugin's block would make this check skip
@@ -66,8 +69,8 @@ const HAND_BACK_LINES = 10;
 const HAND_BACK_CHARS = 1200;
 const memory = join(
   project,
-  '.claude/state/stop-blocks',
-  `${input.session_id ?? 'session'}-${input.agent_id ?? 'main'}`.replace(/[^\w.-]+/g, '_'),
+  statePath(project, 'stop-blocks'),
+  `${input.session ?? 'session'}-${input.agent?.id ?? 'main'}`.replace(/[^\w.-]+/g, '_'),
 );
 const lastBlock = () => {
   try {
@@ -91,9 +94,9 @@ const blockCounted = (message) => {
     JSON.stringify({
       message,
       count,
-      session: input.session_id ?? null,
-      agent: input.agent_id ?? null,
-      agentType: input.agent_type ?? null,
+      session: input.session ?? null,
+      agent: input.agent?.id ?? null,
+      agentType: input.agent?.type ?? null,
       at: new Date().toISOString(),
     }),
   );
@@ -131,7 +134,7 @@ const layers = changed
   );
 if (layers.length)
   fail(
-    `Imports break the layer rules (.claude/code-kit.json › layers):${noteFor(root, config, layers.map(brokenLayerRule))}`,
+    `Imports break the layer rules (${record(root).config} › layers):${noteFor(root, config, layers.map(brokenLayerRule))}`,
     layers.join('\n'),
   );
 
@@ -159,7 +162,7 @@ if (actor.kind === 'lane' && storyOfBranch(currentBranch(root))) {
       `Write your full report to ${report} before you finish: what you did and why, the spec section, the commands you ran with their output, what's left, and anything you need decided (with the choices, and any text you'd have pasted, such as a migration you can't write yet). Then finish with a short hand-back of at most ten lines: the story and branch, done or blocked, any decision the lead must make, and that report's path. Don't paste output or code into the hand-back; the lead reads the file when it reviews.`,
     );
   // The hand-back is what reaches the lead's context: a few lines, the detail left in the report.
-  const handBack = String(input.last_assistant_message ?? '').trim();
+  const handBack = String(input.message ?? '').trim();
   const lines = handBack.split('\n').filter((l) => l.trim()).length;
   if (lines > HAND_BACK_LINES || handBack.length > HAND_BACK_CHARS)
     blockCounted(

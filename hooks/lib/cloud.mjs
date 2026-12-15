@@ -7,6 +7,7 @@
 // sleeps (CLOUD-7), what that terminal runs (CLOUD-12), and pairing the machine with the hosted provider
 // that asked for it (CLOUD-16). The platform is an adapter's (CLOUD-2), and so is that provider; nothing
 // here names either.
+import { active, statePath } from './record.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
@@ -35,8 +36,8 @@ import { readQueue, waiting } from './queue.mjs';
 import { storyOfBranch } from './teamfacts.mjs';
 
 /** Where the project's work is: on the computer, the machine it's up on; on the machine, `here`. */
-export const CLOUD_FILE = '.claude/state/cloud.json';
-const CLOUD_DIR = '.claude/state/cloud';
+export const CLOUD_FILE = `${active.state}/cloud.json`;
+const CLOUD_DIR = `${active.state}/cloud`;
 const ACTS_DIR = `${CLOUD_DIR}/acts`;
 const LAST_FILE = `${CLOUD_DIR}/last`;
 const ENDED_FILE = `${CLOUD_DIR}/ended.json`;
@@ -59,7 +60,7 @@ const VISIT_FILE = `${CLOUD_DIR}/visit.json`;
 /** The port the machine's terminal listens on, which the platform routes the machine's address to. */
 export const TERMINAL_PORT = 7681;
 /** On the computer: the machine's report as `cloud` last read it. */
-const STATUS_FILE = '.claude/state/cloud-status.json';
+
 /** The terminal sessions code-kit keeps on a machine: the lead's, and the watcher's. */
 export const LEAD_SESSION = 'code-kit-lead';
 export const WATCH_SESSION = 'code-kit-watch';
@@ -120,11 +121,12 @@ export const PLUGIN = {
 // Both sides: the marker
 
 const mainOf = (root) => mainCheckout(root) ?? root;
-export const readMarker = (root) => readJson(join(mainOf(root), CLOUD_FILE));
-const writeMarker = (root, marker) => writeJson(join(mainOf(root), CLOUD_FILE), marker);
+export const readMarker = (root) => readJson(join(mainOf(root), statePath(root, 'cloud.json')));
+const writeMarker = (root, marker) =>
+  writeJson(join(mainOf(root), statePath(root, 'cloud.json')), marker);
 const clearMarker = (root) => {
-  rmSync(join(mainOf(root), CLOUD_FILE), { force: true });
-  rmSync(join(mainOf(root), STATUS_FILE), { force: true });
+  rmSync(join(mainOf(root), statePath(root, 'cloud.json')), { force: true });
+  rmSync(join(mainOf(root), statePath(root, 'cloud-status.json')), { force: true });
 };
 
 /** CLOUD-6: the machine this project's work is on, when that isn't this checkout; else null. */
@@ -329,7 +331,7 @@ function carryFolder({ adapter, name, run, main, clone, folder }) {
 }
 
 /** The project's cloud settings, or a stop saying how to name a platform. */
-function cloudFor(config, file = '.claude/code-kit.json') {
+function cloudFor(config, file = active.config) {
   const cloud = cloudOf(config);
   if (!cloud)
     stop(
@@ -725,7 +727,7 @@ export function cloudUp(
     provider ?? readJson0(run(`cat "${clone}/${CLOUD_FILE}" 2>/dev/null`).stdout)?.provider ?? null;
   const onMachine = { here: true, ...facts, ...(asked ? { provider: asked } : {}) };
   run(
-    `mkdir -p "${clone}/.claude/state" && printf %s ${quoted(JSON.stringify(onMachine))} > "${clone}/${CLOUD_FILE}"${provider ? `; rm -f "${clone}/${PROVIDER_FILE}"` : ''}`,
+    `mkdir -p "${clone}/${active.state}" && printf %s ${quoted(JSON.stringify(onMachine))} > "${clone}/${CLOUD_FILE}"${provider ? `; rm -f "${clone}/${PROVIDER_FILE}"` : ''}`,
   );
   // A workflow's checkout is thrown away with its run: the machine's own marker is the one that lasts.
   if (unattended) {
@@ -1554,7 +1556,10 @@ export function cloudStatus(root, config) {
   // wakes it.
   if (marker) {
     try {
-      writeJson(join(mainOf(root), STATUS_FILE), { at: new Date().toISOString(), ...facts });
+      writeJson(join(mainOf(root), statePath(root, 'cloud-status.json')), {
+        at: new Date().toISOString(),
+        ...facts,
+      });
     } catch {
       // a read-only checkout: next goes without
     }
@@ -1563,7 +1568,8 @@ export function cloudStatus(root, config) {
 }
 
 /** The machine's report as `cloud` last read it, or null. */
-export const lastStatus = (root) => readJson(join(mainOf(root), STATUS_FILE));
+export const lastStatus = (root) =>
+  readJson(join(mainOf(root), statePath(root, 'cloud-status.json')));
 
 /** CLOUD-8: what `next` on the computer names about the machine, from its last report. */
 export function cloudAttention(status, now = Date.now()) {

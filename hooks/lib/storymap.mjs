@@ -29,7 +29,7 @@ const git = (root, ...args) => {
 };
 
 /** Files that are the build's own code: not the plan, the specs, or the tools' state. */
-const KIT = /^(\.claude|\.ctx|\.github)\//;
+const KIT = /^(\.code-kit|\.claude|\.ctx|\.github)\//;
 const isCode = (rel) => Boolean(languageOf(rel)) && !KIT.test(rel);
 
 /**

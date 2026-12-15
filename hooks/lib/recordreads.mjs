@@ -1,6 +1,7 @@
 // READ-7 to READ-11 (docs/specs/34-a-read-for-another-tool.md): the facts the read gives a tool's Team,
 // Design and Review views, each from a file code-kit already owns: a lane's agent file, the approval log,
 // the reviews' evidence and the spec-check reports. A fact code-kit doesn't record is null or [], never guessed.
+import { record, specCheckFile, statePath } from './record.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { citedIds, specCheckRows } from './plan.mjs';
@@ -61,7 +62,7 @@ export function readAgent(root, agent) {
 
 /** The approval log's entries, oldest first (the main checkout's: what's merged). Read once per read. */
 export const approvalLog = (root) =>
-  jsonLines(join(projectWorktrees(root)[0] ?? root, '.claude/approval-log.jsonl'));
+  jsonLines(join(projectWorktrees(root)[0] ?? root, record(root).approvalLog));
 
 const said = (e) => ({ words: e.reason ?? '', at: e.grantedAt ?? e.at });
 
@@ -110,7 +111,7 @@ export function reviewerFact(root) {
 
 /** READ-9: every review's screenshot record, oldest first, paths as recorded. */
 export function evidenceFacts(root) {
-  const file = join(projectWorktrees(root)[0] ?? root, '.claude/state/reviews.jsonl');
+  const file = join(projectWorktrees(root)[0] ?? root, statePath(root, 'reviews.jsonl'));
   return jsonLines(file)
     .filter((r) => r.verdict === 'evidence')
     .map((r) => ({
@@ -129,7 +130,7 @@ export function evidenceFacts(root) {
 /** READ-10: a story's spec-check report as { path, rows: [{ requirement, status, where, note }] }, or null without one. */
 export function specCheckFact(root, story) {
   if (!story.branch) return null;
-  const rel = `.claude/state/spec-check/${story.branch.replace(/[^\w.-]+/g, '_')}.md`;
+  const rel = specCheckFile(root, story.branch);
   const file = join(projectWorktrees(root)[0] ?? root, rel);
   if (!existsSync(file)) return null;
   const rows = specCheckRows(readFileSync(file, 'utf8')).map(

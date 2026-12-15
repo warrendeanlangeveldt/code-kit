@@ -1,6 +1,6 @@
 # 38. Agent tools as adapters
 
-**Status:** draft
+**Status:** built, checked in `test/hooks.test.mjs`, `test/phase-one.mjs` and `test/units.test.mjs`
 **Outcome:** code-kit's rules judge what an agent does, not what Claude Code calls it: each agent tool reaches the rules through an adapter that turns its hook input into one neutral act and turns the rules' answer back into that tool's form. Claude Code's becomes the first adapter, with every rule behaving exactly as it does today, so Codex (spec 39) is one more adapter and no change to the rules.
 **Actors:** the agent tools (Claude Code now, Codex in spec 39), which run code-kit's hooks; the rules in the core; the event log, sessions and approvals, which record which tool acted
 **Depends on:** 04-cards-and-commands (the refusals), 19-lead-at-the-helm (sessions), 26-durable-lanes (the event log), 36-the-projects-own-folder; every hook
@@ -135,8 +135,6 @@ A shell command that runs one of code-kit's hook entries or adapters is refused,
 - Given a lane agent, when it runs `echo '{…"session_id":"lead"…}' | node hooks/guard-paths.mjs`, then the command is refused.
 - Given a tool call named `MultiWrite` the adapter doesn't know, with a `file_path` in its input, then it is refused as unreadable.
 
-## Open questions
+## CLI investigation
 
-| Question                                                                                                                                                               | Owner           | Blocks  |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------- |
-| Codex's hook reference doesn't say whether hooks run under `codex exec`, or how its hook trust applies there. The spike (spec 39) answers it; ADPT-5 lists the result. | the Codex spike | spec 39 |
+[Spec 39](39-codex-lanes.md) records the 14 December 2026 test of hook trust and execution under `codex exec`. Code-Kit checks the effective registry before launch and requires a complete sequence of events before hand-back.

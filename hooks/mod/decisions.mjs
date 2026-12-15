@@ -2,6 +2,7 @@
 // the person, each with its lineage. The band's "you" lines say what needs them; a decision card says why:
 // what they asked for, the story and requirements it belongs to, what the agent was doing, what was already
 // settled, why the lead couldn't settle this itself, and each option with what happens next.
+import { LAYOUTS } from '../lib/paths.mjs';
 import { approvalLabel, askWords, commandItself } from './view.mjs';
 
 /** The kinds of band line that are the person's to decide; the rest are notes. */
@@ -23,6 +24,10 @@ export const DECISION_KINDS = new Set([
   'worktree',
   'waiting',
 ]);
+
+/** An answer's effect: words, or words that name a path in the project's record. */
+const effectOf = (effect, check) =>
+  typeof effect === 'function' ? effect(check) : (effect ?? null);
 
 /** What each answer does, in the person's words. */
 const EFFECT = {
@@ -58,8 +63,8 @@ const EFFECT = {
     "Files it on code-kit's GitHub under your account (a comment instead, if it's filed already).",
   discardReport: "It's not sent, and goes.",
   keepWorktree: 'It stays as it is, and comes back next session.',
-  discardWorktree:
-    'The worktree goes. What it held is kept as a patch under .claude/state/discarded, to apply again if you need it.',
+  discardWorktree: (check) =>
+    `The worktree goes. What it held is kept as a patch under ${(check?.record ?? LAYOUTS.old).state}/discarded, to apply again if you need it.`,
 };
 
 /**
@@ -403,7 +408,7 @@ export function decisionCards(lines, context = {}) {
         why: whyOf(line, check),
         options: optionsOf(line).map((a) => ({
           ...a,
-          effect: a.effect ?? EFFECT[a.act ?? a.id] ?? null,
+          effect: a.effect ?? effectOf(EFFECT[a.act ?? a.id], check),
         })),
       };
     });

@@ -6,6 +6,7 @@
 // `**Requirements:** none` marks a story that delivers no requirement, such as a spike. Specs written
 // before code-kit keep their own ids: a story cites one in backticks (`A105`, `OP.Guide.open`), and it's
 // a requirement where a spec names it (TRACE-5).
+import { agentTrees, record, recordStatus, statePath } from './record.mjs';
 import { remembered } from './readcache.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -16,7 +17,6 @@ import { readQueue, waiting } from './queue.mjs';
 import { waitingStories } from './questions.mjs';
 import { sentBack } from './reviews.mjs';
 import { isTestFile } from './testfiles.mjs';
-import { WORKTREES_DIR } from './worktrees.mjs';
 import { streamOfLane, streamOfPlanFile } from './streams.mjs';
 
 export const REQUIREMENT = /\b(?!ST-)([A-Z][A-Z0-9]*-\d+)\b/g;
@@ -577,7 +577,10 @@ export function storyStates(root, stories, base, { designing = null } = {}) {
   const making = branchMaking(root);
   const merged = (story, branch) =>
     onBase.stories.has(story.id) || onBase.branches.has(branch.toLowerCase());
-  const agentTree = (path) => path?.split('\\').join('/').includes(`/${WORKTREES_DIR}/`);
+  const agentTree = (path) =>
+    [agentTrees, record(root).worktrees].some((folder) =>
+      path?.split('\\').join('/').includes(`/${folder}/`),
+    );
   const builtBy = (story, branch) =>
     live.has(`${story.lane}|${story.id}`) ||
     live.has(`${story.lane}|`) ||
@@ -730,16 +733,14 @@ function mainCheckoutOf(root) {
   return common ? dirname(isAbsolute(common) ? common : join(root, common)) : root;
 }
 
-export const BASE_NAMES_FILE = '.claude/state/cache/base-names.json';
-
 /**
  * The stories and story branches the base's commit messages name: { stories, branches } (Sets). Kept in
- * BASE_NAMES_FILE under the commit the base is at, since a commit's history never changes: git is read
+ * base-names.json, under state, keyed by the commit the base is at, since a commit's history never changes: git is read
  * again only once the base moves (READ-3).
  */
 function namedOnBase(root, base) {
   const sha = git(root, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`);
-  const file = join(mainCheckoutOf(root), BASE_NAMES_FILE);
+  const file = join(mainCheckoutOf(root), statePath(root, 'cache', 'base-names.json'));
   if (sha)
     try {
       const kept = JSON.parse(readFileSync(file, 'utf8'));
@@ -754,7 +755,7 @@ function namedOnBase(root, base) {
   ))
     if (m[1]) named.stories.add(m[1]);
     else named.branches.add(m[2].toLowerCase());
-  if (sha)
+  if (sha && !recordStatus(root).blocked)
     try {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(

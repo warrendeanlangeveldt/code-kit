@@ -1,366 +1,1545 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>code-kit 1.0 spec map</title>
-<meta name="claude:search" content="A spec map for code-kit 1.0, a proposed major version that makes the core provider-neutral while keeping the product led by Claude. It shows a C4 container diagram, the path one Codex lane's edit takes through its adapter, a table of the new specs and the existing specs they change, and a roadmap by phase. Also called an architecture overview or roadmap.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ededeb);--mute:light-dark(#555552,#a6a6a1);--plane:light-dark(#d8d8d4,#2b2b29);--line:light-dark(#d8d8d4,#3a3a37);--mark:#ffe600}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
-pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere;font-size:.92em}html{scroll-padding-top:72px}
-main{max-width:1240px;margin:0 auto;padding:0 20px 64px}
-header{background:var(--plane);padding:40px 20px 32px}
-header div{max-width:1240px;margin:0 auto}
-h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:500;margin:0 0 14px;max-width:20ch}
-h1 mark{background:var(--mark);color:#111;padding:0 .12em}
-header p{max-width:68ch;margin:0 0 10px}
-h2{font-size:24px;font-weight:600;line-height:1.2;margin:48px 0 10px}
-p{max-width:70ch}
-nav{display:flex;gap:18px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line);font-size:15px}
-nav a{color:var(--ink)}
-ul.points{max-width:70ch;padding-left:20px}ul.points li{margin:6px 0}
-figure{margin:18px 0 0}
-.d{background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px}
-.d svg{display:block;width:100%;height:auto}
-figcaption{color:var(--mute);font-size:14px;margin-top:8px;max-width:80ch}
-table{border-collapse:collapse;width:100%;font-size:15px}
-th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
-th{font-weight:600}
-td:first-child{white-space:nowrap;font-weight:600}
-.q{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
-.q div{background:var(--plane);padding:16px;border-radius:6px}
-.q h3{margin:0 0 6px;font-size:16px}
-.q p{margin:0;font-size:15px}
-.small{color:var(--mute);font-size:14px}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:400;color:var(--mute)}.stack td:empty{display:none}}
-</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
-<body>
-<header><div>
-<h1>code-kit 1.0: a <mark>provider-neutral core</mark>, still led by Claude</h1>
-<p>The records, rules and gates stop belonging to any one agent tool. They move to a <code>.code-kit/</code> folder, and each tool plugs in through an adapter. Claude Code keeps the lead, the loop, the pane and the skills. Codex runs lanes beside Claude's, so a backlog gets OpenAI's capacity on top of Anthropic's.</p>
-<p class="small">A proposal drawn on 13 December 2026. The spec numbers continue from spec 35. Nothing here is built yet.</p>
-</div></header>
-<main>
-<nav class="scroll"><a href="#shape">The shape</a><a href="#call">One edit</a><a href="#specs">The specs</a><a href="#phases">Phases</a><a href="#v1">Existing specs it changes</a><a href="#open">Open questions</a></nav>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>code-kit 1.0 spec map</title>
+    <meta
+      name="claude:search"
+      content="A spec map for code-kit 1.0, a proposed major version that makes the core provider-neutral while keeping the product led by Claude. It shows a C4 container diagram, the path one Codex lane's edit takes through its adapter, a table of the new specs and the existing specs they change, and a roadmap by phase. Also called an architecture overview or roadmap."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#ffffff, #1a1a19);
+        --ink: light-dark(#111111, #ededeb);
+        --mute: light-dark(#555552, #a6a6a1);
+        --plane: light-dark(#d8d8d4, #2b2b29);
+        --line: light-dark(#d8d8d4, #3a3a37);
+        --mark: #ffe600;
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 'Hanken Grotesk',
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      pre,
+      .scroll {
+        overflow-x: auto;
+      }
+      .scroll a {
+        flex: none;
+      }
+      code {
+        overflow-wrap: anywhere;
+        font-size: 0.92em;
+      }
+      html {
+        scroll-padding-top: 72px;
+      }
+      main {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 0 20px 64px;
+      }
+      header {
+        background: var(--plane);
+        padding: 40px 20px 32px;
+      }
+      header div {
+        max-width: 1240px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: clamp(32px, 5vw, 48px);
+        line-height: 1.05;
+        font-weight: 500;
+        margin: 0 0 14px;
+        max-width: 20ch;
+      }
+      h1 mark {
+        background: var(--mark);
+        color: #111;
+        padding: 0 0.12em;
+      }
+      header p {
+        max-width: 68ch;
+        margin: 0 0 10px;
+      }
+      h2 {
+        font-size: 24px;
+        font-weight: 600;
+        line-height: 1.2;
+        margin: 48px 0 10px;
+      }
+      p {
+        max-width: 70ch;
+      }
+      nav {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 15px;
+      }
+      nav a {
+        color: var(--ink);
+      }
+      ul.points {
+        max-width: 70ch;
+        padding-left: 20px;
+      }
+      ul.points li {
+        margin: 6px 0;
+      }
+      figure {
+        margin: 18px 0 0;
+      }
+      .d {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 12px;
+      }
+      .d svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      figcaption {
+        color: var(--mute);
+        font-size: 14px;
+        margin-top: 8px;
+        max-width: 80ch;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 15px;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 10px 12px 10px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        font-weight: 600;
+      }
+      td:first-child {
+        white-space: nowrap;
+        font-weight: 600;
+      }
+      .q {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+      }
+      .q div {
+        background: var(--plane);
+        padding: 16px;
+        border-radius: 6px;
+      }
+      .q h3 {
+        margin: 0 0 6px;
+        font-size: 16px;
+      }
+      .q p {
+        margin: 0;
+        font-size: 15px;
+      }
+      .small {
+        color: var(--mute);
+        font-size: 14px;
+      }
+      @media (max-width: 600px) {
+        table {
+          font-size: 13px;
+        }
+        .stack thead {
+          display: none;
+        }
+        .stack tr {
+          display: grid;
+          padding-block: 10px;
+        }
+        .stack td {
+          display: flow-root;
+          border: 0;
+          padding: 3px 0;
+          padding-inline-start: 8em;
+          text-align: start;
+          white-space: normal;
+        }
+        .stack td::before {
+          content: attr(data-l);
+          float: inline-start;
+          width: 7.5em;
+          margin-inline-start: -8em;
+          white-space: normal;
+          font-weight: 400;
+          color: var(--mute);
+        }
+        .stack td:empty {
+          display: none;
+        }
+      }
+    </style>
+    <script>
+      new MutationObserver(() => {
+        for (const c of document.querySelectorAll('.stack td:not([data-l])')) {
+          let i = 0,
+            p = c;
+          while ((p = p.previousElementSibling)) i += p.colSpan;
+          c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || '';
+        }
+      }).observe(document, { childList: true, subtree: true });
+    </script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>code-kit 1.0: a <mark>provider-neutral core</mark>, still led by Claude</h1>
+        <p>
+          The records, rules and gates stop belonging to any one agent tool. They move to a
+          <code>.code-kit/</code> folder, and each tool plugs in through an adapter. Claude Code
+          keeps the lead, the loop, the pane and the skills. Codex runs lanes beside Claude's, so a
+          backlog gets OpenAI's capacity on top of Anthropic's.
+        </p>
+        <p class="small">
+          Historical proposal, 13 December 2026. On 14 December the project selected the
+          <a href="code-kit-1.0-spec-map-any-lead.html">any-lead roadmap</a> so either tool can pick
+          up where the other left off.
+        </p>
+      </div>
+    </header>
+    <main>
+      <nav class="scroll">
+        <a href="#shape">The shape</a><a href="#call">One edit</a><a href="#specs">The specs</a
+        ><a href="#phases">Phases</a><a href="#v1">Existing specs it changes</a
+        ><a href="#open">Open questions</a>
+      </nav>
 
-<h2 id="shape">One record, many agent tools</h2>
-<ul class="points">
-<li><strong><code>.code-kit/</code> is the project's record:</strong> config, state, approvals and lane worktrees. It's never copied per tool, so switching models can't leave two versions of the truth.</li>
-<li><strong>Each tool's folder is wiring only:</strong> <code>.claude/</code>, <code>.codex/</code>, <code>CLAUDE.md</code> and <code>AGENTS.md</code>, all generated from the same templates.</li>
-<li><strong>The rules don't know which tool is asking.</strong> An adapter turns that tool's hook call into the rules' question and sends the answer back in the tool's own form.</li>
-<li><strong>The lead stays on Claude.</strong> The Studio could later become a neutral lead surface, because it reads <code>.code-kit/</code> rather than any one tool.</li>
-</ul>
-<figure>
-<div class="d">
-<svg viewBox="0 0 740 724" role="img" aria-label="Container diagram of code-kit 1.0: the lead and CLI use provider-neutral rules that record into .code-kit; Claude Code and Codex each reach the rules through their own adapter." xmlns="http://www.w3.org/2000/svg" font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif">
-  <defs><marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 9 5 L 0 9 z" fill="#475569"/></marker></defs>
-  <rect x="0" y="0" width="740" height="724" fill="#ffffff"/>
-  <text x="20" y="26" font-size="12" font-weight="700" fill="#0f172a">Container diagram · code-kit 1.0</text>
+      <h2 id="shape">One record, many agent tools</h2>
+      <ul class="points">
+        <li>
+          <strong><code>.code-kit/</code> is the project's record:</strong> config, state, approvals
+          and lane worktrees. It's never copied per tool, so switching models can't leave two
+          versions of the truth.
+        </li>
+        <li>
+          <strong>Each tool's folder is wiring only:</strong> <code>.claude/</code>,
+          <code>.codex/</code>, <code>CLAUDE.md</code> and <code>AGENTS.md</code>, all generated
+          from the same templates.
+        </li>
+        <li>
+          <strong>The rules don't know which tool is asking.</strong> An adapter turns that tool's
+          hook call into the rules' question and sends the answer back in the tool's own form.
+        </li>
+        <li>
+          <strong>The lead stays on Claude.</strong> The Studio could later become a neutral lead
+          surface, because it reads <code>.code-kit/</code> rather than any one tool.
+        </li>
+      </ul>
+      <figure>
+        <div class="d">
+          <svg
+            viewBox="0 0 740 724"
+            role="img"
+            aria-label="Container diagram of code-kit 1.0: the lead and CLI use provider-neutral rules that record into .code-kit; Claude Code and Codex each reach the rules through their own adapter."
+            xmlns="http://www.w3.org/2000/svg"
+            font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif"
+          >
+            <defs>
+              <marker
+                id="arr-c4"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1 L 9 5 L 0 9 z" fill="#475569" />
+              </marker>
+            </defs>
+            <rect x="0" y="0" width="740" height="724" fill="#ffffff" />
+            <text x="20" y="26" font-size="12" font-weight="700" fill="#0f172a">
+              Container diagram · code-kit 1.0
+            </text>
 
-  <circle cx="110" cy="52" r="11" fill="#eef2f7" stroke="#475569" stroke-width="1.3"/>
-  <rect x="30" y="64" width="160" height="70" rx="14" fill="#eef2f7" stroke="#475569" stroke-width="1.3"/>
-  <text x="110" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">The person</text>
-  <text x="110" y="99" text-anchor="middle" font-size="8.5" fill="#64748b">[Person]</text>
-  <text x="110" y="115" text-anchor="middle" font-size="8.5" fill="#475569">Sets the work, decides,</text>
-  <text x="110" y="126" text-anchor="middle" font-size="8.5" fill="#475569">approves.</text>
+            <circle cx="110" cy="52" r="11" fill="#eef2f7" stroke="#475569" stroke-width="1.3" />
+            <rect
+              x="30"
+              y="64"
+              width="160"
+              height="70"
+              rx="14"
+              fill="#eef2f7"
+              stroke="#475569"
+              stroke-width="1.3"
+            />
+            <text
+              x="110"
+              y="86"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              The person
+            </text>
+            <text x="110" y="99" text-anchor="middle" font-size="8.5" fill="#64748b">[Person]</text>
+            <text x="110" y="115" text-anchor="middle" font-size="8.5" fill="#475569">
+              Sets the work, decides,
+            </text>
+            <text x="110" y="126" text-anchor="middle" font-size="8.5" fill="#475569">
+              approves.
+            </text>
 
-  <rect x="20" y="160" width="540" height="388" rx="8" fill="none" stroke="#0d9488" stroke-dasharray="5 4" stroke-width="1.2"/>
-  <text x="32" y="538" font-size="10.5" font-weight="600" fill="#0d9488">code-kit 1.0 <tspan font-size="8.5" font-weight="400" fill="#64748b">[Software System]</tspan></text>
+            <rect
+              x="20"
+              y="160"
+              width="540"
+              height="388"
+              rx="8"
+              fill="none"
+              stroke="#0d9488"
+              stroke-dasharray="5 4"
+              stroke-width="1.2"
+            />
+            <text x="32" y="538" font-size="10.5" font-weight="600" fill="#0d9488">
+              code-kit 1.0
+              <tspan font-size="8.5" font-weight="400" fill="#64748b">[Software System]</tspan>
+            </text>
 
-  <rect x="36" y="176" width="148" height="88" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="110" y="202" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Lead</text>
-  <text x="110" y="215" text-anchor="middle" font-size="8.5" fill="#64748b">[Container: Claude Code mod]</text>
-  <text x="110" y="232" text-anchor="middle" font-size="8.5" fill="#475569">Loop, skills, dispatch</text>
-  <text x="110" y="243" text-anchor="middle" font-size="8.5" fill="#475569">and review. Claude-led.</text>
+            <rect
+              x="36"
+              y="176"
+              width="148"
+              height="88"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <text
+              x="110"
+              y="202"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Lead
+            </text>
+            <text x="110" y="215" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Container: Claude Code mod]
+            </text>
+            <text x="110" y="232" text-anchor="middle" font-size="8.5" fill="#475569">
+              Loop, skills, dispatch
+            </text>
+            <text x="110" y="243" text-anchor="middle" font-size="8.5" fill="#475569">
+              and review. Claude-led.
+            </text>
 
-  <rect x="36" y="300" width="148" height="88" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="110" y="326" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">code-kit CLI</text>
-  <text x="110" y="339" text-anchor="middle" font-size="8.5" fill="#64748b">[Container: Node.js]</text>
-  <text x="110" y="356" text-anchor="middle" font-size="8.5" fill="#475569">verify, merge queue, next,</text>
-  <text x="110" y="367" text-anchor="middle" font-size="8.5" fill="#475569">migrate, read --json.</text>
+            <rect
+              x="36"
+              y="300"
+              width="148"
+              height="88"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <text
+              x="110"
+              y="326"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              code-kit CLI
+            </text>
+            <text x="110" y="339" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Container: Node.js]
+            </text>
+            <text x="110" y="356" text-anchor="middle" font-size="8.5" fill="#475569">
+              verify, merge queue, next,
+            </text>
+            <text x="110" y="367" text-anchor="middle" font-size="8.5" fill="#475569">
+              migrate, read --json.
+            </text>
 
-  <rect x="224" y="176" width="140" height="212" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
-  <text x="294" y="256" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Rules and gates</text>
-  <text x="294" y="269" text-anchor="middle" font-size="8.5" fill="#64748b">[Container: hooks/lib]</text>
-  <text x="294" y="288" text-anchor="middle" font-size="8.5" fill="#475569">Paths, packages, person-</text>
-  <text x="294" y="299" text-anchor="middle" font-size="8.5" fill="#475569">only acts, spec-check,</text>
-  <text x="294" y="310" text-anchor="middle" font-size="8.5" fill="#475569">verify, merge queue,</text>
-  <text x="294" y="321" text-anchor="middle" font-size="8.5" fill="#475569">event log.</text>
-  <text x="294" y="340" text-anchor="middle" font-size="9" font-weight="600" fill="#0d9488">Provider-neutral.</text>
+            <rect
+              x="224"
+              y="176"
+              width="140"
+              height="212"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.8"
+            />
+            <text
+              x="294"
+              y="256"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Rules and gates
+            </text>
+            <text x="294" y="269" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Container: hooks/lib]
+            </text>
+            <text x="294" y="288" text-anchor="middle" font-size="8.5" fill="#475569">
+              Paths, packages, person-
+            </text>
+            <text x="294" y="299" text-anchor="middle" font-size="8.5" fill="#475569">
+              only acts, spec-check,
+            </text>
+            <text x="294" y="310" text-anchor="middle" font-size="8.5" fill="#475569">
+              verify, merge queue,
+            </text>
+            <text x="294" y="321" text-anchor="middle" font-size="8.5" fill="#475569">
+              event log.
+            </text>
+            <text
+              x="294"
+              y="340"
+              text-anchor="middle"
+              font-size="9"
+              font-weight="600"
+              fill="#0d9488"
+            >
+              Provider-neutral.
+            </text>
 
-  <path d="M 224 432 a 70 8 0 0 1 140 0 v 72 a 70 8 0 0 1 -140 0 z" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
-  <path d="M 224 432 a 70 8 0 0 0 140 0" fill="none" stroke="#0d9488" stroke-width="1.8"/>
-  <text x="294" y="458" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">.code-kit/</text>
-  <text x="294" y="471" text-anchor="middle" font-size="8.5" fill="#64748b">[Container: repo files]</text>
-  <text x="294" y="488" text-anchor="middle" font-size="8.5" fill="#475569">Config, state, approvals,</text>
-  <text x="294" y="499" text-anchor="middle" font-size="8.5" fill="#475569">worktrees. One record.</text>
+            <path
+              d="M 224 432 a 70 8 0 0 1 140 0 v 72 a 70 8 0 0 1 -140 0 z"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.8"
+            />
+            <path
+              d="M 224 432 a 70 8 0 0 0 140 0"
+              fill="none"
+              stroke="#0d9488"
+              stroke-width="1.8"
+            />
+            <text
+              x="294"
+              y="458"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              .code-kit/
+            </text>
+            <text x="294" y="471" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Container: repo files]
+            </text>
+            <text x="294" y="488" text-anchor="middle" font-size="8.5" fill="#475569">
+              Config, state, approvals,
+            </text>
+            <text x="294" y="499" text-anchor="middle" font-size="8.5" fill="#475569">
+              worktrees. One record.
+            </text>
 
-  <rect x="404" y="176" width="140" height="88" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="474" y="202" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Claude Code adapter</text>
-  <text x="474" y="215" text-anchor="middle" font-size="8.5" fill="#64748b">[Container: hook protocol]</text>
-  <text x="474" y="232" text-anchor="middle" font-size="8.5" fill="#475569">Write, Edit, Bash, Agent;</text>
-  <text x="474" y="243" text-anchor="middle" font-size="8.5" fill="#475569">writes .claude/, CLAUDE.md</text>
+            <rect
+              x="404"
+              y="176"
+              width="140"
+              height="88"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <text
+              x="474"
+              y="202"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Claude Code adapter
+            </text>
+            <text x="474" y="215" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Container: hook protocol]
+            </text>
+            <text x="474" y="232" text-anchor="middle" font-size="8.5" fill="#475569">
+              Write, Edit, Bash, Agent;
+            </text>
+            <text x="474" y="243" text-anchor="middle" font-size="8.5" fill="#475569">
+              writes .claude/, CLAUDE.md
+            </text>
 
-  <rect x="404" y="300" width="140" height="88" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="474" y="326" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Codex adapter</text>
-  <text x="474" y="339" text-anchor="middle" font-size="8.5" fill="#64748b">[Container: hook protocol]</text>
-  <text x="474" y="356" text-anchor="middle" font-size="8.5" fill="#475569">apply_patch, Bash, codex</text>
-  <text x="474" y="367" text-anchor="middle" font-size="8.5" fill="#475569">exec; .codex/, AGENTS.md</text>
+            <rect
+              x="404"
+              y="300"
+              width="140"
+              height="88"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <text
+              x="474"
+              y="326"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Codex adapter
+            </text>
+            <text x="474" y="339" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Container: hook protocol]
+            </text>
+            <text x="474" y="356" text-anchor="middle" font-size="8.5" fill="#475569">
+              apply_patch, Bash, codex
+            </text>
+            <text x="474" y="367" text-anchor="middle" font-size="8.5" fill="#475569">
+              exec; .codex/, AGENTS.md
+            </text>
 
-  <rect x="404" y="424" width="140" height="88" rx="6" fill="#ffffff" stroke="#0d9488" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <text x="474" y="450" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Next tool's adapter</text>
-  <text x="474" y="463" text-anchor="middle" font-size="8.5" fill="#64748b">[Container: hook protocol]</text>
-  <text x="474" y="480" text-anchor="middle" font-size="8.5" fill="#475569">Gemini CLI or others,</text>
-  <text x="474" y="491" text-anchor="middle" font-size="8.5" fill="#475569">one adapter each, later.</text>
+            <rect
+              x="404"
+              y="424"
+              width="140"
+              height="88"
+              rx="6"
+              fill="#ffffff"
+              stroke="#0d9488"
+              stroke-width="1.2"
+              stroke-dasharray="4 3"
+            />
+            <text
+              x="474"
+              y="450"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Next tool's adapter
+            </text>
+            <text x="474" y="463" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Container: hook protocol]
+            </text>
+            <text x="474" y="480" text-anchor="middle" font-size="8.5" fill="#475569">
+              Gemini CLI or others,
+            </text>
+            <text x="474" y="491" text-anchor="middle" font-size="8.5" fill="#475569">
+              one adapter each, later.
+            </text>
 
-  <rect x="596" y="176" width="128" height="88" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
-  <text x="660" y="202" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">Claude Code</text>
-  <text x="660" y="215" text-anchor="middle" font-size="8.5" fill="#64748b">[Software System]</text>
-  <text x="660" y="232" text-anchor="middle" font-size="8.5" fill="#64748b">Runs the lead and lanes</text>
-  <text x="660" y="243" text-anchor="middle" font-size="8.5" fill="#64748b">on Anthropic models.</text>
+            <rect
+              x="596"
+              y="176"
+              width="128"
+              height="88"
+              rx="6"
+              fill="#f1f5f9"
+              stroke="#94a3b8"
+              stroke-width="1.3"
+            />
+            <text
+              x="660"
+              y="202"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#475569"
+            >
+              Claude Code
+            </text>
+            <text x="660" y="215" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Software System]
+            </text>
+            <text x="660" y="232" text-anchor="middle" font-size="8.5" fill="#64748b">
+              Runs the lead and lanes
+            </text>
+            <text x="660" y="243" text-anchor="middle" font-size="8.5" fill="#64748b">
+              on Anthropic models.
+            </text>
 
-  <rect x="596" y="300" width="128" height="88" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
-  <text x="660" y="326" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">Codex CLI</text>
-  <text x="660" y="339" text-anchor="middle" font-size="8.5" fill="#64748b">[Software System]</text>
-  <text x="660" y="356" text-anchor="middle" font-size="8.5" fill="#64748b">Runs lanes on OpenAI</text>
-  <text x="660" y="367" text-anchor="middle" font-size="8.5" fill="#64748b">models.</text>
+            <rect
+              x="596"
+              y="300"
+              width="128"
+              height="88"
+              rx="6"
+              fill="#f1f5f9"
+              stroke="#94a3b8"
+              stroke-width="1.3"
+            />
+            <text
+              x="660"
+              y="326"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#475569"
+            >
+              Codex CLI
+            </text>
+            <text x="660" y="339" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Software System]
+            </text>
+            <text x="660" y="356" text-anchor="middle" font-size="8.5" fill="#64748b">
+              Runs lanes on OpenAI
+            </text>
+            <text x="660" y="367" text-anchor="middle" font-size="8.5" fill="#64748b">models.</text>
 
-  <rect x="596" y="424" width="128" height="88" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <text x="660" y="450" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">Other agent tools</text>
-  <text x="660" y="463" text-anchor="middle" font-size="8.5" fill="#64748b">[Software System]</text>
-  <text x="660" y="480" text-anchor="middle" font-size="8.5" fill="#64748b">Later.</text>
+            <rect
+              x="596"
+              y="424"
+              width="128"
+              height="88"
+              rx="6"
+              fill="#f8fafc"
+              stroke="#94a3b8"
+              stroke-width="1.2"
+              stroke-dasharray="4 3"
+            />
+            <text
+              x="660"
+              y="450"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#475569"
+            >
+              Other agent tools
+            </text>
+            <text x="660" y="463" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Software System]
+            </text>
+            <text x="660" y="480" text-anchor="middle" font-size="8.5" fill="#64748b">Later.</text>
 
-  <rect x="36" y="584" width="148" height="76" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
-  <text x="110" y="610" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">GitHub</text>
-  <text x="110" y="623" text-anchor="middle" font-size="8.5" fill="#64748b">[Software System]</text>
-  <text x="110" y="640" text-anchor="middle" font-size="8.5" fill="#64748b">Branches, PRs, CI.</text>
+            <rect
+              x="36"
+              y="584"
+              width="148"
+              height="76"
+              rx="6"
+              fill="#f1f5f9"
+              stroke="#94a3b8"
+              stroke-width="1.3"
+            />
+            <text
+              x="110"
+              y="610"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#475569"
+            >
+              GitHub
+            </text>
+            <text x="110" y="623" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Software System]
+            </text>
+            <text x="110" y="640" text-anchor="middle" font-size="8.5" fill="#64748b">
+              Branches, PRs, CI.
+            </text>
 
-  <rect x="224" y="584" width="140" height="76" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
-  <text x="294" y="610" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">Studio and hub</text>
-  <text x="294" y="623" text-anchor="middle" font-size="8.5" fill="#64748b">[Software System]</text>
-  <text x="294" y="640" text-anchor="middle" font-size="8.5" fill="#64748b">Read the project; later</text>
-  <text x="294" y="651" text-anchor="middle" font-size="8.5" fill="#64748b">a neutral lead surface.</text>
+            <rect
+              x="224"
+              y="584"
+              width="140"
+              height="76"
+              rx="6"
+              fill="#f1f5f9"
+              stroke="#94a3b8"
+              stroke-width="1.3"
+            />
+            <text
+              x="294"
+              y="610"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#475569"
+            >
+              Studio and hub
+            </text>
+            <text x="294" y="623" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [Software System]
+            </text>
+            <text x="294" y="640" text-anchor="middle" font-size="8.5" fill="#64748b">
+              Read the project; later
+            </text>
+            <text x="294" y="651" text-anchor="middle" font-size="8.5" fill="#64748b">
+              a neutral lead surface.
+            </text>
 
-  <line x1="110" y1="134" x2="110" y2="174" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="116" y="148" font-size="9" fill="#475569" stroke="#fff" stroke-width="3" paint-order="stroke">Directs, decides</text>
-  <text x="116" y="158" font-size="8.5" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">[Claude Code session]</text>
+            <line
+              x1="110"
+              y1="134"
+              x2="110"
+              y2="174"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text
+              x="116"
+              y="148"
+              font-size="9"
+              fill="#475569"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              Directs, decides
+            </text>
+            <text
+              x="116"
+              y="158"
+              font-size="8.5"
+              fill="#64748b"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              [Claude Code session]
+            </text>
 
-  <line x1="110" y1="264" x2="110" y2="298" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="116" y="280" font-size="9" fill="#475569">Runs</text>
-  <text x="116" y="290" font-size="8.5" fill="#64748b">[shell]</text>
+            <line
+              x1="110"
+              y1="264"
+              x2="110"
+              y2="298"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text x="116" y="280" font-size="9" fill="#475569">Runs</text>
+            <text x="116" y="290" font-size="8.5" fill="#64748b">[shell]</text>
 
-  <line x1="184" y1="344" x2="222" y2="344" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="203" y="328" text-anchor="middle" font-size="9" fill="#475569">Uses</text>
-  <text x="203" y="338" text-anchor="middle" font-size="8.5" fill="#64748b">[import]</text>
+            <line
+              x1="184"
+              y1="344"
+              x2="222"
+              y2="344"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text x="203" y="328" text-anchor="middle" font-size="9" fill="#475569">Uses</text>
+            <text x="203" y="338" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [import]
+            </text>
 
-  <line x1="404" y1="220" x2="366" y2="220" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="384" y="204" text-anchor="middle" font-size="9" fill="#475569">Asks</text>
-  <text x="384" y="214" text-anchor="middle" font-size="8.5" fill="#64748b">[import]</text>
-  <line x1="404" y1="344" x2="366" y2="344" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="384" y="328" text-anchor="middle" font-size="9" fill="#475569">Asks</text>
-  <text x="384" y="338" text-anchor="middle" font-size="8.5" fill="#64748b">[import]</text>
+            <line
+              x1="404"
+              y1="220"
+              x2="366"
+              y2="220"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text x="384" y="204" text-anchor="middle" font-size="9" fill="#475569">Asks</text>
+            <text x="384" y="214" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [import]
+            </text>
+            <line
+              x1="404"
+              y1="344"
+              x2="366"
+              y2="344"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text x="384" y="328" text-anchor="middle" font-size="9" fill="#475569">Asks</text>
+            <text x="384" y="338" text-anchor="middle" font-size="8.5" fill="#64748b">
+              [import]
+            </text>
 
-  <line x1="596" y1="220" x2="546" y2="220" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="571" y="204" text-anchor="middle" font-size="9" fill="#475569" stroke="#fff" stroke-width="3" paint-order="stroke">Hooks</text>
-  <text x="571" y="214" text-anchor="middle" font-size="8.5" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">[JSON]</text>
-  <line x1="596" y1="344" x2="546" y2="344" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="571" y="328" text-anchor="middle" font-size="9" fill="#475569" stroke="#fff" stroke-width="3" paint-order="stroke">Hooks</text>
-  <text x="571" y="338" text-anchor="middle" font-size="8.5" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">[JSON]</text>
-  <line x1="596" y1="468" x2="546" y2="468" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr-c4)"/>
+            <line
+              x1="596"
+              y1="220"
+              x2="546"
+              y2="220"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text
+              x="571"
+              y="204"
+              text-anchor="middle"
+              font-size="9"
+              fill="#475569"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              Hooks
+            </text>
+            <text
+              x="571"
+              y="214"
+              text-anchor="middle"
+              font-size="8.5"
+              fill="#64748b"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              [JSON]
+            </text>
+            <line
+              x1="596"
+              y1="344"
+              x2="546"
+              y2="344"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text
+              x="571"
+              y="328"
+              text-anchor="middle"
+              font-size="9"
+              fill="#475569"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              Hooks
+            </text>
+            <text
+              x="571"
+              y="338"
+              text-anchor="middle"
+              font-size="8.5"
+              fill="#64748b"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              [JSON]
+            </text>
+            <line
+              x1="596"
+              y1="468"
+              x2="546"
+              y2="468"
+              stroke="#94a3b8"
+              stroke-width="1.3"
+              stroke-dasharray="4 3"
+              marker-end="url(#arr-c4)"
+            />
 
-  <line x1="294" y1="388" x2="294" y2="422" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="300" y="402" font-size="9" fill="#475569">Reads, records</text>
-  <text x="300" y="412" font-size="8.5" fill="#64748b">[files]</text>
+            <line
+              x1="294"
+              y1="388"
+              x2="294"
+              y2="422"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text x="300" y="402" font-size="9" fill="#475569">Reads, records</text>
+            <text x="300" y="412" font-size="8.5" fill="#64748b">[files]</text>
 
-  <line x1="176" y1="388" x2="176" y2="582" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="170" y="452" text-anchor="end" font-size="9" fill="#475569">Pushes, merges</text>
-  <text x="170" y="462" text-anchor="end" font-size="8.5" fill="#64748b">[git, gh]</text>
+            <line
+              x1="176"
+              y1="388"
+              x2="176"
+              y2="582"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text x="170" y="452" text-anchor="end" font-size="9" fill="#475569">
+              Pushes, merges
+            </text>
+            <text x="170" y="462" text-anchor="end" font-size="8.5" fill="#64748b">[git, gh]</text>
 
-  <line x1="294" y1="584" x2="294" y2="514" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-c4)"/>
-  <text x="300" y="564" font-size="9" fill="#475569" stroke="#fff" stroke-width="3" paint-order="stroke">Reads</text>
-  <text x="300" y="574" font-size="8.5" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">[read --json]</text>
+            <line
+              x1="294"
+              y1="584"
+              x2="294"
+              y2="514"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-c4)"
+            />
+            <text
+              x="300"
+              y="564"
+              font-size="9"
+              fill="#475569"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              Reads
+            </text>
+            <text
+              x="300"
+              y="574"
+              font-size="8.5"
+              fill="#64748b"
+              stroke="#fff"
+              stroke-width="3"
+              paint-order="stroke"
+            >
+              [read --json]
+            </text>
 
-  <line x1="20" y1="680" x2="720" y2="680" stroke="#e2e8f0"/>
-  <rect x="20" y="690" width="16" height="10" rx="5" fill="#eef2f7" stroke="#475569" stroke-width="1.2"/>
-  <text x="41" y="699" font-size="8.5" fill="#475569">Person</text>
-  <rect x="88" y="690" width="16" height="10" rx="2" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
-  <text x="109" y="699" font-size="8.5" fill="#475569">Container</text>
-  <path d="M 168 692 a 8 2 0 0 1 16 0 v 7 a 8 2 0 0 1 -16 0 z" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
-  <text x="189" y="699" font-size="8.5" fill="#475569">Data store</text>
-  <rect x="252" y="690" width="16" height="10" rx="2" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.2"/>
-  <text x="273" y="699" font-size="8.5" fill="#475569">External system</text>
-  <rect x="356" y="690" width="16" height="10" rx="2" fill="none" stroke="#0d9488" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <text x="377" y="699" font-size="8.5" fill="#475569">System boundary</text>
-  <rect x="460" y="690" width="16" height="10" rx="2" fill="#fff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <text x="481" y="699" font-size="8.5" fill="#475569">Later, not in 1.0.0</text>
-  <text x="20" y="716" font-size="8.5" fill="#475569">Arrows: who calls or reads whom; label = what it does [how]. Rules and .code-kit/ are drawn heavier: they are the shared core.</text>
-</svg>
-</div>
-<figcaption>Every agent tool reaches the same rules through its own adapter, and every rule writes to the one <code>.code-kit/</code> record. The lead stays a Claude Code container.</figcaption>
-</figure>
+            <line x1="20" y1="680" x2="720" y2="680" stroke="#e2e8f0" />
+            <rect
+              x="20"
+              y="690"
+              width="16"
+              height="10"
+              rx="5"
+              fill="#eef2f7"
+              stroke="#475569"
+              stroke-width="1.2"
+            />
+            <text x="41" y="699" font-size="8.5" fill="#475569">Person</text>
+            <rect
+              x="88"
+              y="690"
+              width="16"
+              height="10"
+              rx="2"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.2"
+            />
+            <text x="109" y="699" font-size="8.5" fill="#475569">Container</text>
+            <path
+              d="M 168 692 a 8 2 0 0 1 16 0 v 7 a 8 2 0 0 1 -16 0 z"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.2"
+            />
+            <text x="189" y="699" font-size="8.5" fill="#475569">Data store</text>
+            <rect
+              x="252"
+              y="690"
+              width="16"
+              height="10"
+              rx="2"
+              fill="#f1f5f9"
+              stroke="#94a3b8"
+              stroke-width="1.2"
+            />
+            <text x="273" y="699" font-size="8.5" fill="#475569">External system</text>
+            <rect
+              x="356"
+              y="690"
+              width="16"
+              height="10"
+              rx="2"
+              fill="none"
+              stroke="#0d9488"
+              stroke-width="1.2"
+              stroke-dasharray="3 2"
+            />
+            <text x="377" y="699" font-size="8.5" fill="#475569">System boundary</text>
+            <rect
+              x="460"
+              y="690"
+              width="16"
+              height="10"
+              rx="2"
+              fill="#fff"
+              stroke="#94a3b8"
+              stroke-width="1.2"
+              stroke-dasharray="3 2"
+            />
+            <text x="481" y="699" font-size="8.5" fill="#475569">Later, not in 1.0.0</text>
+            <text x="20" y="716" font-size="8.5" fill="#475569">
+              Arrows: who calls or reads whom; label = what it does [how]. Rules and .code-kit/ are
+              drawn heavier: they are the shared core.
+            </text>
+          </svg>
+        </div>
+        <figcaption>
+          Every agent tool reaches the same rules through its own adapter, and every rule writes to
+          the one <code>.code-kit/</code> record. The lead stays a Claude Code container.
+        </figcaption>
+      </figure>
 
-<h2 id="call">One Codex lane's edit, end to end</h2>
-<p>What an adapter actually does. Codex edits files through one <code>apply_patch</code> call that can cover several files. The adapter splits that call into the per-file question the rules already answer for Claude's <code>Write</code> and <code>Edit</code>.</p>
-<figure>
-<div class="d">
-<svg viewBox="0 0 740 252" role="img" aria-label="A Codex lane's patch goes to the Codex adapter, which asks the rules per file; allowed edits run and are recorded in .code-kit, refused ones go back to the lane with the reason." xmlns="http://www.w3.org/2000/svg" font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif">
-  <defs><marker id="arr-df" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 9 5 L 0 9 z" fill="#475569"/></marker></defs>
-  <rect x="0" y="0" width="740" height="252" fill="#ffffff"/>
-  <text x="20" y="24" font-size="12" font-weight="700" fill="#0f172a">Data flow · one edit by a Codex lane</text>
+      <h2 id="call">One Codex lane's edit, end to end</h2>
+      <p>
+        What an adapter actually does. Codex edits files through one <code>apply_patch</code> call
+        that can cover several files. The adapter splits that call into the per-file question the
+        rules already answer for Claude's <code>Write</code> and <code>Edit</code>.
+      </p>
+      <figure>
+        <div class="d">
+          <svg
+            viewBox="0 0 740 252"
+            role="img"
+            aria-label="A Codex lane's patch goes to the Codex adapter, which asks the rules per file; allowed edits run and are recorded in .code-kit, refused ones go back to the lane with the reason."
+            xmlns="http://www.w3.org/2000/svg"
+            font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif"
+          >
+            <defs>
+              <marker
+                id="arr-df"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1 L 9 5 L 0 9 z" fill="#475569" />
+              </marker>
+            </defs>
+            <rect x="0" y="0" width="740" height="252" fill="#ffffff" />
+            <text x="20" y="24" font-size="12" font-weight="700" fill="#0f172a">
+              Data flow · one edit by a Codex lane
+            </text>
 
-  <polyline points="590,72 590,52 85,52 85,78" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-df)"/>
-  <text x="338" y="46" text-anchor="middle" font-size="9" fill="#475569">no: refused, with why and what to do instead</text>
+            <polyline
+              points="590,72 590,52 85,52 85,78"
+              fill="none"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-df)"
+            />
+            <text x="338" y="46" text-anchor="middle" font-size="9" fill="#475569">
+              no: refused, with why and what to do instead
+            </text>
 
-  <rect x="20" y="80" width="130" height="58" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
-  <circle cx="20" cy="80" r="10" fill="#0d9488"/><text x="20" y="83.5" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">1</text>
-  <text x="85" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Codex lane</text>
-  <text x="85" y="121" text-anchor="middle" font-size="9" fill="#475569">edits src/web/a.ts</text>
+            <rect
+              x="20"
+              y="80"
+              width="130"
+              height="58"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <circle cx="20" cy="80" r="10" fill="#0d9488" />
+            <text x="20" y="83.5" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">
+              1
+            </text>
+            <text
+              x="85"
+              y="106"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Codex lane
+            </text>
+            <text x="85" y="121" text-anchor="middle" font-size="9" fill="#475569">
+              edits src/web/a.ts
+            </text>
 
-  <line x1="150" y1="109" x2="204" y2="109" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-df)"/>
-  <text x="177" y="101" text-anchor="middle" font-size="9" fill="#64748b">patch call</text>
+            <line
+              x1="150"
+              y1="109"
+              x2="204"
+              y2="109"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-df)"
+            />
+            <text x="177" y="101" text-anchor="middle" font-size="9" fill="#64748b">
+              patch call
+            </text>
 
-  <rect x="206" y="80" width="130" height="58" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
-  <circle cx="206" cy="80" r="10" fill="#0d9488"/><text x="206" y="83.5" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">2</text>
-  <text x="271" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Codex adapter</text>
-  <text x="271" y="121" text-anchor="middle" font-size="9" fill="#475569">patch → files, lane</text>
+            <rect
+              x="206"
+              y="80"
+              width="130"
+              height="58"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <circle cx="206" cy="80" r="10" fill="#0d9488" />
+            <text
+              x="206"
+              y="83.5"
+              text-anchor="middle"
+              font-size="10"
+              font-weight="700"
+              fill="#fff"
+            >
+              2
+            </text>
+            <text
+              x="271"
+              y="106"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Codex adapter
+            </text>
+            <text x="271" y="121" text-anchor="middle" font-size="9" fill="#475569">
+              patch → files, lane
+            </text>
 
-  <line x1="336" y1="109" x2="390" y2="109" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-df)"/>
-  <text x="363" y="101" text-anchor="middle" font-size="9" fill="#64748b">per file</text>
+            <line
+              x1="336"
+              y1="109"
+              x2="390"
+              y2="109"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-df)"
+            />
+            <text x="363" y="101" text-anchor="middle" font-size="9" fill="#64748b">per file</text>
 
-  <rect x="392" y="80" width="130" height="58" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
-  <circle cx="392" cy="80" r="10" fill="#0d9488"/><text x="392" y="83.5" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">3</text>
-  <text x="457" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Rules and gates</text>
-  <text x="457" y="121" text-anchor="middle" font-size="9" fill="#475569">may lane web write?</text>
+            <rect
+              x="392"
+              y="80"
+              width="130"
+              height="58"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.8"
+            />
+            <circle cx="392" cy="80" r="10" fill="#0d9488" />
+            <text
+              x="392"
+              y="83.5"
+              text-anchor="middle"
+              font-size="10"
+              font-weight="700"
+              fill="#fff"
+            >
+              3
+            </text>
+            <text
+              x="457"
+              y="106"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Rules and gates
+            </text>
+            <text x="457" y="121" text-anchor="middle" font-size="9" fill="#475569">
+              may lane web write?
+            </text>
 
-  <line x1="522" y1="109" x2="551" y2="109" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-df)"/>
-  <rect x="564" y="83" width="52" height="52" transform="rotate(45 590 109)" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="590" y="112" text-anchor="middle" font-size="9.5" font-weight="600" fill="#0f172a">Allowed?</text>
+            <line
+              x1="522"
+              y1="109"
+              x2="551"
+              y2="109"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-df)"
+            />
+            <rect
+              x="564"
+              y="83"
+              width="52"
+              height="52"
+              transform="rotate(45 590 109)"
+              fill="#ffffff"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <text
+              x="590"
+              y="112"
+              text-anchor="middle"
+              font-size="9.5"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Allowed?
+            </text>
 
-  <line x1="590" y1="146" x2="590" y2="174" stroke="#475569" stroke-width="1.3" marker-end="url(#arr-df)"/>
-  <text x="596" y="164" font-size="9" fill="#475569">yes</text>
+            <line
+              x1="590"
+              y1="146"
+              x2="590"
+              y2="174"
+              stroke="#475569"
+              stroke-width="1.3"
+              marker-end="url(#arr-df)"
+            />
+            <text x="596" y="164" font-size="9" fill="#475569">yes</text>
 
-  <rect x="520" y="176" width="140" height="58" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
-  <circle cx="520" cy="176" r="10" fill="#0d9488"/><text x="520" y="179.5" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">4</text>
-  <text x="590" y="202" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Runs, recorded</text>
-  <text x="590" y="217" text-anchor="middle" font-size="9" fill="#475569">.code-kit/state event log</text>
+            <rect
+              x="520"
+              y="176"
+              width="140"
+              height="58"
+              rx="6"
+              fill="#f0fdfa"
+              stroke="#0d9488"
+              stroke-width="1.4"
+            />
+            <circle cx="520" cy="176" r="10" fill="#0d9488" />
+            <text
+              x="520"
+              y="179.5"
+              text-anchor="middle"
+              font-size="10"
+              font-weight="700"
+              fill="#fff"
+            >
+              4
+            </text>
+            <text
+              x="590"
+              y="202"
+              text-anchor="middle"
+              font-size="11"
+              font-weight="600"
+              fill="#0f172a"
+            >
+              Runs, recorded
+            </text>
+            <text x="590" y="217" text-anchor="middle" font-size="9" fill="#475569">
+              .code-kit/state event log
+            </text>
 
-  <text x="20" y="208" font-size="10" fill="#64748b">The same rules answer every tool.</text>
-  <text x="20" y="222" font-size="10" fill="#64748b">Only the adapter knows how a tool asks.</text>
-</svg>
-</div>
-<figcaption>Steps 3 and 4 are code-kit today. Steps 1 and 2 are new in 1.0, and a Claude lane takes the same path through its own adapter.</figcaption>
-</figure>
+            <text x="20" y="208" font-size="10" fill="#64748b">
+              The same rules answer every tool.
+            </text>
+            <text x="20" y="222" font-size="10" fill="#64748b">
+              Only the adapter knows how a tool asks.
+            </text>
+          </svg>
+        </div>
+        <figcaption>
+          Steps 3 and 4 are code-kit today. Steps 1 and 2 are new in 1.0, and a Claude lane takes
+          the same path through its own adapter.
+        </figcaption>
+      </figure>
 
-<h2 id="specs">Nine specs, numbered from 36</h2>
-<div class="scroll">
-<table class="stack">
-<thead><tr><th>Spec</th><th>What it adds</th><th>Existing specs it changes</th><th>Phase</th></tr></thead>
-<tbody id="specrows"></tbody>
-</table>
-</div>
+      <h2 id="specs">Nine specs, numbered from 36</h2>
+      <p>
+        Specs 36 to 40 are implemented on the multi-agent branch. They cover the project record,
+        migration, both agent adapters, trusted project wiring and managed Codex lanes. Claude Code
+        still dispatches its agents through the Agent tool.
+      </p>
+      <div class="scroll">
+        <table class="stack">
+          <thead>
+            <tr>
+              <th>Spec</th>
+              <th>What it adds</th>
+              <th>Existing specs it changes</th>
+              <th>Phase</th>
+            </tr>
+          </thead>
+          <tbody id="specrows"></tbody>
+        </table>
+      </div>
 
-<h2 id="phases">Phases, and where 1.0.0 lands</h2>
-<p>Each phase is released only when it's complete. Phase 1 changes nothing a user can see beyond the folder move, so 1.0.0 waits for Codex lanes working end to end.</p>
-<figure>
-<div class="d">
-<svg viewBox="0 0 740 512" role="img" aria-label="Roadmap: phase 1 the neutral core (specs 36 to 38), phase 2 Codex lanes (39, 40), phase 3 mixed lanes (41 to 43), release 1.0.0, then cloud for every tool and the Studio as lead." xmlns="http://www.w3.org/2000/svg" font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif">
-  <rect x="0" y="0" width="740" height="512" fill="#ffffff"/>
-  <text x="20" y="24" font-size="12" font-weight="700" fill="#0f172a">Phases · code-kit 1.0 specs</text>
-  <text x="204" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">Phase 1 · neutral core</text>
-  <text x="352" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">Phase 2 · Codex lanes</text>
-  <text x="500" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">Phase 3 · mixed lanes</text>
-  <text x="647" y="50" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">After 1.0.0</text>
-  <line x1="278" y1="58" x2="278" y2="460" stroke="#e2e8f0"/>
-  <line x1="426" y1="58" x2="426" y2="460" stroke="#e2e8f0"/>
-  <line x1="574" y1="58" x2="574" y2="460" stroke="#e2e8f0"/>
-  <g id="bars"></g>
-  <line x1="130" y1="468" x2="720" y2="468" stroke="#94a3b8" stroke-width="1.3"/>
-  <rect x="272" y="462" width="12" height="12" transform="rotate(45 278 468)" fill="#0d9488"/>
-  <text x="278" y="492" text-anchor="middle" font-size="9" fill="#64748b">Codex spike answers</text>
-  <rect x="568" y="462" width="12" height="12" transform="rotate(45 574 468)" fill="#0d9488"/>
-  <text x="574" y="492" text-anchor="middle" font-size="9" fill="#64748b">1.0.0 released</text>
-</svg>
-</div>
-<figcaption>Phase 1 is the groundwork every later phase stands on. The spike is a few hours at the start of phase 2 and settles how Codex's hooks behave before spec 39 is written in full.</figcaption>
-</figure>
+      <h2 id="phases">Phases, and where 1.0.0 lands</h2>
+      <p>
+        Each phase is released only when it's complete. Phase 1 changes nothing a user can see
+        beyond the folder move, so 1.0.0 waits for Codex lanes working end to end.
+      </p>
+      <figure>
+        <div class="d">
+          <svg
+            viewBox="0 0 740 512"
+            role="img"
+            aria-label="Roadmap: phase 1 the neutral core (specs 36 to 38), phase 2 Codex lanes (39, 40), phase 3 mixed lanes (41 to 43), release 1.0.0, then cloud for every tool and the Studio as lead."
+            xmlns="http://www.w3.org/2000/svg"
+            font-family="'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif"
+          >
+            <rect x="0" y="0" width="740" height="512" fill="#ffffff" />
+            <text x="20" y="24" font-size="12" font-weight="700" fill="#0f172a">
+              Phases · code-kit 1.0 specs
+            </text>
+            <text
+              x="204"
+              y="50"
+              text-anchor="middle"
+              font-size="9.5"
+              font-weight="600"
+              fill="#475569"
+            >
+              Phase 1 · neutral core
+            </text>
+            <text
+              x="352"
+              y="50"
+              text-anchor="middle"
+              font-size="9.5"
+              font-weight="600"
+              fill="#475569"
+            >
+              Phase 2 · Codex lanes
+            </text>
+            <text
+              x="500"
+              y="50"
+              text-anchor="middle"
+              font-size="9.5"
+              font-weight="600"
+              fill="#475569"
+            >
+              Phase 3 · mixed lanes
+            </text>
+            <text
+              x="647"
+              y="50"
+              text-anchor="middle"
+              font-size="9.5"
+              font-weight="600"
+              fill="#475569"
+            >
+              After 1.0.0
+            </text>
+            <line x1="278" y1="58" x2="278" y2="460" stroke="#e2e8f0" />
+            <line x1="426" y1="58" x2="426" y2="460" stroke="#e2e8f0" />
+            <line x1="574" y1="58" x2="574" y2="460" stroke="#e2e8f0" />
+            <g id="bars"></g>
+            <line x1="130" y1="468" x2="720" y2="468" stroke="#94a3b8" stroke-width="1.3" />
+            <rect
+              x="272"
+              y="462"
+              width="12"
+              height="12"
+              transform="rotate(45 278 468)"
+              fill="#0d9488"
+            />
+            <text x="278" y="492" text-anchor="middle" font-size="9" fill="#64748b">
+              Codex CLI checked
+            </text>
+            <rect
+              x="568"
+              y="462"
+              width="12"
+              height="12"
+              transform="rotate(45 574 468)"
+              fill="#0d9488"
+            />
+            <text x="574" y="492" text-anchor="middle" font-size="9" fill="#64748b">
+              1.0.0 released
+            </text>
+          </svg>
+        </div>
+        <figcaption>
+          The Phase 2 CLI test covers hook trust, patch refusal, Stop continuation, local commit and
+          recovery in a disposable Git project.
+        </figcaption>
+      </figure>
 
-<h2 id="v1">The existing specs that change</h2>
-<div class="scroll">
-<table class="stack">
-<thead><tr><th>Spec</th><th>What changes in 1.0</th></tr></thead>
-<tbody id="v1rows"></tbody>
-</table>
-</div>
+      <h2 id="v1">The existing specs that change</h2>
+      <div class="scroll">
+        <table class="stack">
+          <thead>
+            <tr>
+              <th>Spec</th>
+              <th>What changes in 1.0</th>
+            </tr>
+          </thead>
+          <tbody id="v1rows"></tbody>
+        </table>
+      </div>
 
-<h2 id="open">Open questions</h2>
-<div class="q" id="open-q"></div>
-</main>
-<script>
-{
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const code = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
-const specs = [
-  ['36 · The project\'s own folder', 'Config, state, approvals and lane worktrees move to `.code-kit/`. `.claude/` and `.codex/` keep only wiring. Hooks protect the new paths as they protect the old ones.', '03, 17, 20, 26, 31', '1'],
-  ['37 · Moving a project to 1.0', '`code-kit migrate`: a dry run listing every move, a refusal while lanes run or work isn\'t on the remote, one commit, and each tool\'s wiring regenerated. 1.0 reads the old layout for one release.', '17, 21, 32', '1'],
-  ['38 · Agent tools as adapters', 'The hook protocol: an adapter reads its tool\'s call, asks the rules, and answers in that tool\'s form. Claude Code\'s becomes the first adapter, and the rules stop reading hook input themselves.', '04, 26, every hook', '1'],
-  ['39 · Codex lanes', 'The Codex adapter: `apply_patch` split per file, Bash as today, a lane started with `codex exec` in its worktree, and hand-back when it stops. Starts with the spike.', '05, 23, 26', '2'],
-  ['40 · Instructions for every tool', '`AGENTS.md` and `.codex/` rendered from the same templates as `CLAUDE.md` and the lane agents. A session with no code-kit hooks wired is refused, not warned.', '17 (ONB-8)', '2'],
-  ['41 · The tool for each story', 'The scheduler picks Claude or Codex for a story from its size, the lane\'s setting and which provider has headroom, as it picks a model today.', '05, 23 (SCHED-3)', '3'],
-  ['42 · Hand-over across tools', 'A story started on one model and finished on the other, through the event log and the hand-over brief. The brief says what the earlier tool did.', '26', '3'],
-  ['43 · Capacity and cost per provider', 'Each provider\'s usage limit and reset, and its cost in the register, so the loop moves work to whichever has room when one runs out.', '08, 29', '3'],
-  ['44 · Cloud machines for every tool', 'The Codex sign-in on the machine, and a Sprite per stream lead on Sprites 2 (forks of the project\'s checkpoint).', '31, 32', 'After 1.0.0'],
-];
-document.getElementById('specrows').innerHTML = specs.map(([s, w, c, p]) => `<tr><td>${esc(s)}</td><td>${code(w)}</td><td>${esc(c)}</td><td>${esc(p)}</td></tr>`).join('');
+      <h2 id="open">Open questions</h2>
+      <div class="q" id="open-q"></div>
+    </main>
+    <script>
+      {
+        const esc = (s) =>
+          String(s).replace(
+            /[&<>"']/g,
+            (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+          );
+        const code = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+        const specs = [
+          [
+            "36 · The project's own folder",
+            'Config, state, approvals and lane worktrees move to `.code-kit/`. `.claude/` and `.codex/` keep only wiring. Hooks protect the new paths as they protect the old ones.',
+            '03, 17, 20, 26, 31',
+            '1',
+          ],
+          [
+            '37 · Moving a project to 1.0',
+            "`code-kit migrate`: a dry run listing every move, a refusal while lanes run or work isn't on the remote, one commit, and each tool's wiring regenerated. 1.0 reads the old layout for one release.",
+            '17, 21, 32',
+            '1',
+          ],
+          [
+            '38 · Agent tools as adapters',
+            "The hook protocol: an adapter reads its tool's call, asks the rules, and answers in that tool's form. Claude Code's becomes the first adapter, and the rules stop reading hook input themselves.",
+            '04, 26, every hook',
+            '1',
+          ],
+          [
+            '39 · Codex lanes',
+            'The Codex adapter: `apply_patch` split per file, Bash as today, a lane started with `codex exec` in its worktree, and hand-back when it stops. Verified with the local CLI.',
+            '05, 23, 26',
+            '2',
+          ],
+          [
+            '40 · Instructions for every tool',
+            '`AGENTS.md` and `.codex/` rendered from the same templates as `CLAUDE.md` and the lane agents. A session with no code-kit hooks wired is refused, not warned.',
+            '17 (ONB-8)',
+            '2',
+          ],
+          [
+            '41 · The tool for each story',
+            "The scheduler picks Claude or Codex for a story from its size, the lane's setting and which provider has headroom, as it picks a model today.",
+            '05, 23 (SCHED-3)',
+            '3',
+          ],
+          [
+            '42 · Hand-over across tools',
+            'A story started on one model and finished on the other, through the event log and the hand-over brief. The brief says what the earlier tool did.',
+            '26',
+            '3',
+          ],
+          [
+            '43 · Capacity and cost per provider',
+            "Each provider's usage limit and reset, and its cost in the register, so the loop moves work to whichever has room when one runs out.",
+            '08, 29',
+            '3',
+          ],
+          [
+            '44 · Cloud machines for every tool',
+            "The Codex sign-in on the machine, and a Sprite per stream lead on Sprites 2 (forks of the project's checkpoint).",
+            '31, 32',
+            'After 1.0.0',
+          ],
+        ];
+        document.getElementById('specrows').innerHTML = specs
+          .map(
+            ([s, w, c, p]) =>
+              `<tr><td>${esc(s)}</td><td>${code(w)}</td><td>${esc(c)}</td><td>${esc(p)}</td></tr>`,
+          )
+          .join('');
 
-const v1 = [
-  ['03 Approve, review and merge', 'Approvals and their log move to `.code-kit/approvals/`.'],
-  ['04 Refusal cards and commands', 'Refusals are written once and sent through each tool\'s own reply form.'],
-  ['05 Lead loop', 'Dispatch can start a Codex lane as well as a Claude sub-agent.'],
-  ['08 Usage per lane', 'Usage is counted per provider as well as per lane.'],
-  ['17 Onboarding', '`init` writes `.code-kit/` and the wiring for each tool the project uses.'],
-  ['20 A lean lead', 'Lane worktrees move under `.code-kit/worktrees/`.'],
-  ['21 Hub adapter and reports', 'Reports read the new paths; check the hub reads nothing in `.claude/` directly.'],
-  ['23 The team', 'A lane names its tool; a story\'s model choice can name a Codex model.'],
-  ['26 Durable lanes', 'The event log and hand-over brief work across tools; an agent is named by its worktree as well as its sub-agent id.'],
-  ['29 What it costs to run', 'Cost per provider.'],
-  ['31 Streams and the platform', 'Unchanged for leads (Claude); a stream\'s lanes may run on either tool.'],
-  ['32 A project on a cloud machine', '`carry` and the marker use `.code-kit/`; the machine holds a Codex sign-in too.'],
-];
-document.getElementById('v1rows').innerHTML = v1.map(([s, w]) => `<tr><td>${esc(s)}</td><td>${code(w)}</td></tr>`).join('');
+        const v1 = [
+          [
+            '03 Approve, review and merge',
+            'Approvals and their log move to `.code-kit/approvals/`.',
+          ],
+          [
+            '04 Refusal cards and commands',
+            "Refusals are written once and sent through each tool's own reply form.",
+          ],
+          ['05 Lead loop', 'Dispatch can start a Codex lane as well as a Claude sub-agent.'],
+          ['08 Usage per lane', 'Usage is counted per provider as well as per lane.'],
+          [
+            '17 Onboarding',
+            '`init` writes `.code-kit/` and the wiring for each tool the project uses.',
+          ],
+          ['20 A lean lead', 'Lane worktrees move under `.code-kit/worktrees/`.'],
+          [
+            '21 Hub adapter and reports',
+            'Reports read the new paths; check the hub reads nothing in `.claude/` directly.',
+          ],
+          ['23 The team', "A lane names its tool; a story's model choice can name a Codex model."],
+          [
+            '26 Durable lanes',
+            'The event log and hand-over brief work across tools; an agent is named by its worktree as well as its sub-agent id.',
+          ],
+          ['29 What it costs to run', 'Cost per provider.'],
+          [
+            '31 Streams and the platform',
+            "Unchanged for leads (Claude); a stream's lanes may run on either tool.",
+          ],
+          [
+            '32 A project on a cloud machine',
+            '`carry` and the marker use `.code-kit/`; the machine holds a Codex sign-in too.',
+          ],
+        ];
+        document.getElementById('v1rows').innerHTML = v1
+          .map(([s, w]) => `<tr><td>${esc(s)}</td><td>${code(w)}</td></tr>`)
+          .join('');
 
-const open = [
-  ['What does the spike find?', 'What Codex\'s `apply_patch` hook call contains, whether a refusal reaches the model, and how `codex exec` ends. Spec 39 waits on it.'],
-  ['Worktrees outside .claude/', 'Claude Code puts its own agent worktrees in `.claude/worktrees`. Check that lane worktrees under `.code-kit/` work for its sub-agents.'],
-  ['Sprites 2', 'In beta, Virginia only, on its own API. Spec 44 waits until it is generally available or a project needs it.'],
-];
-document.getElementById('open-q').innerHTML = open.map(([h, p]) => `<div><h3>${esc(h)}</h3><p>${code(p)}</p></div>`).join('');
+        const open = [
+          [
+            'How should later CLI versions be adopted?',
+            'The installed CLI test covers patch input, refusal, Stop continuation and SessionEnd on 0.174.0. Recheck the protocol before adding a version.',
+          ],
+          [
+            'Worktrees outside .claude/',
+            'Claude Code puts its own agent worktrees in `.claude/worktrees`. Check that lane worktrees under `.code-kit/` work for its sub-agents.',
+          ],
+          [
+            'Sprites 2',
+            'In beta, Virginia only, on its own API. Spec 44 waits until it is generally available or a project needs it.',
+          ],
+        ];
+        document.getElementById('open-q').innerHTML = open
+          .map(([h, p]) => `<div><h3>${esc(h)}</h3><p>${code(p)}</p></div>`)
+          .join('');
 
-const rows = [
-  ['Records', 0, '36 .code-kit/ folder'],
-  ['Migration', 0, '37 code-kit migrate'],
-  ['Adapters', 0, '38 Agent-tool adapters'],
-  ['Codex', 1, '39 Codex lanes'],
-  ['Instructions', 1, '40 Every tool\'s wiring'],
-  ['Scheduling', 2, '41 Tool per story'],
-  ['Durability', 2, '42 Cross-tool hand-over'],
-  ['Capacity', 2, '43 Capacity and cost'],
-  ['Cloud', 3, '44 Cloud, every tool'],
-  ['Lead surface', 3, 'Studio as lead', true],
-];
-const xs = [134, 282, 430, 578];
-document.getElementById('bars').innerHTML = rows.map(([label, col, text, later], i) => {
-  const y = 66 + i * 40;
-  const after = col === 3;
-  return `<text x="20" y="${y + 18}" font-size="10" fill="#475569">${esc(label)}</text>` +
-    `<rect x="${xs[col]}" y="${y}" width="${after ? 138 : 140}" height="28" rx="6" fill="${after ? '#f8fafc' : '#f0fdfa'}" stroke="${after ? '#94a3b8' : '#0d9488'}" stroke-width="1.2"${later || after ? ' stroke-dasharray="4 3"' : ''}/>` +
-    `<text x="${xs[col] + 10}" y="${y + 18}" font-size="10.5" font-weight="600" fill="#0f172a">${esc(text)}</text>`;
-}).join('');
-}
-</script>
-</body>
+        const rows = [
+          ['Records', 0, '36 .code-kit/ folder'],
+          ['Migration', 0, '37 code-kit migrate'],
+          ['Adapters', 0, '38 Agent-tool adapters'],
+          ['Codex', 1, '39 Codex lanes'],
+          ['Instructions', 1, "40 Every tool's wiring"],
+          ['Scheduling', 2, '41 Tool per story'],
+          ['Durability', 2, '42 Cross-tool hand-over'],
+          ['Capacity', 2, '43 Capacity and cost'],
+          ['Cloud', 3, '44 Cloud, every tool'],
+          ['Lead surface', 3, 'Studio as lead', true],
+        ];
+        const xs = [134, 282, 430, 578];
+        document.getElementById('bars').innerHTML = rows
+          .map(([label, col, text, later], i) => {
+            const y = 66 + i * 40;
+            const after = col === 3;
+            return (
+              `<text x="20" y="${y + 18}" font-size="10" fill="#475569">${esc(label)}</text>` +
+              `<rect x="${xs[col]}" y="${y}" width="${after ? 138 : 140}" height="28" rx="6" fill="${after ? '#f8fafc' : '#f0fdfa'}" stroke="${after ? '#94a3b8' : '#0d9488'}" stroke-width="1.2"${later || after ? ' stroke-dasharray="4 3"' : ''}/>` +
+              `<text x="${xs[col] + 10}" y="${y + 18}" font-size="10.5" font-weight="600" fill="#0f172a">${esc(text)}</text>`
+            );
+          })
+          .join('');
+      }
+    </script>
+  </body>
 </html>

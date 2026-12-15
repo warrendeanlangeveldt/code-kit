@@ -3,26 +3,17 @@
 // points at in this session, from their own tool, goes with the message they just sent, once.
 // Only ids are read from the pointing file; each title comes from code-kit's own record, quoted as data.
 // A message queued while a turn runs is told the same way: Claude Code runs this hook as it's sent.
-import { readFileSync } from 'node:fs';
+import { hookAct, answer } from './lib/hook.mjs';
+
 import { loadConfig } from './lib/config.mjs';
 import { describePointing, pointingNote, takePointing } from './lib/pointing.mjs';
-import { projectDir } from './lib/rules.mjs';
 
-let input = {};
-try {
-  input = JSON.parse(readFileSync(0, 'utf8') || '{}');
-} catch {
-  // no input: nothing to do
-}
-const session = input.session_id ?? null;
+const input = hookAct('prompt');
+const session = input.session ?? null;
 if (!session) process.exit(0);
-const project = projectDir();
+const project = input.project;
 const items = takePointing(project, session);
 if (!items.length) process.exit(0);
 const { config } = loadConfig(project);
 const note = pointingNote(describePointing(project, config ?? {}, items));
-process.stdout.write(
-  JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: note },
-  }),
-);
+answer('context', note);

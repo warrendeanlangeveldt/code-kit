@@ -1,8 +1,18 @@
 {
-  "description": "code-kit: lanes, protected paths with an approval log, spec-check and design gates, layer rules and the project's checks, and a log of every act for recovery after a crash, from .claude/code-kit.json",
+  "description": "code-kit: lanes, protected paths with an approval log, spec-check and design gates, layer rules and the project's checks, and a log of every act for recovery after a crash, from the project record",
   "modules": ["./mod/register.mjs"],
   "hooks": {
     "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-paths.mjs\" other",
+            "timeout": 10
+          }
+        ]
+      },
       {
         "matcher": "Edit|MultiEdit|Write|NotebookEdit",
         "hooks": [

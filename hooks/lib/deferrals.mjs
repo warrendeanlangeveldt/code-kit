@@ -3,13 +3,13 @@
 // waiting on something outside the build (a person's answer elsewhere, a partner's release, a date) isn't
 // asked about the same story again every half hour. Kept in the main checkout beside the merge queue, so
 // every worktree and a restarted session see the same.
+import { statePath } from './record.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { projectWorktrees } from './rules.mjs';
 
-export const DEFERRED_FILE = '.claude/state/deferred.json';
-
-const deferredFile = (root) => join(projectWorktrees(root)[0] ?? root, DEFERRED_FILE);
+const deferredFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'deferred.json'));
 
 /** Every hold recorded, past ones included: [{ story, reason, until, at, session? }]. */
 function readAll(root) {

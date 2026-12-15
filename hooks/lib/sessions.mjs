@@ -5,6 +5,9 @@
 // they change code. A session's id is Claude Code's: `session_id` in hooks, `$.session.id()` in the mod,
 // `CLAUDE_CODE_SESSION_ID` in every command an agent runs. Kept in the main checkout, one file per session,
 // so every session and worktree on the machine reads the same: this is the local provider of SESS-1.
+import { withSessionLock } from './session-lock.mjs';
+import { randomUUID } from 'node:crypto';
+import { LAYOUTS, record, statePath } from './record.mjs';
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +18,6 @@ import { isHandle } from './teamfacts.mjs';
 import { hasStreams, otherStreamsPlan, otherStreamsSpec } from './streams.mjs';
 
 export { shortSession };
-export const SESSIONS_DIR = '.claude/state/sessions';
 /** A session seen within this is live; one not seen for longer has ended, whether or not it said so. */
 export const SESSION_LIVE_MS = 15 * 60_000;
 /** Hooks note that a session is still there at most this often. */
@@ -34,14 +36,13 @@ const KIT_VERSION = (() => {
 })();
 
 const main = (root) => projectWorktrees(root)[0] ?? root;
-const dirOf = (root) => join(main(root), SESSIONS_DIR);
+const dirOf = (root) => join(main(root), statePath(root, 'sessions'));
 const safe = (id) => String(id).replace(/[^\w.-]/g, '_');
 const fileOf = (root, id) => join(dirOf(root), `${safe(id)}.json`);
 
 /** READ-5: where each session's turn is kept, one file per session, apart from its record, so a hook noting the turn never races one rewriting the record. */
-export const TURNS_DIR = '.claude/state/turns';
 export const TURN_STATES = ['working', 'idle', 'ended'];
-const turnFileOf = (root, id) => join(main(root), TURNS_DIR, `${safe(id)}.json`);
+const turnFileOf = (root, id) => join(main(root), statePath(root, 'turns'), `${safe(id)}.json`);
 
 /** READ-5: a session's turn, `{ state: 'working' | 'idle' | 'ended', since }`, as its hooks last noted it, or null if they never have. */
 export function turnOf(root, id) {
@@ -74,7 +75,9 @@ export function noteTurn(root, id, state, now = Date.now()) {
 /** The person at this machine by their GitHub login, when code-kit has it cached, or null. */
 export function loginHere(root) {
   try {
-    const cached = JSON.parse(readFileSync(join(main(root), '.claude/state/whoami.json'), 'utf8'));
+    const cached = JSON.parse(
+      readFileSync(join(main(root), statePath(root, 'whoami.json')), 'utf8'),
+    );
     if (isHandle(cached?.login)) return cached.login;
   } catch {
     // not cached
@@ -100,7 +103,7 @@ export const memberOf = (record) =>
 export function readSession(root, id) {
   if (!id) return null;
   try {
-    return JSON.parse(readFileSync(fileOf(root, id), 'utf8'));
+    return { tool: 'claude', ...JSON.parse(readFileSync(fileOf(root, id), 'utf8')) };
   } catch {
     return null;
   }
@@ -108,25 +111,28 @@ export function readSession(root, id) {
 
 function write(root, record) {
   mkdirSync(dirOf(root), { recursive: true });
-  writeFileSync(fileOf(root, record.id), `${JSON.stringify(record)}\n`);
+  const file = fileOf(root, record.id);
+  const tmp = file + '.' + randomUUID();
+  writeFileSync(tmp, `${JSON.stringify(record)}\n`);
+  renameSync(tmp, file);
   return record;
 }
 
 const isLive = (r, now) => !r.ended && now - Date.parse(r.seen ?? r.started) < SESSION_LIVE_MS;
 
 /** Every session the project has seen: [{ ...record, live }], the newest first. */
-export function sessions(root, now = Date.now()) {
+export function sessions(root, now = Date.now(), directory = dirOf(root)) {
   let files = [];
   try {
-    files = readdirSync(dirOf(root)).filter((f) => f.endsWith('.json'));
+    files = readdirSync(directory).filter((f) => f.endsWith('.json'));
   } catch {
     return [];
   }
   return files
     .flatMap((f) => {
       try {
-        const r = JSON.parse(readFileSync(join(dirOf(root), f), 'utf8'));
-        return r?.id ? [{ ...r, live: isLive(r, now) }] : [];
+        const r = JSON.parse(readFileSync(join(directory, f), 'utf8'));
+        return r?.id ? [{ tool: 'claude', ...r, live: isLive(r, now) }] : [];
       } catch {
         return [];
       }
@@ -166,44 +172,169 @@ export const leadSessions = (root, now = Date.now()) =>
  */
 export const mainCheckoutLead = (root, now = Date.now()) => leadSessions(root, now)[0] ?? null;
 
+const shared = (root) => record(root) === LAYOUTS.new;
+const locked = (root, fn) => (shared(root) ? withSessionLock(dirOf(root), fn) : fn());
+
+// A change of tool is an ordinary session election. The session files remain the
+// source of truth. Only project work follows the role, never a worker's private task.
+function elect(root, chosen, now, alreadyLeading = false) {
+  const stream = chosen.stream ?? null;
+  const previous = sessions(root, now)
+    .filter((s) => s.role === 'lead' && (s.stream ?? null) === stream && s.id !== chosen.id)
+    .sort((a, b) => Date.parse(b.leadSince ?? b.started) - Date.parse(a.leadSince ?? a.started));
+  // A session can itself move between streams. Its old stream still needs
+  // the latest checkpoint when somebody next leads it.
+  const previousStream =
+    shared(root) && !previous.length && chosen.role === 'lead' && !alreadyLeading
+      ? sessions(root, now)
+          .flatMap((s) => (s.relinquished ?? []).filter((h) => h.stream === stream))
+          .sort((a, b) => Date.parse(b.left) - Date.parse(a.left))[0]
+      : null;
+  const from = previous[0] ?? previousStream;
+  const next = { ...chosen };
+  if (!alreadyLeading) delete next.cycle;
+  if (shared(root) && from) {
+    next.handover = {
+      from: from.id,
+      tool: from.tool,
+      model: from.model ?? null,
+      at: new Date(now).toISOString(),
+      pending: true,
+      checkout: from.checkout ?? null,
+    };
+    next.progress = from.progress ?? null;
+    next.lastTurn = from.lastTurn ?? null;
+    if (!from.left) next.leadSince = from.leadSince ?? next.leadSince;
+    delete next.handedTo;
+  }
+  for (const old of previous)
+    write(root, {
+      ...strip(old),
+      role: 'working',
+      leadSince: null,
+      ...(shared(root) ? { cycle: null, handedTo: chosen.id } : {}),
+    });
+  return write(root, next);
+}
+
+// A decision is attached to the lead role at creation, or to its originating
+// working session. The original session on the source record never changes.
+export function decisionScope(root, id) {
+  if (!id || !shared(root)) return {};
+  const me = readSession(root, id);
+  if (me?.role === 'lead') return { leadStream: me.stream ?? null };
+  if (me?.managed && Object.hasOwn(me, 'leadStream')) return { leadStream: me.leadStream };
+  return {};
+}
+export function decisionOwners(root, all = sessions(root)) {
+  const owners = new Map(all.filter((s) => s.role === 'lead').map((s) => [s.stream ?? null, s.id]));
+  return (item) => {
+    if (!Object.hasOwn(item, 'leadStream')) return item.session;
+    // An unstaffed stream belongs to the project lead. A session which
+    // moved to another stream cannot take its former stream's decisions.
+    return (
+      owners.get(item.leadStream) ?? owners.get(null) ?? 'unassigned:' + String(item.leadStream)
+    );
+  };
+}
+// A person's resume message is enough after an observed quota stop. An
+// ordinary live lead, a private task or a running turn always wins.
+export function resumeLead(root, id, facts, now = Date.now()) {
+  return locked(root, () => {
+    const me = readSession(root, id);
+    if (!me || me.role !== 'working' || me.managed || me.task || !shared(root)) return;
+    const current = leadSession(root, now, me.stream);
+    if (!current) return startSession(root, id, now, facts);
+    if (
+      (current.stream ?? null) !== (me.stream ?? null) ||
+      current.lastTurn?.error !== 'rate_limit' ||
+      current.lastTurn.session !== current.id ||
+      turnOf(root, current.id)?.state !== 'idle' ||
+      (current.lastTurn.resetsAt && Date.parse(current.lastTurn.resetsAt) <= now)
+    )
+      return;
+    return makeLead(root, id, now);
+  });
+}
+export function rememberLead(root, id, fields, expected = null, expectedCycle = null) {
+  return locked(root, () => {
+    const me = readSession(root, id);
+    if (!me || me.ended || me.role !== 'lead' || me.managed || !shared(root)) return false;
+    if (expectedCycle && me.cycle?.token !== expectedCycle) return false;
+    if (expected && (!me.handover?.pending || me.handover.at !== expected)) return false;
+    write(root, { ...me, ...fields });
+    return true;
+  });
+}
+
 /**
  * SESS-2: a session starting (or resumed). It's the lead when no other live session is; otherwise a
  * working session. A resumed session keeps the role it had, unless it was the lead and another session
  * has led since. `model` is the model it runs on, when Claude Code says (SessionStart's `model`); the
  * session also keeps its person's GitHub login, when code-kit knows it, and the code-kit it runs.
  */
-export function startSession(root, id, now = Date.now(), { model = null } = {}) {
+export function startSession(root, ...args) {
+  return locked(root, () => startSessionLocked(root, ...args));
+}
+function startSessionLocked(
+  root,
+  id,
+  now = Date.now(),
+  {
+    model = null,
+    tool = 'claude',
+    migrationTold = false,
+    working = false,
+    leadStream = null,
+    checkout = null,
+  } = {},
+) {
   const at = new Date(now).toISOString();
   const had = readSession(root, id);
   // STRM-2: a session of a stream leads it when nobody else does; one with no stream yet leads only when
   // no session leads anything.
   const stream = had?.stream ?? null;
   const lead = stream ? ownLead(root, now, stream) : (leads(root, now)[0] ?? null);
-  const role = lead && lead.id !== id ? 'working' : 'lead';
-  return write(root, {
-    id,
-    person: had?.person ?? personHere(root),
-    login: loginHere(root) ?? had?.login ?? null,
-    stream,
-    role,
-    leadSince:
-      role === 'lead' ? (had?.role === 'lead' && had.leadSince ? had.leadSince : at) : null,
-    started: had?.started ?? at,
-    seen: at,
-    ended: null,
-    task: had?.task ?? null,
-    wrote: had?.wrote ?? [],
-    model: model ?? had?.model ?? null,
-    codeKit: KIT_VERSION,
-    editing: had?.editing ?? null,
-  });
+  const role = working || had?.managed || (lead && lead.id !== id) ? 'working' : 'lead';
+  const save = role === 'lead' && shared(root) ? elect : write;
+  return save(
+    root,
+    {
+      ...had,
+      ...(had?.cycle ? { cycle: null } : {}),
+      ...(working ? { managed: true, leadStream } : {}),
+      ...(checkout ? { checkout } : {}),
+      id,
+      tool,
+      migrationTold: migrationTold || had?.migrationTold || false,
+      person: had?.person ?? personHere(root),
+      login: loginHere(root) ?? had?.login ?? null,
+      stream,
+      role,
+      leadSince:
+        role === 'lead' ? (had?.role === 'lead' && had.leadSince ? had.leadSince : at) : null,
+      started: had?.started ?? at,
+      seen: at,
+      ended: null,
+      task: had?.task ?? null,
+      wrote: had?.wrote ?? [],
+      model: model ?? had?.model ?? null,
+      codeKit: KIT_VERSION,
+      editing: had?.editing ?? null,
+    },
+    now,
+    had?.role === 'lead',
+  );
 }
 
 /**
  * A hook saw the session act: it's still there. A session code-kit hadn't seen starts here. `facts()`
  * gives what's read only when the record is written (the model it runs on now), at most once a minute.
  */
-export function seeSession(root, id, now = Date.now(), facts = () => ({})) {
+export function seeSession(root, ...args) {
+  return locked(root, () => seeSessionLocked(root, ...args));
+}
+function seeSessionLocked(root, id, now = Date.now(), facts = () => ({})) {
   if (!id) return null;
   const had = readSession(root, id);
   if (!had || had.ended) return startSession(root, id, now, facts());
@@ -211,12 +342,13 @@ export function seeSession(root, id, now = Date.now(), facts = () => ({})) {
   const lead = had.role === 'lead' ? ownLead(root, now, had.stream ?? null) : null;
   const demoted = lead && lead.id !== id;
   if (!demoted && now - Date.parse(had.seen) < SEEN_EVERY_MS) return had;
-  const { model } = facts();
+  const { model, tool } = facts();
   return write(root, {
     ...had,
     seen: new Date(now).toISOString(),
     ...(demoted ? { role: 'working', leadSince: null } : {}),
     ...(model ? { model } : {}),
+    ...(tool ? { tool } : {}),
   });
 }
 
@@ -224,7 +356,10 @@ export function seeSession(root, id, now = Date.now(), facts = () => ({})) {
  * The file the session last edited, in any of the project's checkouts: { path, at }, for the team
  * provider's presence and the report. `rel` is relative to the checkout it's in.
  */
-export function noteEditing(root, id, rel, now = Date.now()) {
+export function noteEditing(root, ...args) {
+  return locked(root, () => noteEditingLocked(root, ...args));
+}
+function noteEditingLocked(root, id, rel, now = Date.now()) {
   if (!id || !rel) return;
   const had = readSession(root, id) ?? startSession(root, id, now);
   const was = had.editing;
@@ -233,7 +368,10 @@ export function noteEditing(root, id, rel, now = Date.now()) {
 }
 
 /** The session ended: it's no longer live, and leads nothing. Its task stays, stale, for SESS-4. */
-export function endSession(root, id, now = Date.now()) {
+export function endSession(root, ...args) {
+  return locked(root, () => endSessionLocked(root, ...args));
+}
+function endSessionLocked(root, id, now = Date.now()) {
   const had = readSession(root, id);
   if (!had) return null;
   return write(root, { ...had, ended: new Date(now).toISOString() });
@@ -244,26 +382,60 @@ export function endSession(root, id, now = Date.now()) {
  * stream it already belongs to): it does, and the session that led that stream becomes a working one.
  * The leads of other streams lead on.
  */
-export function makeLead(root, id, now = Date.now(), stream = undefined) {
+export function makeLead(root, ...args) {
+  return locked(root, () => makeLeadLocked(root, ...args));
+}
+function makeLeadLocked(root, id, now = Date.now(), stream = undefined) {
   const had = readSession(root, id) ?? startSession(root, id, now);
   const mine = stream === undefined ? (had.stream ?? null) : stream;
-  for (const s of sessions(root, now))
-    if (s.role === 'lead' && s.id !== id && (s.stream ?? null) === mine)
-      write(root, { ...strip(s), role: 'working', leadSince: null });
+  if (had.managed) throw Error('A managed lane cannot lead. Choose an interactive session.');
+  const changed = (had.stream ?? null) !== mine;
   const at = new Date(now).toISOString();
-  return write(root, {
-    ...had,
-    stream: mine,
-    role: 'lead',
-    leadSince:
-      had.role === 'lead' && (had.stream ?? null) === mine && had.leadSince ? had.leadSince : at,
-    seen: at,
-    ended: null,
-  });
+  return elect(
+    root,
+    {
+      ...had,
+      ...(changed && shared(root)
+        ? {
+            progress: null,
+            lastTurn: null,
+            handover: null,
+            ...(had.role === 'lead'
+              ? {
+                  relinquished: [
+                    ...(had.relinquished ?? []).filter((h) => h.stream !== (had.stream ?? null)),
+                    {
+                      id: had.id,
+                      stream: had.stream ?? null,
+                      tool: had.tool,
+                      model: had.model,
+                      checkout: had.checkout,
+                      progress: had.progress,
+                      lastTurn: had.lastTurn,
+                      left: at,
+                    },
+                  ],
+                }
+              : {}),
+          }
+        : {}),
+      stream: mine,
+      role: 'lead',
+      leadSince:
+        had.role === 'lead' && (had.stream ?? null) === mine && had.leadSince ? had.leadSince : at,
+      seen: at,
+      ended: null,
+    },
+    now,
+    !changed && had.role === 'lead',
+  );
 }
 
 /** STRM-2: a working session joins `stream`: its task and next step are that stream's. */
-export function joinStream(root, id, stream, now = Date.now()) {
+export function joinStream(root, ...args) {
+  return locked(root, () => joinStreamLocked(root, ...args));
+}
+function joinStreamLocked(root, id, stream, now = Date.now()) {
   const had = readSession(root, id) ?? startSession(root, id, now);
   if (had.role === 'lead' && (had.stream ?? null) !== stream)
     return makeLead(root, id, now, stream);
@@ -273,7 +445,10 @@ export function joinStream(root, id, stream, now = Date.now()) {
 const strip = ({ live: _live, ...r }) => r;
 
 /** SESS-4: the session's task: { title, paths, branch, started }, or null to end it. */
-export function setTask(root, id, task, now = Date.now()) {
+export function setTask(root, ...args) {
+  return locked(root, () => setTaskLocked(root, ...args));
+}
+function setTaskLocked(root, id, task, now = Date.now()) {
   const had = readSession(root, id) ?? startSession(root, id, now);
   return write(root, {
     ...had,
@@ -285,7 +460,10 @@ export function setTask(root, id, task, now = Date.now()) {
  * SESS-4: `taker` takes over the task of the session `from` (by its id or short id): the task, and its
  * decisions with it (OWN-4), move to the session running the command. { ok, task, from } or { ok: false, why }.
  */
-export function takeTask(root, from, taker, now = Date.now()) {
+export function takeTask(root, ...args) {
+  return locked(root, () => takeTaskLocked(root, ...args));
+}
+function takeTaskLocked(root, from, taker, now = Date.now()) {
   const source = sessions(root, now).find((s) => s.id === from || shortSession(s.id) === from);
   if (!source?.task) return { ok: false, why: `No session ${from} has a task.` };
   if (source.id === taker) return { ok: false, why: 'That task is already this session’s.' };
@@ -317,7 +495,10 @@ export function taskRefusal(root, session, rel, now = Date.now()) {
 }
 
 /** SESS-5: a file a session wrote in a checkout, kept while it may still be uncommitted. */
-export function noteWrite(root, id, rel, now = Date.now()) {
+export function noteWrite(root, ...args) {
+  return locked(root, () => noteWriteLocked(root, ...args));
+}
+function noteWriteLocked(root, id, rel, now = Date.now()) {
   if (!id || !rel) return;
   const had = readSession(root, id) ?? startSession(root, id, now);
   const wrote = [rel, ...(had.wrote ?? []).filter((f) => f !== rel)].slice(0, WROTE_KEPT);
@@ -342,7 +523,8 @@ export function writersOf(root, files, session = null, now = Date.now()) {
  * code-kit's state, and paths outside the project, are never held back.
  */
 export function sessionWriteProblem({ project, root, rel, actor, session, now = Date.now() }) {
-  if (!session || !rel || rel.startsWith('..') || rel.startsWith('.claude/state/')) return null;
+  if (!session || !rel || rel.startsWith('..') || rel.startsWith(`${record(root).state}/`))
+    return null;
   const leased = taskRefusal(project, session, rel, now);
   if (leased) return leased;
   const me = readSession(project, session);

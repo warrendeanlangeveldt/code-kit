@@ -8,6 +8,7 @@
  * first) and no --via, while `--why --via pane` gives --via "pane" (taken before --why).
  */
 export const OPTIONS = [
+  '--tool',
   '--config',
   '--depth',
   '--base',
@@ -57,6 +58,7 @@ export const REPEATED = new Set(['--owner', '--with', '--option']);
 
 /** The words that switch something on, taken out of the command's words. */
 export const FLAGS = [
+  '--watch',
   '--write',
   '--all',
   '--no-checks',
@@ -70,6 +72,8 @@ export const FLAGS = [
   '--blocks',
   '--take',
   '--dry-run',
+  '--apply',
+  '--paused',
   '--for',
   '--discard',
   '--once',

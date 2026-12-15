@@ -2,6 +2,7 @@
 // PostToolUse (Bash) and part of Stop: shell commands can write files without going through the
 // path guard, so after each one every uncommitted change in the worktree is checked against the
 // same rules (lib/rules.mjs). Anything the actor may not write is reported for revert.
+import { record } from './lib/record.mjs';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -83,11 +84,11 @@ const signature = (root, rel) => {
 /** Notes the uncommitted files and their state before a read-only agent's command runs. */
 export function noteBefore(input) {
   const root = actorRoot(input);
-  if (!root || !input.tool_use_id) return;
+  if (!root || !input.id) return;
   const before = Object.fromEntries(changedFiles(root).map((rel) => [rel, signature(root, rel)]));
   try {
     mkdirSync(join(tmpdir(), 'code-kit-shell'), { recursive: true });
-    writeFileSync(snapshotFile(input.tool_use_id), JSON.stringify(before));
+    writeFileSync(snapshotFile(input.id), JSON.stringify(before));
   } catch {
     // without a note, every uncommitted change is judged, as for any actor
   }
@@ -95,8 +96,8 @@ export function noteBefore(input) {
 
 /** What was noted before the command, taken once; null when nothing was. */
 function takeNote(input) {
-  if (!input.tool_use_id) return null;
-  const file = snapshotFile(input.tool_use_id);
+  if (!input.id) return null;
+  const file = snapshotFile(input.id);
   try {
     const before = JSON.parse(readFileSync(file, 'utf8'));
     rmSync(file, { force: true });
@@ -147,13 +148,13 @@ export function auditProblems(input, config) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { block, start } = await import('./lib/hook.mjs');
-  const { input, project, config, error } = start();
+  const { input, project, config, error } = start({ event: 'after', hint: 'Bash' });
   if (error) process.exit(0); // guard-paths and stop-check report an invalid config
   // SESS-5: git refused because of uncommitted files another session wrote: say whose they are.
-  const overwritten = overwrittenFiles(input.tool_response);
+  const overwritten = overwrittenFiles(input.response);
   if (overwritten.length) {
     const { memberOf, writersOf } = await import('./lib/sessions.mjs');
-    const whose = Object.entries(writersOf(project, overwritten, input.session_id ?? null));
+    const whose = Object.entries(writersOf(project, overwritten, input.session ?? null));
     if (whose.length)
       block(
         `Git refused because of uncommitted files another session wrote in this checkout:\n  ${whose
@@ -169,7 +170,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const problems = auditProblems(input, config);
   if (problems.length) {
     block(
-      `These uncommitted changes break the ownership rules (.claude/code-kit.json). Revert them ` +
+      `These uncommitted changes break the ownership rules (${record(project).config}). Revert them ` +
         `(git checkout -- <file>, or delete new files) and do the work the permitted way:\n  ${problems.join('\n  ')}`,
     );
   }

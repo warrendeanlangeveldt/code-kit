@@ -5,7 +5,9 @@ description: Check a task against the project's specs before implementing it, an
 
 # Spec check
 
-The project's specs are in the folder named by `docs.specs` in `.claude/code-kit.json`. The engineering principles are in `docs.principles`, and the plan in `docs.plan`. Open the config with the Read tool. A shell script that reads it works too, but one that could write to it waits for a person's approval.
+Use `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" check --json` to locate the project record. The paths below show the new layout. For an existing project use the returned `record` paths in its main checkout. In an old layout, check the lane worktree for reports too.
+
+The project's specs are in the folder named by `docs.specs` in `.code-kit/config.json`. The engineering principles are in `docs.principles`, and the plan in `docs.plan`. Open the config with the Read tool. A shell script that reads it works too, but one that could write to it waits for a person's approval.
 
 ## Steps
 
@@ -25,4 +27,4 @@ The project's specs are in the folder named by `docs.specs` in `.claude/code-kit
 
 The table, the questions, and a one-line recommendation: ready to implement, or blocked on questions.
 
-**Save it** to `.claude/state/spec-check/<branch>.md`, with `/` in the branch name replaced by `_` (for example `lane_data-e2-s1.md`). The table must keep its `| Requirement |` header. A lane can't write code on a branch until this report exists, and the lead reads it when reviewing the pull request. If the recommendation is "blocked on questions", stop and ask the lead instead of writing code.
+**Save it** from the story branch. Pipe the complete Markdown to `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" save-report spec-check`. It prints the path in the main checkout. The table must keep its `| Requirement |` header. A lane can't write code on a branch until this report exists, and the lead reads it when reviewing the pull request. If the recommendation is "blocked on questions", stop and ask the lead instead of writing code.

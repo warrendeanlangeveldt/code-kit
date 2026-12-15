@@ -2,16 +2,16 @@
 // (LOOP-6), so other tools sharing the project can hold their own background work while it's paused;
 // and which session runs it (LOOP-10), so a second session opened in the project never prompts its
 // lead too. The mod records both through the CLI.
+import { statePath, record, LAYOUTS } from './record.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { projectWorktrees } from './rules.mjs';
 import { leadSession, makeLead, readSession } from './sessions.mjs';
 
-export const LOOP_FILE = '.claude/state/loop.json';
 /** LOOP-10: a lead session renews its lease well within this; one not renewed for this long has ended. */
 export const LEAD_LEASE_MS = 90000;
 
-const loopFile = (root) => join(projectWorktrees(root)[0] ?? root, LOOP_FILE);
+const loopFile = (root) => join(projectWorktrees(root)[0] ?? root, statePath(root, 'loop.json'));
 
 function readRaw(root) {
   try {
@@ -45,6 +45,7 @@ export function readLoop(root, now = Date.now(), session = null) {
   // STRM-2: a session's lead is its own stream's.
   const lead = leadSession(root, now, readSession(root, session)?.stream ?? null);
   return {
+    ...(record(root) === LAYOUTS.new ? { sharedLead: true } : {}),
     paused: state.paused === true,
     at: state.at ?? null,
     lead: lead ? { session: lead.id, at: lead.seen } : liveLead(state, now),

@@ -2,6 +2,23 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 1.0.0-dev.2 (2026-12-14, local development build)
+
+- `migrate --paused` carries a stopped project's pending reviews, uncommitted work and latest lane reports into the shared record. It installs both tools' instructions in the migration commit. The queue checks old branches for conflicting record changes and moves identical evidence to the new location.
+- `worktrees branches` previews cleanup of merged local story and agent branches. Use `--apply` to remove eligible branches. A local Git setting enables automatic cleanup and each cleanup records the previous tips.
+- A staged change in the base checkout now leaves a review in the queue until the owner finishes the change.
+
+## 1.0.0-dev.1 (2026-12-14, local development build)
+
+- Claude Code and Codex can share a project, take turns leading each stream and run a lane in either tool. The terminal board, shared skills and lead checkpoint use the project record.
+- The migration preview identifies committed reports and spec checks inside local state. Migration keeps that evidence in Git, including screenshots, while private files stay local. Projects can migrate from 0.47.0 and keep design references to specific builds.
+- The migration commit records its own changes to protected Code-Kit files. Verification checks the previous approval history and baseline across the move. Retrying a rejected commit keeps a single copy of each audit entry.
+- This build is for local validation. Use the packaged files for both tools. The registry version is separate.
+
+## 0.47.0 (2026-12-12)
+
+- **Point at a design state in a build.** A design state's id may end in `@<build>`: `design:<screen file>#<n>@ST-1601` names the lane build the state was drawn from, `@base` the base branch's build. `point --json` gives the id as set and a title ending ` · ST-1601` (or ` · base`), and the session is told which build is meant. Without the suffix nothing changes.
+
 ## 0.46.0 (2026-12-11)
 
 - **The CI template passes branch names through environment variables.** code-kit's workflow wrote the pull request's branch name straight into its verify command; it now passes it through `env:` and quotes it, and the workflow asks for read-only access. Projects set up before this version keep their old `.github/workflows/code-kit.yml`: run `code-kit ci check`, which now names any workflow step that puts a branch name, title or other contributor text into a shell command (finding `injection`, shown first and in `next`), and apply its fix (approval ci).

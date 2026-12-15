@@ -1,6 +1,6 @@
 # 36. The project's own folder
 
-**Status:** draft
+**Status:** built, checked in `test/hooks.test.mjs`, `test/phase-one.mjs` and `test/units.test.mjs`
 **Outcome:** A project's code-kit record (its config, its approvals and their log, its state and its lanes' worktrees) lives in one folder that belongs to no agent tool, so Claude Code and Codex read and write the same record, and a tool's own folder holds only what wires that tool to code-kit.
 **Actors:** the person; the lead and the lanes, in whichever tool they run; every hook and CLI command that reads or writes the record; init, which writes the wiring
 **Depends on:** 03-approve-review-merge (the approval log), 17-onboarding (init, the instructions), 20-lean-lead (worktrees), 26-durable-lanes (the event log), 31-streams-and-platform, 32-a-project-on-a-cloud-machine
@@ -41,6 +41,7 @@ The record, old and new:
 | -------------------------------------- | ---------------------------------------- | --------------------------------- | --------- |
 | the config                             | `.claude/code-kit.json`                  | `.code-kit/config.json`           | yes       |
 | init's draft config                    | `.claude/code-kit.draft.json`            | `.code-kit/config.draft.json`     | no        |
+| the baseline of existing breaches      | `.claude/code-kit.baseline.json`         | `.code-kit/baseline.json`         | yes       |
 | the approval log                       | `.claude/approval-log.jsonl`             | `.code-kit/approval-log.jsonl`    | yes       |
 | approvals in force                     | `.claude/approvals/`                     | `.code-kit/approvals/`            | no        |
 | state (every file and folder under it) | `.claude/state/`                         | `.code-kit/state/`                | no        |

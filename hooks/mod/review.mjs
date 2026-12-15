@@ -2,13 +2,15 @@
 // that hand its findings on, and reading its report. The hooks keep it read-only: any subagent that
 // isn't a lane's may only read (hooks/lib/rules.mjs).
 
+import { LAYOUTS } from '../lib/paths.mjs';
+
 export const REVIEWER = 'reviewer';
 export const SEVERITIES = ['blocker', 'concern', 'nit'];
 /** The lead reviews without the reviewer once it has had this long (spec 07's quality target). */
 export const REVIEW_WAIT_MS = 15 * 60000;
 
 /** The reviewer's definition, for `$.agent.register`: read, search and run commands; never write. */
-export function reviewerSpec({ cli, checklist, model }) {
+export function reviewerSpec({ cli, checklist, model, record = LAYOUTS.old }) {
   return {
     name: REVIEWER,
     description:
@@ -19,7 +21,7 @@ export function reviewerSpec({ cli, checklist, model }) {
       "You are code-kit's reviewer. You review one branch, read-only: you never edit or write files, commit, approve, merge or record a send-back (code-kit's hooks refuse those for you). The lead decides; you report.",
       '',
       'For the branch you are given:',
-      `1. Run \`node "${cli}" verify --branch <branch>\` from the branch's worktree if it has one (\`git worktree list\`), otherwise in a throwaway worktree (\`git worktree add .claude/worktrees/reviewer-<n> <branch>\`, removed when you're done). A failing verify is always a blocker.`,
+      `1. Run \`node "${cli}" verify --branch <branch>\` from the branch's worktree if it has one (\`git worktree list\`), otherwise in a throwaway worktree (\`git worktree add ${record.worktrees}/reviewer-<n> <branch>\`, removed when you're done). A failing verify is always a blocker.`,
       `2. Read ${checklist} and apply its review checklist to the branch's changes against its base, and to the story's requirements. Skip its steps that act (recording a send-back, merging): those are the lead's.`,
       "3. Run the project's test commands that cover the changed files.",
       `4. Check the changed files against the project's standards for their layers: \`node "${cli}" standards --json --for <changed files>\`. Look for breaches of each one marked checked (an enforced one, the hooks already refuse). A broken required standard is a blocker, a broken recommended one a concern, advice at most a nit; cite the standard's id as the rule.`,

@@ -1,5 +1,6 @@
 // Teams (docs/specs/16-teams.md): several people in one repository, each with their own agents. This
 // file holds the team's part of the config (TEAM-1) and who the developer at this machine is.
+import { recordRoot, record, statePath } from './record.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -122,7 +123,6 @@ export function teamOf(raw) {
   };
 }
 
-const WHOAMI = '.claude/state/whoami.json';
 const WHOAMI_HOURS = 12;
 
 /**
@@ -130,7 +130,7 @@ const WHOAMI_HOURS = 12;
  * for 12 hours so a hook doesn't ask GitHub on every call. Null when gh isn't installed or signed in.
  */
 export function whoami(root, now = Date.now()) {
-  const file = join(root, WHOAMI);
+  const file = join(recordRoot(root), statePath(root, 'whoami.json'));
   try {
     const cached = JSON.parse(readFileSync(file, 'utf8'));
     if (isHandle(cached.login) && now - Date.parse(cached.at) < WHOAMI_HOURS * 3600_000)
@@ -169,7 +169,6 @@ const CLAIMS = 'refs/code-kit/claims';
 const KEPT =
   "This team's intents are kept by its hosted provider, which can't be reached: raise or settle it again when it's back, or set team.intents to mirror intents to a GitHub Discussions category.";
 const SEEN = 'refs/code-kit/seen-claims';
-const TEAM_STATE = '.claude/state/team.json';
 const STATE_SECONDS = 60;
 
 /** A claim's ref message: the claim as JSON. Unreadable ones are left out. */
@@ -840,7 +839,9 @@ export function mergedClaims(root, claims, base) {
 
 export function readCache(root) {
   try {
-    const s = JSON.parse(readFileSync(join(root, TEAM_STATE), 'utf8'));
+    const s = JSON.parse(
+      readFileSync(join(recordRoot(root), statePath(root, 'team.json')), 'utf8'),
+    );
     return s && typeof s.at === 'string' ? s : null;
   } catch {
     return null;
@@ -849,8 +850,11 @@ export function readCache(root) {
 
 function writeCache(root, state) {
   try {
-    mkdirSync(join(root, '.claude/state'), { recursive: true });
-    writeFileSync(join(root, TEAM_STATE), JSON.stringify(state, null, 2) + '\n');
+    mkdirSync(join(recordRoot(root), record(root).state), { recursive: true });
+    writeFileSync(
+      join(recordRoot(root), statePath(root, 'team.json')),
+      JSON.stringify(state, null, 2) + '\n',
+    );
   } catch {
     // a read-only checkout: read fresh next time
   }
@@ -979,8 +983,6 @@ export function claimChanges(before = [], now = []) {
 
 // --- the board (TEAM-12) -------------------------------------------------------------------------------
 
-const BOARD_STATE = '.claude/state/board.json';
-
 /**
  * TEAM-12: mirror the plan's stories onto the team's GitHub Project as draft items with text fields
  * (Lane, Claimed by, Stale, State), creating the fields and items it needs and editing only what
@@ -1004,15 +1006,18 @@ export function syncBoard(root, team, stories, claims) {
   const at = ['--owner', owner];
   let cache = {};
   try {
-    cache = JSON.parse(readFileSync(join(root, BOARD_STATE), 'utf8'));
+    cache = JSON.parse(readFileSync(join(recordRoot(root), statePath(root, 'board.json')), 'utf8'));
   } catch {
     // first sync on this machine
   }
   const key = `${owner}/${number}`;
   if (cache.board !== key) cache = { board: key, items: {} };
   const save = () => {
-    mkdirSync(join(root, '.claude/state'), { recursive: true });
-    writeFileSync(join(root, BOARD_STATE), JSON.stringify(cache, null, 2) + '\n');
+    mkdirSync(join(recordRoot(root), record(root).state), { recursive: true });
+    writeFileSync(
+      join(recordRoot(root), statePath(root, 'board.json')),
+      JSON.stringify(cache, null, 2) + '\n',
+    );
   };
   let created = 0;
   let edited = 0;

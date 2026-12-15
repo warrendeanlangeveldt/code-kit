@@ -4,6 +4,7 @@
 // Read from the standards file, merged with any an organisation's team provider supplies (STD-6).
 // `parseStandards` and `standardsProblems` are also what a provider uses to check an organisation's
 // standards files, so a project and its organisation are held to the same format.
+import { statePath } from './record.mjs';
 import { remembered } from './readcache.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,7 +14,6 @@ import { globsOverlap } from './teamfacts.mjs';
 
 export const STANDARDS_FILE = 'docs/standards.md';
 /** The standards an organisation's provider supplied, as last read (STD-6). */
-export const INHERITED_FILE = '.claude/state/standards-inherited.json';
 /** The approval that guards the standards file (STD-5). */
 export const STANDARDS_APPROVAL = 'standards';
 
@@ -217,7 +217,7 @@ export function standardsProblems(standards, config = null) {
       const why = ruleProblem(ruleOf(s.enforcedBy), config);
       if (why)
         p.push(
-          `${at} is enforced by "${s.enforcedBy}", but ${why}. Name a rule .claude/code-kit.json has (${RULE_KINDS.map((k) => `${k} (…)`).join(', ')}), or mark it checked.`,
+          `${at} is enforced by "${s.enforcedBy}", but ${why}. Name a rule the config has (${RULE_KINDS.map((k) => `${k} (…)`).join(', ')}), or mark it checked.`,
         );
     }
     if (config && layerNames.size)
@@ -316,7 +316,9 @@ function mainCheckoutOf(root) {
 /** The organisation's standards and waivers as the provider last gave them, or none. */
 export function readInherited(root) {
   try {
-    const r = JSON.parse(readFileSync(join(mainCheckout(root), INHERITED_FILE), 'utf8'));
+    const r = JSON.parse(
+      readFileSync(join(mainCheckout(root), statePath(root, 'standards-inherited.json')), 'utf8'),
+    );
     return {
       standards: Array.isArray(r.standards) ? r.standards : [],
       waivers: Array.isArray(r.waivers) ? r.waivers : [],
@@ -330,7 +332,7 @@ export function readInherited(root) {
 
 /** Keeps what the provider's `standards()` answered (STD-6), for the hooks and instructions to read. */
 export function writeInherited(root, answer) {
-  const file = join(mainCheckout(root), INHERITED_FILE);
+  const file = join(mainCheckout(root), statePath(root, 'standards-inherited.json'));
   mkdirSync(dirname(file), { recursive: true });
   const norm = (s) => ({
     ...s,

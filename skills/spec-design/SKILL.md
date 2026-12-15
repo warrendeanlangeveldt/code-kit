@@ -5,7 +5,9 @@ description: Turn an idea into a buildable specification by working it through w
 
 # Spec design
 
-The argument is either the idea itself, in a sentence or a paragraph, or the path to the docs folder to write to (default `docs/`). If `.claude/code-kit.json` exists, use its `docs.specs`, `docs.standards`, `docs.principles` and `docs.plan` paths instead of the defaults.
+Use `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" check --json` to locate the project record. The paths below show the new layout. For an existing project use the returned `record` paths in its main checkout. In an old layout, check the lane worktree for reports too.
+
+The argument is either the idea itself, in a sentence or a paragraph, or the path to the docs folder to write to (default `docs/`). If `.code-kit/config.json` exists, use its `docs.specs`, `docs.standards`, `docs.principles` and `docs.plan` paths instead of the defaults.
 
 The job is to think the idea through **with** the person, not for them. You propose, question and push back; they decide. Every decision ends up in a document, so the build never depends on a conversation nobody can read later.
 
@@ -30,7 +32,7 @@ Say which one applies before you start.
 
 ## How to ask
 
-**Under vibe** (`harness.autonomy` is `vibe` in `.claude/code-kit.json`, set once the first spec was done), you shape later milestones without the person. Ask each question below of yourself instead: answer it from the brief, the specs, the principles and what's built, take your recommended option, and write it in the brief's decision log as the lead's, with why. Ask the person only for what nobody else can give (`code-kit ask … --needs account|key|payment|outside`), and leave nothing open that you can decide.
+**Under vibe** (`harness.autonomy` is `vibe` in `.code-kit/config.json`, set once the first spec was done), you shape later milestones without the person. Ask each question below of yourself instead: answer it from the brief, the specs, the principles and what's built, take your recommended option, and write it in the brief's decision log as the lead's, with why. Ask the person only for what nobody else can give (`code-kit ask … --needs account|key|payment|outside`), and leave nothing open that you can decide.
 
 The questions are the skill. Ask well:
 

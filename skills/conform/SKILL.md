@@ -5,9 +5,11 @@ description: Bring an existing codebase to the project's standards and engineeri
 
 # Conform existing code to the standards
 
+Use `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" check --json` to locate the project record. The paths below show the new layout. For an existing project use the returned `record` paths in its main checkout. In an old layout, check the lane worktree for reports too.
+
 Only the lead runs this. The CLI is `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`, from the project root; below it's `code-kit`.
 
-New code is held to a standard as soon as it's adopted. Existing code that breaks it is recorded, file by file, in the baseline (`.claude/code-kit.baseline.json`), and brought to it two ways: by the refactor stories of its conformance milestone, and by every story that changes one of those files, which must fix its recorded breaches before it merges (verify refuses it otherwise). The breaches only ever shrink, except on the branch that adopts the standard.
+New code is held to a standard as soon as it's adopted. Existing code that breaks it is recorded, file by file, in the baseline (`.code-kit/baseline.json`), and brought to it two ways: by the refactor stories of its conformance milestone, and by every story that changes one of those files, which must fix its recorded breaches before it merges (verify refuses it otherwise). The breaches only ever shrink, except on the branch that adopts the standard.
 
 The argument names standards to audit or plan (`PAT-1 ARC-2`). With none, start from step 1.
 
@@ -33,7 +35,7 @@ Standards are guardrails, and guardrails are the person's: write nothing until t
 
 Where the code has no layer rules, or the ones it has don't describe how it should be built, propose the target: the modules or layers the code should have (for example domain, services, data access, providers, interface), what each may import, the packages each may not use (the interface layer may not use the database client), and the lane that owns each. Put each existing folder in its layer, and name the files that belong in another layer or in a module that doesn't exist yet: they become moves and splits in the audit.
 
-Draft it as `/code-kit:init` drafts a config (`${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md`): write `.claude/code-kit.draft.json` from the live config with the new `layers` and `lanes`, run `code-kit diff --config .claude/code-kit.draft.json` and `code-kit baseline --config .claude/code-kit.draft.json`, and show the person the layers, the rules, the lanes, and how many imports break the rules today. Nothing is enforced until they approve. Then copy the draft over the config on the branch, and run `code-kit baseline --write`: on the branch that adopts layers, or changes their rules, their violations are recorded, and new code is held to them at once. The commit needs the person's config approval.
+Draft it as `/code-kit:init` drafts a config (`${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md`): write `.code-kit/config.draft.json` from the live config with the new `layers` and `lanes`, run `code-kit diff --config .code-kit/config.draft.json` and `code-kit baseline --config .code-kit/config.draft.json`, and show the person the layers, the rules, the lanes, and how many imports break the rules today. Nothing is enforced until they approve. Then run `code-kit init` in the main checkout on the reviewed branch, and run `code-kit baseline --write`: on the branch that adopts layers, or changes their rules, their violations are recorded, and new code is held to them at once. The commit needs the person's config approval.
 
 ## 3. The audit
 

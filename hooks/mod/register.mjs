@@ -1,3 +1,4 @@
+import { denial } from '../lib/adapters/claude-mod.mjs';
 // The code-kit mod: code-kit in the session, for the person. It draws and acts, but never enforces: the
 // settings hooks beside it enforce the rules, in every session, CI and harness. Claude Code before
 // 2.1.287 doesn't load this module and runs those hooks as before.
@@ -356,11 +357,30 @@ export function register(on) {
     };
     // What a CLI run said, in a line: why it refused, for a notice.
     const firstLine = (ran) => (ran.stderr || ran.stdout).trim().split('\n')[0];
-    // A session starts with the loop running: a pause recorded by an earlier one no longer holds. A pause
-    // by a session that still runs the loop (LOOP-10) is that session's, and stays.
+    // CONT-2: a pause on the shared record belongs to the project. A tool
+    // change cannot clear it. Retain the old startup rule for older projects.
+    let sharedLead = false;
+    const observeLead = (state) => {
+      if (!state?.sharedLead) return;
+      sharedLead = true;
+      role = state.role ?? role;
+      lease.other = state.lead && state.lead.session !== session ? state.lead : null;
+      if (lease.other || role === 'working') {
+        lease.mine = false;
+        loop.proposal = null;
+        loop.pending = [];
+        loop.waiting = null;
+      }
+      if (state.paused !== loop.paused) {
+        loop.paused = state.paused;
+        loop.proposal = null;
+        $.ui.invalidate('ui.render');
+      }
+    };
     const recorded = await json('loop', '--session', session).catch(() => null);
     role = recorded?.role ?? null;
-    if (recorded?.paused && (!recorded.lead || recorded.lead.session === session))
+    observeLead(recorded);
+    if (!sharedLead && recorded?.paused && (!recorded.lead || recorded.lead.session === session))
       await $.process.run(['node', cli, 'loop', 'resume'], { cwd }).catch(() => {});
     lease.other = recorded?.lead && recorded.lead.session !== session ? recorded.lead : null;
     const stamp = async (path) => {
@@ -437,6 +457,7 @@ export function register(on) {
           $.process.run(['node', cli, 'team', 'board'], { cwd, timeoutMs: 120000 }).catch(() => {});
         }
         const recorded = await json('loop', '--session', session).catch(() => null);
+        observeLead(recorded);
         // LOOP-10: while another session runs the loop, whether it still does (its lease lapses as it ends).
         if (!lease.mine) {
           const lead = recorded?.lead ?? null;
@@ -581,6 +602,7 @@ export function register(on) {
           cli,
           checklist: `${$.plugin.root}/skills/review/SKILL.md`,
           model: wanted || undefined,
+          record: model.check?.record,
         });
         // Until the session is bound (claude -p, early on) registering fails: it's tried again next time.
         const done = await $.agent.register(spec).catch((err) => {
@@ -702,20 +724,27 @@ export function register(on) {
         );
         const plan = model.check?.docs?.plan;
         const specs = model.check?.docs?.specs;
+        // DIR-2: where the record is comes from the CLI, as every fact does.
+        const record = model.check?.record;
+        const inState = (name) => (record ? `${record.state}/${name}` : null);
         return [
           refs.stdout,
-          await stamp('.claude/code-kit.json'),
+          record ? await stamp(record.config) : '',
           plan ? await stamp(plan) : '',
           // TRACE-3: the map follows the specs too.
           specs ? await listing(specs) : '',
-          await stamp('.claude/state/requests.jsonl'),
+          record ? await stamp(inState('requests.jsonl')) : '',
           // TEAM-7: a live provider (the hub's helper) rewrites the team's state as events arrive.
-          await stamp('.claude/state/team.json'),
-          await stamp('.claude/state/merge-queue.json'),
+          record ? await stamp(inState('team.json')) : '',
+          record ? await stamp(inState('merge-queue.json')) : '',
           // LOOP-6: a pause recorded by another tool.
-          await stamp('.claude/state/loop.json'),
-          await listing('.claude/approvals'),
-          await listing('.claude/state/stop-blocks'),
+          record ? await stamp(inState('loop.json')) : '',
+          // A transfer updates the session even when the branch and queue are unchanged.
+          record && sharedLead
+            ? await stamp(inState('sessions/' + session.replace(/[^\w.-]/g, '_') + '.json'))
+            : '',
+          record ? await listing(record.approvals) : '',
+          record ? await listing(inState('stop-blocks')) : '',
           [...agentsAtWork(await $.agent.list().catch(() => []))].sort().join(','),
         ].join('\n');
       },
@@ -1354,6 +1383,12 @@ export function register(on) {
         target,
         { key = `${kind}:${target}`, label = `${kind} ${target}` } = {},
       ) => {
+        if (sharedLead) {
+          // A proposal or a slow read can outlive the session's lease.
+          const current = await json('loop', '--session', session);
+          observeLead(current);
+          if (current?.lead?.session !== session || loop.paused || standingBy()) return;
+        }
         loop.started = true;
         loop.proposal = null;
         const sent = { prompt, key, label, kind, target, before: new Map() };
@@ -1379,9 +1414,9 @@ export function register(on) {
       },
       // LOOP-10: this session takes or renews the lease of the one session that runs the loop; another
       // session holding it keeps it, unless the person moves it here (`take`).
-      lead: async ({ take = false } = {}) => {
+      lead: async ({ take = false, refresh = false } = {}) => {
         const now = await $.clock.now();
-        if (lease.mine && !take && now - lease.renewed < LEASE_RENEW_MS) return true;
+        if (lease.mine && !take && !refresh && now - lease.renewed < LEASE_RENEW_MS) return true;
         const ran = await $.process
           .run(['node', cli, 'loop', 'lead', '--session', session, ...(take ? ['--take'] : [])], {
             cwd,
@@ -1824,7 +1859,7 @@ export function register(on) {
         const box = await $.prompt.read().catch(() => null);
         if (box?.text?.trim()) return;
         // LOOP-10: one session in the project runs the loop; in any other, the lead is the person's alone.
-        if (!(await act.lead())) return;
+        if (!(await act.lead({ refresh: sharedLead }))) return;
         // LOOP-11: the lead's last reply first: one that waits on the person holds every step.
         await act.hear();
         if (loop.waiting && ['person', 'stopped'].includes(loop.waiting.kind)) return;
@@ -2422,24 +2457,25 @@ export function register(on) {
   // approve past it, so it waits in the band for the person, who can run it themselves or allow it.
   on('classic.PermissionDenied', async ($, e, next) => {
     const res = await next(e);
-    const input = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {};
+    const wire = denial(e);
+    const input = wire.raw && typeof wire.raw === 'object' ? wire.raw : {};
     const command =
-      e.tool_name === 'Bash' && typeof input.command === 'string' ? input.command : null;
+      wire.tool === 'Bash' && typeof input.command === 'string' ? input.command : null;
     const path = input.file_path ?? input.notebook_path ?? null;
-    const lane = e.agent_id ? activity.get(e.agent_id)?.lane : null;
+    const lane = wire.agentId ? activity.get(wire.agentId)?.lane : null;
     // OWN-2: only the latest few are kept: each is activity, not something waiting on the person.
     if (denied.size >= DENIED_KEPT) denied.delete(denied.keys().next().value);
-    denied.set(e.tool_use_id ?? `${e.tool_name}-${denied.size}`, {
-      id: e.tool_use_id ?? `${e.tool_name}-${denied.size}`,
-      agentId: e.agent_id ?? null,
-      who: lane ? `the ${lane} lane` : (e.agent_type ?? (e.agent_id ? 'an agent' : 'the lead')),
-      tool: e.tool_name,
+    denied.set(wire.id ?? `${wire.tool}-${denied.size}`, {
+      id: wire.id ?? `${wire.tool}-${denied.size}`,
+      agentId: wire.agentId ?? null,
+      who: lane ? `the ${lane} lane` : (wire.agentType ?? (wire.agentId ? 'an agent' : 'the lead')),
+      tool: wire.tool,
       command,
       what: command
         ? `\`${commandItself(command)}\``
         : path
-          ? `${e.tool_name} on ${path}`
-          : e.tool_name,
+          ? `${wire.tool} on ${path}`
+          : wire.tool,
       reason:
         typeof e.reason === 'string'
           ? e.reason.trim().replace(/\s+/g, ' ').slice(0, 200) || null
@@ -2709,6 +2745,7 @@ export function register(on) {
             story: a.story,
             branch: story?.branch ?? null,
             cli: where?.cli,
+            record: model.check?.record,
           }),
         });
       }
@@ -3402,15 +3439,21 @@ export function register(on) {
   });
 
   on('ui.render', { component: 'Pane', requestId: SETTINGS_ID }, async ($, e) =>
-    settingsView(settingRows, pendingSetting, $.ui.resolve(e), {
-      onChoose: (key, value) => act.chooseSetting(key, value),
-      onReason: (value) => {
-        if (pendingSetting) pendingSetting = { ...pendingSetting, reason: value };
-        $.ui.invalidate('ui.render');
+    settingsView(
+      settingRows,
+      pendingSetting,
+      $.ui.resolve(e),
+      {
+        onChoose: (key, value) => act.chooseSetting(key, value),
+        onReason: (value) => {
+          if (pendingSetting) pendingSetting = { ...pendingSetting, reason: value };
+          $.ui.invalidate('ui.render');
+        },
+        onConfirm: (reason) => act.confirmSetting(reason),
+        onCancel: () => act.cancelSetting(),
       },
-      onConfirm: (reason) => act.confirmSetting(reason),
-      onCancel: () => act.cancelSetting(),
-    }),
+      { configFile: model.check?.record?.config },
+    ),
   );
 
   // TEAM-7: the Team pane.

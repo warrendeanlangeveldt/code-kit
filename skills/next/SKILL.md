@@ -9,6 +9,8 @@ The argument, if given, is passed to the first skill that runs. From a blank fol
 
 ## 1. Read the state
 
+On a handover, read `lead --json` first. Inspect actual edits and interrupted actions, keep existing holds and check the lane claims before dispatch. Update the lead checkpoint as progress changes.
+
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" next --json
 ```

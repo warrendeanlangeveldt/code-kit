@@ -4,6 +4,7 @@
 // WorktreeCreate hook gives a lane agent its lane's worktree instead of a new one. The hook is told only
 // the worktree's name, not whose it is, so guard-agent notes the lane as the agent starts (PreToolUse),
 // and the hook takes the note: one lane agent starts at a time, so the note is never another's.
+import { agentTrees, record, statePath } from './record.mjs';
 import { spawnSync } from 'node:child_process';
 import {
   closeSync,
@@ -15,14 +16,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { copyIncluded } from './checkout.mjs';
 import { matchesAny } from './glob.mjs';
-import { WORKTREES_DIR, keepAsPatch } from './worktrees.mjs';
-import { remembered } from './readcache.mjs';
+import { keepAsPatch } from './worktrees.mjs';
 
 /** The lane whose agent starts next, noted by guard-agent for the WorktreeCreate hook. */
-export const NEXT_FILE = '.claude/state/lane-worktree-next.json';
 /** How long a note waits for its worktree: Claude Code makes it within a second or two of the call. */
 export const NEXT_MS = 20_000;
 
@@ -35,22 +34,17 @@ const real = (p) => {
   }
 };
 
-/** The project's main checkout, from any folder in it or its worktrees. */
-export function mainCheckout(dir) {
-  // READ-3: asked once per read.
-  return remembered(`main checkout ${resolve(dir)}`, () => {
-    const common = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
-    return common.status === 0 ? dirname(common.stdout.trim()) : null;
-  });
-}
+export { mainCheckout } from './record.mjs';
 
 /** A lane's worktree: `.claude/worktrees/lane-<lane>` in the main checkout. */
-export const laneTreePath = (main, lane) => join(main, WORKTREES_DIR, `lane-${lane}`);
+export const laneTreePath = (main, lane) => join(main, record(main).worktrees, `lane-${lane}`);
 
 /** The note, while it's fresh: { lane, story, at }, or null. */
 export function nextLane(main, now = Date.now()) {
   try {
-    const n = JSON.parse(readFileSync(join(main, NEXT_FILE), 'utf8'));
+    const n = JSON.parse(
+      readFileSync(join(main, statePath(main, 'lane-worktree-next.json')), 'utf8'),
+    );
     return now - Date.parse(n.at) < NEXT_MS ? n : null;
   } catch {
     return null;
@@ -62,7 +56,7 @@ export function nextLane(main, now = Date.now()) {
  * true when noted. Made only where there's none, so of two agents started at once only one is noted.
  */
 export function noteNextLane(main, { lane, story }, now = Date.now()) {
-  const file = join(main, NEXT_FILE);
+  const file = join(main, statePath(main, 'lane-worktree-next.json'));
   mkdirSync(dirname(file), { recursive: true });
   for (let tries = 0; tries < 2; tries++) {
     try {
@@ -79,12 +73,13 @@ export function noteNextLane(main, { lane, story }, now = Date.now()) {
 }
 
 /** Takes back a note whose agent didn't start. */
-export const dropNextLane = (main) => rmSync(join(main, NEXT_FILE), { force: true });
+export const dropNextLane = (main) =>
+  rmSync(join(main, statePath(main, 'lane-worktree-next.json')), { force: true });
 
 /** Takes the note: the lane whose agent this worktree is for, or null. */
 export function takeNextLane(main, now = Date.now()) {
   const n = nextLane(main, now);
-  rmSync(join(main, NEXT_FILE), { force: true });
+  rmSync(join(main, statePath(main, 'lane-worktree-next.json')), { force: true });
   return n;
 }
 
@@ -136,7 +131,7 @@ export function laneTree(main, lane, config, now = Date.now()) {
  * `worktree-<name>`, from the remote's default branch where there is one, else HEAD.
  */
 export function plainTree(main, name) {
-  const dir = join(main, WORKTREES_DIR, name);
+  const dir = join(main, agentTrees, name);
   const remote = git(main, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/HEAD');
   const from = remote.status === 0 ? remote.stdout.trim() : 'HEAD';
   const made = git(main, 'worktree', 'add', '--quiet', '-b', `worktree-${name}`, dir, from);

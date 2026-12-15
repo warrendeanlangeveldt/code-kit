@@ -1,6 +1,7 @@
 // What to do next, from the project's state alone: no docs → spec-design; a spec still being shaped →
 // spec-design; a ready spec or existing code without the kit → init; then, from the plan and git:
 // review finished stories, dispatch ready ones, wait on running ones, or plan the next milestone.
+import { active, recordRoot, LAYOUTS } from './record.mjs';
 import { remembered } from './readcache.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -44,7 +45,7 @@ import { reconcileAll } from './events.mjs';
 import { readCache, teamOf } from './team.mjs';
 import { driftHoldWords, driftHolds, driftUnchecked, storyOfBranch } from './teamfacts.mjs';
 
-export const DRAFT_FILE = '.claude/code-kit.draft.json';
+export const DRAFT_FILE = active.draft;
 export const BRIEF_STATES = ['framed', 'explored', 'scoped', 'specified', 'planned', 'ready'];
 
 // READ-3: next only asks git questions, so within a read each is asked once.
@@ -255,7 +256,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   }
 
   if (!config) {
-    if (existsSync(join(root, DRAFT_FILE)))
+    if (existsSync(join(root, DRAFT_FILE)) || existsSync(join(root, LAYOUTS.new.draft)))
       return result(
         'init',
         'A draft config is waiting for your approval; nothing is enforced until you approve it.',
@@ -336,7 +337,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   // ONB-3: a companion the config wants is set up before any coding starts.
   let raw = null;
   try {
-    raw = JSON.parse(readFileSync(join(root, CONFIG_FILE), 'utf8'));
+    raw = JSON.parse(readFileSync(join(recordRoot(root), CONFIG_FILE), 'utf8'));
   } catch {
     // read and validated above; nothing to add
   }
@@ -462,12 +463,6 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   const [review, building, blocked, fixes] = ['review', 'in progress', 'blocked', 'sent back'].map(
     ids,
   );
-  // ASK-3: a story whose question is open waits on the person; nothing dispatches or reviews it.
-  const waitingOnPerson = status.stories.filter((s) => s.state === 'waiting on you');
-  for (const s of waitingOnPerson)
-    attention.push(
-      `${s.id} waits on the person: ${s.waitingFor.question} (${s.waitingFor.id}, in their Decisions tab).`,
-    );
   // A ready story with a gap (unknown lane, a requirement no spec defines) waits for the plan's fix.
   const defined = new Set(status.requirements.map((r) => r.id));
   const buildable = (s) =>
@@ -496,6 +491,12 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
       );
   const mine = (id) =>
     !streamed || (stream ? streamOf.get(id) === stream : !led.has(streamOf.get(id)));
+  // ASK-3: a story whose question is open waits on the person; nothing dispatches or reviews it.
+  const waitingOnPerson = status.stories.filter((s) => s.state === 'waiting on you' && mine(s.id));
+  for (const s of waitingOnPerson)
+    attention.push(
+      `${s.id} waits on the person: ${s.waitingFor.question} (${s.waitingFor.id}, in their Decisions tab).`,
+    );
   // STRM-6: every stream's waiting stories, for whose turn a shared core lane is.
   const othersWaiting = streamed
     ? [...fixes, ...ready].map((id) => ({

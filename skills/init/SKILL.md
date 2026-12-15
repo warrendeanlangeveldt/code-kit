@@ -1,19 +1,19 @@
 ---
 name: init
-description: Set up code-kit in a project, or bring an existing setup up to date. Works from the project's docs (new builds) or from its code (brownfield), drafts .claude/code-kit.json, the lane agents and the CLAUDE.md section, and shows the person exactly what changes before anything is enforced. Use when the person says to apply the kit to a project, to re-run or refresh it, or runs /code-kit:init [docs path].
+description: Set up code-kit in a project, or bring an existing setup up to date. Works from the project's docs (new builds) or from its code (brownfield), drafts .code-kit/config.json, the lane agents and the CLAUDE.md section, and shows the person exactly what changes before anything is enforced. Use when the person says to apply the kit to a project, to re-run or refresh it, or runs /code-kit:init [docs path].
 ---
 
 # Set up or update code-kit
 
 The argument, if given, is the path to the project's docs (a folder or one file).
 
-Always the same shape: **read, draft, show, and switch on only once the person approves.** The hooks read only `.claude/code-kit.json`. Every draft goes to `.claude/code-kit.draft.json`, which enforces nothing.
+Always the same shape: **read, draft, show, and switch on only once the person approves.** Start with `check --json` in the main checkout. For a new project draft `.code-kit/config.draft.json`. For an existing project use the reported `record.config`, `record.draft` and `record.baseline` paths throughout, including in the commands below. An old layout stays in place. If the record is split or moving, stop and show the person `code-kit migrate`.
 
 The CLI is `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`, run from the project root. Its commands are `check`, `unowned`, `who`, `diff`, `baseline` and `graph`, each taking `--config <file>` to read the draft.
 
 ## Which situation
 
-- **`.claude/code-kit.json` exists** → **Update** (section 4). The lanes stay in step with the build.
+- **The reported live config exists** → **Update** (section 4). The lanes stay in step with the build.
 - **No config, and the docs describe the architecture** → **New from docs** (sections 1–3).
 - **No config, and the docs are thin or missing** → **Brownfield** (sections 1–3, with the brownfield steps). The code is the main source, and the docs fill in what they can.
 
@@ -32,7 +32,7 @@ Say which one applies and why before you start.
    - **Commands:** test, lint, typecheck, database and deploy commands, and which must never run locally.
 2. **The repository.** Map the real layout: `git ls-files | cut -d/ -f1-3 | sort | uniq -c`, package manifests (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`), workspace files, existing lint, format and test scripts, CI workflows and CODEOWNERS.
 3. **Existing kit.** If the project has `.claude/hooks`, agents or skills, read them. The kit replaces local hooks; agents and skills are kept and adapted, not rewritten. On an update (section 4), skills that came from the docs' recipes follow those recipes as they are now.
-4. **Other tools.** Run `adapters --config .claude/code-kit.draft.json` once the draft exists. It lists the tools code-kit has an adapter for (such as Context Graph, found by its `.ctx/` folder), what each adds to the rules, and the setup each needs. Don't copy an adapter's paths into the config; they're added automatically while the tool is present.
+4. **Other tools.** Run `adapters --config .code-kit/config.draft.json` once the draft exists. It lists the tools code-kit has an adapter for (such as Context Graph, found by its `.ctx/` folder), what each adds to the rules, and the setup each needs. Don't copy an adapter's paths into the config; they're added automatically while the tool is present.
 
 **Brownfield, in addition:**
 
@@ -45,7 +45,7 @@ Say which one applies and why before you start.
 
 ## 2. Draft the config
 
-Write `.claude/code-kit.draft.json`. Follow `${CLAUDE_PLUGIN_ROOT}/README.md` › Config for every field.
+Write `.code-kit/config.draft.json`. Follow `${CLAUDE_PLUGIN_ROOT}/README.md` › Config for every field.
 
 - **`docs`:**
   - `specs`, `principles` and `plan` as found. `plan` is the plan file itself; with stories in the `### ST-n` form, the dispatch, review and status skills work from it. Leave `specs` out if the project has no specs: without it, lanes aren't held to a spec-check report.
@@ -121,9 +121,9 @@ After the layers, suggest the project's standards: named engineering rules every
 Prove the draft:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" check --config .claude/code-kit.draft.json
-node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" unowned --config .claude/code-kit.draft.json
-node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" baseline --config .claude/code-kit.draft.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" check --config .code-kit/config.draft.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" unowned --config .code-kit/config.draft.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" baseline --config .code-kit/config.draft.json
 ```
 
 - **`check`:** fix every problem it reports.
@@ -142,7 +142,7 @@ Draft, alongside the config:
   - the specs it reads;
   - the command that proves its work;
   - its lane rules: the rules the docs set for this lane, and anything the project adds to code-kit's own (its principles and architecture docs, its own words for what's banned). These are the project's, so they stay outside code-kit's part.
-  - Leave out the template's `Always:` list: it's code-kit's part, which `code-kit instructions --write` adds once the config is written, between its markers.
+  - Leave out the template's `Always:` list: it's code-kit's part, which `code-kit instructions --write` adds when the approved config is activated, between its markers.
   - If an agent already exists, keep its content and add only what's missing.
   - Drop the spec-check lines if the config has no `docs.specs`.
   - **The design tool, for reference (HAND-8):** where the architecture or the config names a design tool with an MCP server (Paper, Figma, Pencil), add that server's read-only tools to the `tools:` line of every lane agent that builds screens and of the QA lane's agent, and fill the template's **Design tool** line. Name the tools as this session lists them (`mcp__<server>__<tool>`, the server as it's installed here or in `.mcp.json`), and only the ones that read; never one that writes, exports, opens or switches a file:
@@ -156,7 +156,7 @@ Draft, alongside the config:
   - the privacy and data residency targets in the principles;
   - the project's audit commands (for example `npm audit --omit=dev`, `pip-audit`), each run once now; leave out one that isn't installed, and say so.
   - If the agent already exists, keep its content and add only what's missing.
-- **CLAUDE.md:** code-kit's section is rendered from the config, not written by hand: once the config is written, `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" instructions --write` adds it between its markers (`<!-- code-kit:begin vN -->` … `<!-- code-kit:end -->`). Anything the project wants to say beyond it (its layer order in words, its docs, its own rules) goes in a section of its own, outside the markers, so a later code-kit never touches it.
+- **CLAUDE.md:** code-kit's section is rendered from the config, not written by hand: when the approved config is activated, `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" instructions --write` adds it between its markers (`<!-- code-kit:begin vN -->` … `<!-- code-kit:end -->`). Anything the project wants to say beyond it (its layer order in words, its docs, its own rules) goes in a section of its own, outside the markers, so a later code-kit never touches it.
 - **Project skills, with the agents** (recipes like "new screen", "new migration" or "new endpoint"): one per recipe in the architecture's `## Recipes`, or any other doc that describes one step by step. Draft them now, alongside the agents, and show them in the same approval; the agents and their skills are one piece of work. Brownfield code without recipes in its docs: propose recipes from the patterns the code already follows (how its existing screens, endpoints or migrations are built), as drafts the person approves. Never write an empty one.
   - Write each as `.claude/skills/<name>/SKILL.md`, saying in its description which recipe in which doc it comes from, so an update can find it again.
   - List it under **Skills to use** on every lane agent whose paths the recipe touches, not only one: a recipe that adds a migration and the endpoint that uses it belongs to both lanes. A recipe only the lead follows goes in the CLAUDE.md section instead.
@@ -174,10 +174,10 @@ Show the person:
 
 Once they approve (with any changes):
 
-1. Rename the draft to `.claude/code-kit.json`. From then on, every hook enforces it.
-2. Run `baseline --write`, even with no violations. This writes `.claude/code-kit.baseline.json`: the existing violations, and the languages whose imports were read, so each is held to the rules from now on.
+1. Run `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" init` in the main checkout to validate and activate the approved draft. Review the code-kit section in `AGENTS.md` and the six commands in `.codex/hooks.json` on the new layout. Include both in the setup commit. A person running Codex lanes reviews project trust and the commands in `/hooks` before dispatch. Never change their trust settings.
+2. Run `baseline --write`, even with no violations. This writes `.code-kit/baseline.json`: the existing violations, and the languages whose imports were read, so each is held to the rules from now on.
 3. If the project had local hooks in `.claude/settings.json` that the kit replaces, remove those hook entries and the local hook files. Keep the `permissions` block.
-4. Add `.claude/approvals/`, `.claude/state/` and `.claude/code-kit.draft.json` to `.gitignore`. Add `.claude/approval-log.jsonl merge=union` to `.gitattributes`: when lanes and the lead both log changes, merging keeps every entry instead of conflicting.
+4. Commit the managed `.code-kit/.gitignore` and `.code-kit/.gitattributes` with the config. Leave the root Git files alone. The record includes the approval log and baseline when present.
 5. Apply each active adapter's `setup` lines (ignore files, merge drivers, the CLAUDE.md note), and say which you applied.
 6. Offer CI enforcement, since the hooks only see Claude Code sessions. On yes:
    - write `.github/workflows/code-kit.yml` from `${CLAUDE_PLUGIN_ROOT}/templates/github-workflow.yml`;
@@ -187,7 +187,7 @@ Once they approve (with any changes):
    - tell the person to make the `code-kit` check required on the protected branches;
    - run `code-kit ci check` on the project's own workflows. Each story is its own branch, pull request and merge, so a workflow that runs its full suite on every push to the base or every pull request runs once per story, after the merge queue has already run the checks. Show the person what it found and the changes you propose: the full suite on `release/**` instead (`code-kit release <version>` cuts one when they release), a `timeout-minutes` on each job, and `concurrency` with `cancel-in-progress` on pull requests. Changing CI is theirs to approve (approval `ci`); make only the changes they approve.
 7. Run `check` and `unowned` again, without `--config`.
-8. Commit the setup straight onto the base branch (usually `main`), not a branch: while the base has no `.claude/code-kit.json` committed, the hooks let the lead make that one commit, so the rules the person just approved are in force on `main` and the lead can merge reviewed work from the start, with no first merge for anyone to make. The person's approval of the setup covers the protected files in it (the specs, the standards, the design register): they need no approvals of their own in that commit, and the kit records each in `.claude/approval-log.jsonl` as part of the setup. Don't ask the person for them. If the base already has rules (an update, section 4), commit on a branch as usual.
+8. Commit the setup straight onto the base branch (usually `main`), not a branch: while the base has no `.code-kit/config.json` committed, the hooks let the lead make that one commit, so the rules the person just approved are in force on `main` and the lead can merge reviewed work from the start, with no first merge for anyone to make. The person's approval of the setup covers the protected files in it (the specs, the standards, the design register): they need no approvals of their own in that commit, and the kit records each in `.code-kit/approval-log.jsonl` as part of the setup. Don't ask the person for them. If the base already has rules (an update, section 4), commit on a branch as usual.
 9. **A team, only if there is one.** Not every developer works in a team. Ask once: "Do other developers work in this repository with their own Claude Code sessions?" If yes, run `/code-kit:team-init` now (it asks who the tech lead is and who owns which lanes, and writes the `team` section). If no, or not yet, leave it out and say `/code-kit:team-init` sets it up any time.
 10. **The cloud machine, when the config has `cloud`.** Moving the work there is the person's: it signs in to the platform, to GitHub and to Claude on the machine, and those are theirs to type. Don't run `cloud up` yourself. Tell them the two ways:
     - from their own terminal: `code-kit cloud up`, which asks before it installs the platform's command line or signs in, then `code-kit cloud open` for the lead's session there;
@@ -204,7 +204,7 @@ If the project has no `.ctx/` folder and Context Graph isn't installed, don't in
 Re-run whenever the build has moved on: new apps or packages, folders that moved, a changed plan, or files `unowned` keeps listing.
 
 1. **Re-read** the docs and the repository as in section 1, including the brownfield steps if the code has grown past the docs.
-2. **Draft** the whole config again into `.claude/code-kit.draft.json`, starting from the live one. Keep everything that's still right, so the diff shows only real changes. If the live config has no `harness.autonomy`, ask the person about it as in section 2.
+2. **Draft** the whole config again into `.code-kit/config.draft.json`, starting from the live one. Keep everything that's still right, so the diff shows only real changes. If the live config has no `harness.autonomy`, ask the person about it as in section 2.
    Bring code-kit's own instructions up to date: run `code-kit instructions`. Parts between markers are rewritten with `--write`. A part written before the markers (CLAUDE.md's `## Enforced, not advised` section, an agent's `Always:` list) is merged once: replace it with what `code-kit instructions show lead` or `show lane <lane>` prints, and move every line the project wrote itself into a section of its own outside the markers. Show the person the difference with the rest.
    A config without `"setup": 3` predates what setup now includes; add whichever of these the project is missing, as section 2 and 3 describe, and set `"setup": 3`:
    - project skills for the recipes in the docs (or, without recipes, the patterns the code follows), listed on the lane agents;
@@ -220,8 +220,8 @@ Re-run whenever the build has moved on: new apps or packages, folders that moved
 3. **Show the difference:**
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" diff --config .claude/code-kit.draft.json
-   node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" unowned --config .claude/code-kit.draft.json
+   node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" diff --config .code-kit/config.draft.json
+   node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" unowned --config .code-kit/config.draft.json
    ```
 
    `diff` lists lanes, layers, checks and rules that were added (`+`), removed (`-`) or changed (`~`), and how many files change owner, route by route. Explain each change in a sentence, with where it came from: the doc section, or the folder in the repository.
@@ -237,7 +237,7 @@ Re-run whenever the build has moved on: new apps or packages, folders that moved
      - skills the person wrote themselves, with no recipe behind them, stay as they are;
    - a smaller baseline when `baseline` shows violations were fixed. It only ever shrinks.
 6. **On approval:**
-   1. Replace `.claude/code-kit.json` with the draft and delete the draft.
+   1. Run `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" init` from the main checkout to activate the approved draft in its existing layout.
    2. Write or update the agents, and write, update or remove the project skills as approved, together.
    3. Run `baseline --write` if it shrank.
    4. Run `check` and `unowned`.

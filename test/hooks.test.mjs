@@ -236,6 +236,22 @@ writeFileSync(
 chmodSync(join(signedOut, 'gh'), 0o755);
 process.env.PATH = `${signedOut}:${process.env.PATH}`;
 try {
+  await import('./phase-one.mjs');
+  execFileSync(process.execPath, ['--test', join(here, 'report-migration.test.mjs')], {
+    stdio: 'inherit',
+  });
+  await import('./phase-two.mjs');
+  await import('./lead.mjs');
+  if (spawnSync('claude', ['--version'], { encoding: 'utf8' }).status === 0)
+    await import('./claude-cli.mjs');
+  else
+    console.log(
+      'Claude CLI is not installed. Run node test/claude-cli.mjs on a CLI-equipped host.',
+    );
+  if (spawnSync('codex', ['--version'], { encoding: 'utf8' }).status === 0)
+    await import('./codex-cli.mjs');
+  else
+    console.log('Codex CLI is not installed. Run node test/codex-cli.mjs on a CLI-equipped host.');
   // --- a project without the kit ---------------------------------------------------------------
   const bare = newRepo(false);
   cleanups.push(bare.dir);
@@ -2272,6 +2288,78 @@ try {
         said(pHook('point-prompt.mjs', { session_id: S, prompt: 'x' })).includes(
           'story ST-1650: the person pointed at it, and code-kit no longer has it.',
         ),
+      ),
+      0,
+    );
+    // POINT-1: a design state may name the build it was drawn from.
+    const built = pKit(
+      'point',
+      'set',
+      'design:apps/web/lesson.tsx#2@ST-1601',
+      'design:apps/web/lesson.tsx#1@base',
+      '--session',
+      S,
+    );
+    const builtList = JSON.parse(pKit('point', '--session', S, '--json').stdout);
+    expect(
+      'POINT-1 a design state with @ST-n or @base is kept as given, its title ending in the build',
+      truth(
+        built.status === 0 &&
+          builtList[0].id === 'apps/web/lesson.tsx#2@ST-1601' &&
+          builtList[0].title === 'Lesson in its frame (child) · edge · ST-1601' &&
+          builtList[1].id === 'apps/web/lesson.tsx#1@base' &&
+          builtList[1].title === 'Lesson in its frame (child) · default · base',
+        JSON.stringify(builtList),
+      ),
+      0,
+    );
+    const builtJson = JSON.parse(
+      pKit('point', 'set', 'design:apps/web/lesson.tsx#2@ST-1601', '--session', S, '--json').stdout,
+    );
+    expect(
+      'POINT-1 point set --json gives the id with its build',
+      truth(builtJson.ok && builtJson.items[0].id === 'apps/web/lesson.tsx#2@ST-1601'),
+      0,
+    );
+    for (const bad of [
+      '#2@',
+      '#2@main',
+      '#2@st-1',
+      '#2@ST-',
+      '#2@ST-1@base',
+      '#2@ST-1601;x',
+      '#2@@base',
+    ])
+      expect(
+        `POINT-1 a design state ending ${bad} is refused, naming the new form`,
+        pKit('point', 'set', `design:apps/web/lesson.tsx${bad}`, '--session', S),
+        1,
+        '@ST-<n> or @base',
+      );
+    expect(
+      'POINT-4 a build suffix does not let a path climb out',
+      pKit('point', 'set', 'design:../x.tsx#1@base', '--session', S),
+      1,
+    );
+    pKit(
+      'point',
+      'set',
+      'design:apps/web/lesson.tsx#2@ST-1601',
+      'design:apps/web/lesson.tsx#1@base',
+      '--session',
+      S,
+    );
+    const builtSaid = said(pHook('point-prompt.mjs', { session_id: S, prompt: 'x' }));
+    expect(
+      'POINT-2 the message says which build each design state was drawn from',
+      truth(
+        builtSaid.includes(
+          'design state apps/web/lesson.tsx#2@ST-1601, drawn from the build of ST-1601, titled "Lesson in its frame (child) · edge · ST-1601"',
+        ) &&
+          builtSaid.includes(
+            "design state apps/web/lesson.tsx#1@base, drawn from the base branch's build, titled",
+          ),
+        builtSaid,
       ),
       0,
     );

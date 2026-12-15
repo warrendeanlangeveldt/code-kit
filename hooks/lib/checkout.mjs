@@ -12,6 +12,7 @@
 // installs were made for. The folder's name ends in .noindex, which Spotlight leaves alone. The OS
 // empties old files out of its temporary folder and leaves the folders and links, so a run counts the
 // kept installs' files, and copies them again when any have gone.
+import { evidenceMergeOptions } from './paused.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -287,6 +288,7 @@ export function freshCheckout(
         'user.name=code-kit',
         '-c',
         'user.email=code-kit@localhost',
+        ...evidenceMergeOptions(dir, merge),
         'merge',
         '--no-ff',
         '--no-edit',

@@ -1,6 +1,6 @@
 # 37. Moving a project to 1.0
 
-**Status:** draft
+**Status:** built, checked in `test/hooks.test.mjs`, `test/phase-one.mjs` and `test/units.test.mjs`
 **Outcome:** The person moves each of their projects from the old layout to `.code-kit/` (spec 36) with one command, when they choose, after seeing every move it will make; nothing is lost, nothing moves while work is under way, and every clone of the project (a teammate's, a cloud machine's) follows with the same command.
 **Actors:** the person, or the lead on their word; teammates and cloud machines with their own clones; code-kit's hooks, which hold the project still while it moves
 **Depends on:** 36-the-projects-own-folder, 17-onboarding (the instructions and lane agents), 20-lean-lead (worktrees), 21-hub-adapter-and-reports, 32-a-project-on-a-cloud-machine
@@ -39,8 +39,8 @@ The moves, in order:
 
 1. Check nothing is in flight (MIG-2).
 2. Write `.code-kit/.gitignore` and `.code-kit/.gitattributes` (DIR-3).
-3. `git mv` the config and the approval log to their new paths.
-4. Move the draft config, `approvals/` and `state/` (ignored, a plain move).
+3. `git mv` the config, the approval log and the baseline (when the project has one) to their new paths.
+4. Move Git-tracked evidence under `state/reports/` and `state/spec-check/` with Git, including nested screenshots. Move the draft, approvals and the remaining local state without adding them to Git.
 5. `git worktree move` each lane's worktree to `.code-kit/worktrees/lane-<lane>`, keeping its branch.
 6. Take out of the project's `.gitignore` and `.gitattributes` exactly the lines init added for the old layout, and nothing else.
 7. Render code-kit's section of `CLAUDE.md` and the lane agents again (ONB-8), now naming the new paths.
@@ -73,6 +73,7 @@ Hooks in any session refuse every write while the journal exists, saying a migra
 
 - Given a lane claimed by another session, when `migrate --apply` runs, then it refuses, naming the lane, its story and `code-kit lanes release`, and nothing moves.
 - Given the main branch one commit ahead of `origin/main`, then it refuses, saying to push first.
+- Given a root Git file that needs its old rules removed and is outside the lead’s paths, the preview identifies the ownership problem before moving any files.
 - Given an unmerged branch that edits `.claude/code-kit.json`, then it refuses, naming the branch.
 - Given a migration under way, when a lane in another session edits a file, then the edit is refused, saying the record is moving.
 
@@ -83,7 +84,9 @@ With nothing in flight, `migrate --apply` writes the journal, makes the moves in
 **Acceptance**
 
 - Given the fixture project in the old layout, with an approval in force, a lane's worktree with committed work on its branch, and a deferred story, when `migrate --apply` runs, then the approval still allows its package for the minutes it had left, the worktree is at `.code-kit/worktrees/lane-web` on the same branch and commit, the story is still deferred, and `code-kit replay` shows the same events.
-- Given the move done, then the history has one new commit, which renames the config and the log, adds `.code-kit/.gitignore` and `.gitattributes`, changes the agents and `CLAUDE.md`, takes the old lines out of `.gitignore`, and touches nothing else.
+- Given the move done, then the history has one new commit, which renames the config and the log, adds `.code-kit/.gitignore` and `.gitattributes`, changes the agents and `CLAUDE.md`, takes the old lines out of `.gitignore` and renames any previously tracked evidence. The migration never stages new local state.
+- A report and screenshot tracked before the move have the same Git object IDs afterwards. A neighbouring untracked report stays local. Other tracked private state requires review.
+- The migration commit records the protected kit changes as lead changes. Verification compares the new log and baseline with their original paths. Dropping a historical approval or adding an unapproved breach still fails verification. Retrying a rejected Git commit appends no duplicate audit entries.
 - Given the move done, then the whole of `test/hooks.test.mjs`'s checks pass on the moved project.
 
 ### MIG-4 The wiring follows
@@ -110,7 +113,7 @@ In a clone whose committed part has already moved (it pulled the migration commi
 
 **Acceptance**
 
-- Given a teammate's clone with an approval in force under `.claude/approvals/`, when they pull the migration commit and run `migrate --apply`, then the approval moves to `.code-kit/approvals/` with its time left, and no commit is made.
+- Given a teammate's clone with an approval in force under `.claude/approvals/`, when they pull the migration commit and run `migrate --apply`, then the approval moves to `.code-kit/approvals/` with its time left, and no commit is made. Local reports move alongside the tracked reports delivered by the pull. A duplicate file stops the move before either copy can be overwritten.
 - Given a cloud machine's clone after the same pull, when its lead's session runs `migrate --apply`, then its records move and the machine's status reads from `.code-kit/state/`.
 
 ### MIG-7 Sessions say a migration is due
@@ -137,6 +140,17 @@ Every session in a project in the old layout, or in a clone whose local records 
 
 - Given a lane agent, when it runs `code-kit migrate --apply`, then it is refused and nothing moves.
 - Given a migration under way, when the lead runs `code-kit approve dayjs --lane web`, then it is refused, saying to finish the migration first.
+
+### MIG-9 A project stopped with work in progress
+
+`migrate --paused` is an explicit alternative to draining the queue in MIG-2. Its preview names the edits retained in their checkouts, waiting branches, interrupted merges, old records on unmerged refs and reports it will carry. It starts at the configured local base commit. The default command continues to enforce MIG-2.
+
+- A live claim, another live session, a running merger, a changed review, a conflicted index or an edit to migration files prevents the move.
+- The migration commits both tools’ instructions with the record. Staged, unstaged and untracked work outside the move stays untouched. An explicitly named `--with` evidence test may change only its literal evidence destination, from the original Git blob. The journal remembers these paths.
+- The current lane report and spec check are copied to the shared record. A differing private copy is retained under `state/before-migration`. A competing tracked copy requires reconciliation.
+- Waiting branches retain their commits, review time, order, partners and holds. An interrupted merge returns to waiting. A staged change on the base keeps the review queued until the owner finishes it.
+- Old branch tips stay intact. Verification refuses a merge which would restore legacy records. Git may relocate evidence only when the conflict is confined to identical evidence blobs and the resolved tree is unchanged.
+- The same command resumes an interrupted migration. A retry with a different mode fails.
 
 ## Open questions
 

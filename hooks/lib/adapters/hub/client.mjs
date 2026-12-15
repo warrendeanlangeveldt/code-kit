@@ -11,6 +11,7 @@
 //   client.mjs daemon --root <dir> --session <id> [--watch <pid>]
 //                                        holds the event stream, writes each event for code-kit's
 //                                        mod and the team's state for its hooks, reports presence
+import { record } from '../../record.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import {
   appendFileSync,
@@ -102,7 +103,7 @@ const mainRoot = (cwd) => {
   const common = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   return common ? dirname(common) : cwd;
 };
-const stateDir = (root) => join(mainRoot(root), '.claude', 'state');
+const stateDir = (root) => join(mainRoot(root), record(root).state);
 const hubDown = (root) => readJson(join(stateDir(root), 'hub-down.json'), {});
 
 /** The Claude Code session calling: code-kit passes it on, and Claude Code tells every command an agent runs. */
@@ -451,7 +452,7 @@ export function withTeamProvider(text, provider) {
   want.team.provider = provider;
   if (JSON.stringify(JSON.parse(out)) !== JSON.stringify(want))
     throw new Error(
-      'Setting the team provider would change more of .claude/code-kit.json than it should.',
+      "Setting the team provider would change more of code-kit's config than it should.",
     );
   return out;
 }
@@ -467,15 +468,15 @@ export function withHubMcp(text, url) {
 
 async function connect(root) {
   const url = hubUrl();
-  const file = join(root, '.claude', 'code-kit.json');
+  const file = join(mainRoot(root), record(root).config);
   const config = readJson(file);
   if (!config)
     throw new Error(
-      'This repository has no .claude/code-kit.json: set up code-kit first (/code-kit:init).',
+      `This repository has no ${record(root).config}: set up code-kit first (/code-kit:init).`,
     );
   if (!config.team?.techLead)
     throw new Error(
-      'Name the tech lead first: "team": { "techLead": "<GitHub handle>" } in .claude/code-kit.json (code-kit spec 16).',
+      `Name the tech lead first: "team": { "techLead": "<GitHub handle>" } in ${record(root).config} (code-kit spec 16).`,
     );
   const provider = { hub: url };
   if (JSON.stringify(config.team.provider) !== JSON.stringify(provider))
@@ -490,7 +491,7 @@ async function connect(root) {
     return;
   }
   console.log(
-    `This repository now coordinates through the hub (${state.claims.length} claims, ${state.intents.length} open intents). Commit .claude/code-kit.json and .mcp.json so the team does too.`,
+    `This repository now coordinates through the hub (${state.claims.length} claims, ${state.intents.length} open intents). Commit ${record(root).config} and .mcp.json so the team does too.`,
   );
   // The session that ran connect links now, rather than at its next start.
   const session = sessionOf();
@@ -551,12 +552,12 @@ async function status(root) {
       : "this machine isn't signed in: run /code-kit:team-init (it signs in through GitHub)",
   );
   const here = check(
-    names(readJson(join(root, '.claude', 'code-kit.json'))),
-    names(readJson(join(root, '.claude', 'code-kit.json')))
+    names(readJson(join(mainRoot(root), record(root).config))),
+    names(readJson(join(mainRoot(root), record(root).config)))
       ? 'the config here names the hub'
       : 'the config here doesn\'t name the hub: set "team": { "provider": { "hub": "' +
           (url ?? '<the hub>') +
-          '" } } in .claude/code-kit.json',
+          `" } } in ${record(root).config}`,
   );
   const base =
     git(root, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD') ??
@@ -564,7 +565,7 @@ async function status(root) {
   const committed = (() => {
     if (!base) return false;
     try {
-      return names(JSON.parse(git(root, 'show', `${base}:.claude/code-kit.json`) ?? ''));
+      return names(JSON.parse(git(root, 'show', `${base}:${record(root).config}`) ?? ''));
     } catch {
       return false;
     }

@@ -11,6 +11,7 @@ import { plannedModel, recordDispatch, storyModels } from './lib/dispatches.mjs'
 import { elsewhere, elsewhereWords } from './lib/cloud.mjs';
 import { block, start } from './lib/hook.mjs';
 import { CLI, FORK_AGENT, isLeadAgent } from './lib/rules.mjs';
+import { record, LAYOUTS } from './lib/record.mjs';
 import { isSecurityReviewer } from './lib/security.mjs';
 import { claimLane, shortSession } from './lib/laneclaims.mjs';
 import { dropNextLane, mainCheckout, nextLane, noteNextLane } from './lib/lanetrees.mjs';
@@ -19,11 +20,11 @@ import { agentFileModel, modelAbovePlan } from './lib/schedule.mjs';
 import { leadSession, memberOf, readSession } from './lib/sessions.mjs';
 import { hasStreams, platformOf, recordTurn, streamOfLane, streamOfStory } from './lib/streams.mjs';
 
-const { input, project, config, error } = start();
+const { input, project, config, error } = start({ hint: 'Agent' });
 // A broken config is reported by the other hooks; it doesn't stop agents starting.
 if (error) process.exit(0);
-const call = input.tool_input ?? {};
-const lane = Object.entries(config.lanes).find(([, l]) => l.agent === call.subagent_type)?.[0];
+const call = input.call.agent ?? {};
+const lane = Object.entries(config.lanes).find(([, l]) => l.agent === call.type)?.[0];
 const isolated = call.isolation === 'worktree';
 const main = isolated ? (mainCheckout(input.cwd || project) ?? project) : project;
 const story =
@@ -32,7 +33,7 @@ const story =
     ?.toUpperCase() ?? null;
 // LEAN-12: a fork copies the session's whole conversation, on its model, into an agent that rereads it
 // at every step. The lead's own work goes to the lead engineer with a brief instead.
-if (call.subagent_type === FORK_AGENT && config.harness.agents.forks !== 'allow')
+if (call.type === FORK_AGENT && config.harness.agents.forks !== 'allow')
   block(
     `Blocked: a fork copies this session's whole conversation into an agent on this session's model, and rereads all of it at every step: the costliest way to start work. Start the agent the work belongs to, with a brief instead:\n` +
       `- the lead's own work (a contract, a plan or spec edit, shared config, fixes on your own branches, a design comparison, an export): \`code-kit:lead-engineer\`, with the story's id in its description, what you decided and why, the files to read first and the branch to work on. It writes the lead's paths; approving, merging and asking stay yours.\n` +
@@ -47,20 +48,18 @@ if (call.subagent_type === FORK_AGENT && config.harness.agents.forks !== 'allow'
   const planned = story ? plannedModel(project, config, story) : null;
   let own = null;
   try {
-    own = agentFileModel(
-      readFileSync(join(project, '.claude/agents', `${call.subagent_type}.md`), 'utf8'),
-    );
+    own = agentFileModel(readFileSync(join(project, '.claude/agents', `${call.type}.md`), 'utf8'));
   } catch {
     // a plugin's agent, or none in the project
   }
   const reviewer = config.harness.agents.reviewer.model;
-  const cap = isSecurityReviewer(call.subagent_type)
+  const cap = isSecurityReviewer(call.type)
     ? own && own !== 'inherit'
       ? null
       : modelAbovePlan(planned?.model, reviewer)
         ? planned
         : reviewer && { model: reviewer, why: "the reviewers' model" }
-    : isLeadAgent(call.subagent_type)
+    : isLeadAgent(call.type)
       ? (planned ?? { model: 'sonnet', why: 'lead work with no story named' })
       : lane && !(own && own !== 'inherit') && setting
         ? setting === 'story'
@@ -89,9 +88,13 @@ if (away) {
   if (isolated) dropNextLane(main);
   block(`Blocked: the ${lane} lane's agent wasn't started. ${elsewhereWords(away)}`);
 }
-const session = input.session_id ?? null;
+const session = input.session ?? null;
 // STRM-2, STRM-6: a stream's lanes are started by its own lead; a shared core lane by any stream's.
 const me = session ? readSession(project, session) : null;
+if (me?.role === 'working' && record(project) === LAYOUTS.new) {
+  if (isolated) dropNextLane(main);
+  block('Blocked: only the current lead dispatches a lane. Run code-kit who to see the lead.');
+}
 const laneStream = streamOfLane(config, lane);
 // A lead with no stream of its own leads the streams without a lead of theirs, not the others.
 const theirs = laneStream ? leadSession(project, Date.now(), laneStream) : null;
@@ -117,7 +120,7 @@ const storyStream =
       me?.stream ??
       null)
     : (me?.stream ?? null);
-const claimed = claimLane(project, { lane, story, session });
+const claimed = claimLane(project, { lane, story, session: input.claimId ?? session });
 if (!claimed.ok) {
   if (isolated) dropNextLane(main);
   const c = claimed.claim;
@@ -152,9 +155,7 @@ try {
       : null;
   let own = null;
   try {
-    own = agentFileModel(
-      readFileSync(join(project, '.claude/agents', `${call.subagent_type}.md`), 'utf8'),
-    );
+    own = agentFileModel(readFileSync(join(project, '.claude/agents', `${call.type}.md`), 'utf8'));
   } catch {
     // no agent file in the project: a plugin's agent
   }
@@ -167,7 +168,7 @@ try {
         : setting
           ? { model: setting, why: 'the lane model set' }
           : { model: null, why: "the session's model" };
-  if (story)
+  if (story && !input.claimId)
     recordDispatch(project, { story, lane, branch: storyBranch({ lane, id: story }), ...ran });
 } catch {
   // a read-only checkout: the dispatch goes unlogged, and the agent still starts

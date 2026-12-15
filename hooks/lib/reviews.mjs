@@ -2,12 +2,13 @@
 // status reads the story as waiting for its lane's fix, not as finished again (and next proposes the
 // fix, not a second review of the same commits). And the screenshots a review compared with each
 // screen's approved design (HAND-7). Kept beside the requests, in the main checkout.
+import { statePath } from './record.mjs';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { projectWorktrees } from './rules.mjs';
 
-export const REVIEWS_FILE = '.claude/state/reviews.jsonl';
-const reviewsFile = (root) => join(projectWorktrees(root)[0] ?? root, REVIEWS_FILE);
+const reviewsFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'reviews.jsonl'));
 
 /** Records that the review of `branch` at commit `sha` sent it back, and why. */
 export function recordSentBack(root, branch, sha, reason, now = Date.now()) {
@@ -58,8 +59,8 @@ export function sendBacks(root) {
 }
 
 /** HAND-7: where the review keeps the screenshots it compared, in the main checkout. */
-export const EVIDENCE_DIR = '.claude/state/reviews';
-export const evidenceDir = (root) => join(projectWorktrees(root)[0] ?? root, EVIDENCE_DIR);
+export const evidenceDir = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'reviews'));
 
 /**
  * HAND-7: records that the review of `branch` at commit `sha` took a screenshot of a screen's approved

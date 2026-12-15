@@ -385,7 +385,7 @@ Specs 36 to 38. The same in both 1.0 maps (`docs/code-kit-1.0-spec-map.html`, `d
 **Depends on:** none
 **Size:** medium
 **Slice:** The project's own folder
-**Status:** todo
+**Status:** done
 
 Every path under `.claude/` that the record uses comes from one module, for the old layout only so far; nothing else spells one. The units test that searches for literal paths. No behaviour changes: `npm test` passes unchanged.
 
@@ -396,7 +396,7 @@ Every path under `.claude/` that the record uses comes from one module, for the 
 **Depends on:** ST-39
 **Size:** large
 **Slice:** The project's own folder
-**Status:** todo
+**Status:** done
 
 The module gives both layouts and the project's layout (`new`, `old`, `both`, `none`); init writes the new layout with its `.gitignore` and `.gitattributes`; a project in the old layout behaves as on 0.46 and is told a migration is due; `both` refuses writes. `test/hooks.test.mjs` runs against a fixture in each layout.
 
@@ -407,7 +407,7 @@ The module gives both layouts and the project's layout (`new`, `old`, `both`, `n
 **Depends on:** ST-40
 **Size:** large
 **Slice:** The project's own folder
-**Status:** todo
+**Status:** done
 
 Every protection of the old paths applies to the new; lanes' worktrees are made at `.code-kit/worktrees/lane-<lane>`; writing the layout code-kit isn't reading is refused.
 
@@ -418,7 +418,7 @@ Every protection of the old paths applies to the new; lanes' worktrees are made 
 **Depends on:** none
 **Size:** large
 **Slice:** Agent tools as adapters
-**Status:** todo
+**Status:** done
 
 The neutral act and answer, and Claude Code's adapter turning its input into acts and answers into exit codes and output. An unreadable `before` is refused.
 
@@ -429,7 +429,7 @@ The neutral act and answer, and Claude Code's adapter turning its input into act
 **Depends on:** ST-42
 **Size:** large
 **Slice:** Agent tools as adapters
-**Status:** todo
+**Status:** done
 
 Every hook's rules take the act; the project, model and usage limit come through it; nothing outside the adapters reads a tool's input, environment or transcript. `test/hooks.test.mjs` passes unchanged.
 
@@ -440,7 +440,7 @@ Every hook's rules take the act; the project, model and usage limit come through
 **Depends on:** ST-43
 **Size:** medium
 **Slice:** Agent tools as adapters
-**Status:** todo
+**Status:** done
 
 `code-kit adapters` lists agent tools and what each supplies; sessions, the event log and approvals record the tool; running a hook entry from a shell is refused.
 
@@ -451,7 +451,7 @@ Every hook's rules take the act; the project, model and usage limit come through
 **Depends on:** ST-41, ST-44
 **Size:** medium
 **Slice:** Moving a project to 1.0
-**Status:** todo
+**Status:** done
 
 The dry run lists every move and what would refuse it; `--apply` refuses while anything is in flight, and for a lane agent.
 
@@ -462,7 +462,7 @@ The dry run lists every move and what would refuse it; `--apply` refuses while a
 **Depends on:** ST-45
 **Size:** large
 **Slice:** Moving a project to 1.0
-**Status:** todo
+**Status:** done
 
 The journal, the moves in order, the wiring rendered again, the one commit; an interrupted move carries on; sessions and `next` say a migration is due. Raises `INSTRUCTIONS_VERSION`.
 
@@ -473,6 +473,128 @@ The journal, the moves in order, the wiring rendered again, the one commit; an i
 **Depends on:** ST-46
 **Size:** medium
 **Slice:** Moving a project to 1.0
-**Status:** todo
+**Status:** done
 
 A clone that pulled the migration moves only its local records; the cloud machine's status and the hub client read the new layout. Run on one of the person's own projects before the phase is called done.
+
+**Phase 1 verification, 14 December 2026.** The hook suite runs the old layout and includes `test/phase-one.mjs` for setup, lane work, migration refusals, recovery after a locked worktree, and a second clone. An isolated clone of Code-Kit at `50143be`, configured for the lead lane described above, completed all eight migration steps in one commit. All 47 stories and the same 236 pre-existing traceability issues were readable on both sides. No issue named a phase-one story or a requirement from specs 36 to 38. The original checkout and other projects were left in place.
+
+## Milestone 10: code-kit 1.0, phase 2: managed Codex lanes
+
+The shared work in specs 39 and 40. Codex runs as a managed process. Claude Code continues to dispatch its lane agents with the Agent tool.
+
+### ST-48 Check the Codex CLI protocol and guard multi-file edits
+
+**Lane:** lead
+**Requirements:** CODEX-1, WIRE-3
+**Depends on:** ST-44
+**Size:** large
+**Slice:** Codex lanes
+**Status:** done
+
+Test the installed CLI in an isolated project. Route patches, commands and hand-back messages through the existing rules. List both tools and their capabilities.
+
+### ST-49 Render project wiring and verify hook trust
+
+**Lane:** lead
+**Requirements:** WIRE-1, WIRE-2
+**Depends on:** ST-47, ST-48
+**Size:** medium
+**Slice:** Instructions for every tool
+**Status:** done
+
+Render instructions from the shared template. Preserve project content. Refuse launch when the required hooks are missing, disabled or untrusted.
+
+### ST-50 Run a story through the checked hand-back
+
+**Lane:** lead
+**Requirements:** CODEX-2, CODEX-3
+**Depends on:** ST-49
+**Size:** large
+**Slice:** Codex lanes
+**Status:** done
+
+Claim one lane, use its worktree and branch, bind the CLI session, collect both reports and require guarded commits and normal Stop validation. Preserve interrupted work for recovery.
+
+## Milestone 11: interchangeable project leads
+
+The person chose the any-lead roadmap on 14 December 2026. The same checkout can move between Claude Code and Codex repeatedly. The project record owns continuity.
+
+### ST-51 Transfer one lead role and its current work
+
+**Lane:** lead
+**Requirements:** CONT-1, CONT-2
+**Depends on:** ST-49, ST-50
+**Size:** large
+**Slice:** Interchangeable project leads
+**Status:** done
+
+Use the existing session election in both tools. Deliver the handover with the first prompt. Rebuild the brief from Git, replay, claims, queues and the current plan. Keep lead guidance in a shared template.
+
+### ST-52 Keep decisions and checkpoints with their stream
+
+**Lane:** lead
+**Requirements:** CONT-3, CONT-4
+**Depends on:** ST-51
+**Size:** medium
+**Slice:** Interchangeable project leads
+**Status:** done
+
+Follow ownership through switches, simultaneous starts, quota interruptions and stale sessions. Preserve the origin of each decision, private tasks and active work.
+
+### ST-53 Prove the return trip on the installed Codex CLI
+
+**Lane:** lead
+**Requirements:** CONT-5
+**Depends on:** ST-52
+**Size:** medium
+**Slice:** Interchangeable project leads
+**Status:** done
+
+Start from a Claude checkpoint with a dirty, interrupted lane. Check the context sent by the installed CLI, save the new checkpoint in the real thread and return the role with the file intact.
+
+## Milestone 12: run the project from either tool
+
+### ST-54 Run a managed Claude or Codex lane
+
+**Lane:** lead
+**Requirements:** PROC-1, PROC-2
+**Depends on:** ST-50, ST-53
+**Size:** large
+**Slice:** Lanes as processes
+**Status:** done
+
+Start either process in the claimed lane. Apply the same story, ownership, proof, branch and hand-back checks. Test the installed CLIs in isolated projects.
+
+### ST-55 Advance the plan through the active lead
+
+**Lane:** lead
+**Requirements:** ENGINE-1, ENGINE-2
+**Depends on:** ST-54
+**Size:** large
+**Slice:** Interchangeable project leads
+**Status:** done
+
+Expose the scheduled action. Let a Codex lead continue after a verified change. Honour pauses and person-only decisions. Cancel the old loop on transfer and preserve the evidence of interrupted work.
+
+### ST-56 Render the skill catalogue for both tools
+
+**Lane:** lead
+**Requirements:** SKILL-1, SKILL-2
+**Depends on:** ST-55
+**Size:** medium
+**Slice:** Skills for every tool
+**Status:** done
+
+Translate the existing plugin sources and install the project skills with the managed instructions. Refuse conflicts and preserve edits.
+
+### ST-57 Read a live board in the terminal
+
+**Lane:** lead
+**Requirements:** BOARD-1, BOARD-2
+**Depends on:** ST-55
+**Size:** medium
+**Slice:** Terminal board
+**Status:** done
+
+Project progress, decisions, lanes, queue and log through the shared panel code. Support a single read, a stream view and continuous refresh.

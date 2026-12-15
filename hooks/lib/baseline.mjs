@@ -2,12 +2,13 @@
 // is adopted, so only new ones block; it only ever shrinks (`code-kit baseline` rewrites it from the
 // code as it is, and the lead commits it like any other kit change). It also holds each standard's
 // breaches the code had when the standard was adopted (spec 30), which `code-kit conform` keeps.
+import { active, record } from './record.mjs';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { breachesOf } from './conform.mjs';
 import { LANGUAGES, languageOf } from './layers.mjs';
 
-export const BASELINE_FILE = '.claude/code-kit.baseline.json';
+export const BASELINE_FILE = active.baseline;
 
 /**
  * The languages a baseline's layer violations were taken for. One taken before code-kit read Python, or
@@ -21,7 +22,7 @@ export const languagesOf = (raw) => (Array.isArray(raw?.languages) ? raw.languag
  * when there is no baseline.
  */
 export function loadBaseline(projectDir) {
-  const file = join(projectDir, BASELINE_FILE);
+  const file = join(projectDir, record(projectDir).baseline);
   if (!existsSync(file)) return { layers: {}, standards: {}, languages: languagesOf(null) };
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -33,7 +34,7 @@ export function loadBaseline(projectDir) {
 
 /** The baseline written back with what changed; what it held otherwise is kept as it was. */
 export function writeBaseline(projectDir, { layers, standards, languages }) {
-  const file = join(projectDir, BASELINE_FILE);
+  const file = join(projectDir, record(projectDir).baseline);
   let raw = {};
   try {
     raw = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};

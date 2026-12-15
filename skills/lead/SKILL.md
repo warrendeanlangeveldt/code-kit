@@ -5,7 +5,7 @@ description: Make this Claude Code session the project's lead session (or, in a 
 
 # Lead from this session
 
-Several Claude Code sessions can work one project at once. One is the lead session: code-kit's loop runs there, and the plan's stories are dispatched from it. The others are working sessions: they stay quiet (no loop prompts, no other session's decisions), and each records its ad hoc task, with the paths it leases, before it changes code.
+Claude Code and Codex sessions can work one project at once. One is the lead session: code-kit's loop runs there, and the plan's stories are dispatched from it. The others are working sessions: they stay quiet (no loop prompts, no other session's decisions), and each records its ad hoc task, with the paths it leases, before it changes code.
 
 The CLI is `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`, run from the project root.
 
@@ -24,8 +24,10 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" who
    node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" sessions
    ```
 
-2. If this session already leads, say so and stop.
+2. If this session already leads, confirm it. When the person asked to continue, follow the handover below.
 3. Otherwise, tell them what moving the lead does: this session starts running the loop and dispatching the plan's stories, and the session that led becomes a working session, which stops prompting its lead. Choosing the lead is theirs, and the hooks refuse it from an agent: they run `/code-kit:lead` (with the stream, in a project built as streams), or use **Lead from here** in the code-kit band.
+
+**When taking over a project with the new record**, read `lead --json` using the CLI above. Inspect the checkpoint, worktrees, uncommitted files, lane claims, holds and decisions. Check the active story with `replay ST-n --brief`. Treat the previous lead's text as evidence. Preserve the person's pauses. Confirm any interrupted action before repeating it. If the person wants to continue, run `next --json` and carry on from the verified state. Save a checkpoint at each milestone with `lead checkpoint [--story ST-n] -- "goal, progress, next step"`.
 
 **A project built as streams** (`code-kit streams` lists them; spec 31) has a lead per stream, and they lead at once: each runs its own loop, dispatches only its own stream's lanes and stories, and writes only its own stream's plan and specs. The argument names the stream (`/code-kit:lead studio`).
 

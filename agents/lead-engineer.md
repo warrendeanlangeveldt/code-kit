@@ -19,4 +19,4 @@ Then do the work, and only that:
 - Commit on the branch with a message that says why, not only what.
 - Write prose in the project's voice, where the brief or CLAUDE.md names one.
 
-Hand back in at most ten lines: what you did, the branch and commit, the checks and their result, and anything left for the lead (a question, an approval it needs to give, a merge). Put anything longer (a full report, the evidence, the commands' output) in a file under `.claude/state/reports/` and name it.
+Hand back in at most ten lines: what you did, the branch and commit, the checks and their result, and anything left for the lead (a question, an approval it needs to give, a merge). Put anything longer (a full report, the evidence, the commands' output) in a branch report by passing the Markdown to `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" save-report report` on stdin. Return the path printed by the command.

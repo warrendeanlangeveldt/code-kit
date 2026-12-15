@@ -4,36 +4,46 @@
 // are pruned (docs/specs/20-lean-lead.md, LEAN-8) and the acts a stopped agent left open reconciled
 // (docs/specs/26-durable-lanes.md, DUR-4); as it ends, it leads nothing more, and the lanes its
 // agents had claimed are free again (SCHED-1). Its task stays, stale (SESS-4).
+import { hookAct, answer, capabilityNotes } from './lib/hook.mjs';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+
 import { fileURLToPath } from 'node:url';
 import { elsewhere, elsewhereWords } from './lib/cloud.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { releaseSession } from './lib/laneclaims.mjs';
-import { modelOf } from './lib/hook.mjs';
-import { endSession, noteTurn, startSession, turnOf } from './lib/sessions.mjs';
-import { hasStreams } from './lib/streams.mjs';
-import { projectDir } from './lib/rules.mjs';
 
-let input = {};
-try {
-  input = JSON.parse(readFileSync(0, 'utf8') || '{}');
-} catch {
-  // no input: nothing to do
-}
-const project = projectDir();
+import { readSession, endSession, noteTurn, startSession, turnOf } from './lib/sessions.mjs';
+import { hasStreams } from './lib/streams.mjs';
+
+const input = hookAct('session-' + process.argv[2] + '');
+const project = input.project;
 const { config } = loadConfig(project);
-const session = input.session_id ?? null;
+const session = input.session ?? null;
 if (config && session && process.argv[2] === 'start') {
   // The model the session starts on, when Claude Code names it, or its transcript's (a resumed one).
-  startSession(project, session, Date.now(), { model: modelOf(input) });
+  if (
+    input.source !== 'compact' &&
+    input.migration &&
+    !readSession(project, session)?.migrationTold
+  )
+    answer('notice', input.migration);
+  const member = startSession(project, session, Date.now(), {
+    model: input.model,
+    tool: input.tool,
+    working: !!input.managed,
+    leadStream: input.leadStream,
+    checkout: input.cwd,
+    migrationTold: !!input.migration,
+  });
+  if (input.source !== 'compact')
+    for (const note of capabilityNotes(input.capabilities, member.role)) answer('notice', note);
   // READ-5: a session that starts waits for its first message. A compaction mid-turn starts it again
   // (`source: 'compact'`), and the turn it was in goes on.
   if (!(input.source === 'compact' && turnOf(project, session)?.state === 'working'))
     noteTurn(project, session, 'idle');
   // CLOUD-6: a session starting here while the project's work is on its machine is told so.
   const away = elsewhere(project);
-  if (away) process.stdout.write(`code-kit: ${elsewhereWords(away)}\n`);
+  if (away) answer('notice', 'code-kit: ' + elsewhereWords(away));
   // LEAN-8: the worktrees left done with since the last session go, in the background: a project with
   // many of them never holds up a session's start.
   const cli = fileURLToPath(new URL('../bin/code-kit.mjs', import.meta.url));
@@ -58,6 +68,7 @@ if (config && session && process.argv[2] === 'start') {
 }
 if (config && session && process.argv[2] === 'end') {
   endSession(project, session);
+
   // READ-5: the session is over, whatever turn it was in.
   noteTurn(project, session, 'ended');
   releaseSession(project, session);

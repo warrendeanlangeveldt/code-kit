@@ -15,6 +15,7 @@ A person running several sessions on a project, with code-kit's record open besi
 | 2026-12-05 | One file per session, cleared as the message it goes with is sent                                                        | The person points for the next message in one session; a second message, or another session, isn't about it                                                              |
 | 2026-12-05 | Pointing is the person's own act: the hooks refuse `point set` and `point clear`, and writing the file, from every agent | An agent pointing would add to the person's message what they never chose                                                                                                |
 | 2026-12-05 | A design state is its screen's file in the register and the state's place in that entry (`<file>#<n>`)                   | A state's name is free text; its place is a number, so the id holds nothing but a path and a count                                                                       |
+| 2026-12-12 | A design state may end in `@<build>`: `@ST-<n>` (the lane build it was drawn from) or `@base` (the base branch's build)  | A tool showing a screen from a lane's build must say which build Warren means; a story id or `base` is as free of text as the rest of the id                             |
 | 2026-12-05 | The core names no tool: the hook reads the file whoever wrote it, and the refusals say "their own tool"                  | The core never names another tool (AGENTS.md)                                                                                                                            |
 
 ## In scope
@@ -31,11 +32,11 @@ A person running several sessions on a project, with code-kit's record open besi
 
 ## Data
 
-| Entity   | Field   | Type                   | Required | Rules                                                                                                                             |
-| -------- | ------- | ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Pointing | session | Claude Code session id | yes      | letters, digits and hyphens; the file's name                                                                                      |
-| Pointing | items   | list of { kind, id }   | yes      | 1 to 5, no repeats; each id in its kind's format: `ST-<n>`, `Q-<n>`, `<AREA>-<n>`, a lane's name, `<screen file>#<state's place>` |
-| Pointing | at      | time                   | yes      | when it was last set                                                                                                              |
+| Entity   | Field   | Type                   | Required | Rules                                                                                                                                                                       |
+| -------- | ------- | ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pointing | session | Claude Code session id | yes      | letters, digits and hyphens; the file's name                                                                                                                                |
+| Pointing | items   | list of { kind, id }   | yes      | 1 to 5, no repeats; each id in its kind's format: `ST-<n>`, `Q-<n>`, `<AREA>-<n>`, a lane's name, `<screen file>#<state's place>`, optionally `@ST-<n>` or `@base` after it |
+| Pointing | at      | time                   | yes      | when it was last set                                                                                                                                                        |
 
 Kept in the main checkout's `.claude/state/pointing/<session>.json`, so every worktree sees the same file, and git never does.
 

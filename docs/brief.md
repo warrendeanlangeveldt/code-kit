@@ -1,7 +1,7 @@
 # code-kit in the session: a continuous engineering harness
 
 **Status:** planned
-**Updated:** 2026-12-13
+**Updated:** 2026-12-14
 
 ## Problem
 
@@ -123,6 +123,7 @@ Built plugin by plugin: spikes first, then code-kit's harness and panes, then Co
 | 2026-12-13 | The old `.claude/` layout keeps working through 1.x; it goes in 2.0. | Projects move one at a time. | One release only. Refusing it from 1.0. |
 | 2026-12-13 | A project migrates only when someone runs `code-kit migrate --apply` (spec 37); a clone that pulled the migration moves only its local records. | The migration makes a commit, so it stays deliberate. | Migrating automatically when it's safe. |
 | 2026-12-13 | Spec 38 (adapters) is written now from Claude Code's hooks and Codex's published hook reference, ahead of the Codex spike. | The person's call; the two tools' hooks share their shape. | Running the spike first. |
+| 2026-12-14 | Choose the any-lead roadmap. Allow Claude Code and Codex to exchange the lead in the same project repeatedly (spec 42). | Work, decisions and progress must survive a quota limit or a change of model without a fresh briefing. | A fixed lead tool for the lifetime of the project. |
 
 ## Open questions
 

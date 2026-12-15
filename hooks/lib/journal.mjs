@@ -3,6 +3,7 @@
 // the rules being switched on, each story handed out, sent back and merged, each approval and who gave
 // it, and each milestone finished. Read from git and the project's own records, so it's the same for
 // every session and survives a restart.
+import { record } from './record.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -132,7 +133,7 @@ export function journal(root, status, base, docs = {}) {
       kind: 'spec',
       text: `The specification was written: ${reqs} requirement${reqs === 1 ? '' : 's'}, split into ${status.stories.length} stor${status.stories.length === 1 ? 'y' : 'ies'}${milestones.length ? ` across ${milestones.length} milestone${milestones.length === 1 ? '' : 's'}` : ''}.`,
     });
-  const switchedOn = addedAt(git, '.claude/code-kit.json');
+  const switchedOn = addedAt(git, record(root).config);
   if (switchedOn)
     events.push({
       at: switchedOn,
