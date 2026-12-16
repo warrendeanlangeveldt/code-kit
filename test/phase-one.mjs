@@ -23,6 +23,9 @@ import { actOf } from '../hooks/lib/adapters/claude.mjs';
 import { laneClaims, claimLane, releaseLane } from '../hooks/lib/laneclaims.mjs';
 import { startSession, endSession } from '../hooks/lib/sessions.mjs';
 import { enqueue, dequeue, takeMergeLock, releaseMergeLock } from '../hooks/lib/queue.mjs';
+import { reporter } from './proofs.mjs';
+
+const results = reporter('record');
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = join(here, '../bin/code-kit.mjs');
@@ -80,6 +83,31 @@ function project(name) {
 }
 try {
   {
+    const { file, put, git, kit } = project('ordinary-worktree');
+    put('.claude/code-kit.json', fixture);
+    put('.gitignore', '.claude/worktrees/\n');
+    kit('instructions', '--write');
+    git('add', '-A');
+    git('commit', '-qm', 'Old record');
+    const ordinary = file('.claude/worktrees/lane-test');
+    git('worktree', 'add', '-q', ordinary);
+    kit('migrate', '--apply');
+    assert.equal(git('-C', ordinary, 'branch', '--show-current'), 'lane-test');
+    assert.equal(JSON.parse(kit('check', '--json')).migration, null);
+    const blocked = () => assert.match(JSON.parse(kit('next', '--json')).migration, /local record/);
+    put('.claude/worktrees/lane-test/.lane', 'web');
+    blocked();
+    unlinkSync(join(ordinary, '.lane'));
+    git('-C', ordinary, 'switch', '-q', '--detach');
+    blocked();
+    git('-C', ordinary, 'switch', '-qc', 'web/st-4');
+    blocked();
+    git('-C', ordinary, 'switch', '-q', 'lane-test');
+    put('.claude/worktrees/lane-web/notes', 'unregistered');
+    blocked();
+    results.pass('worktrees', 'DIR-7 migration distinguishes ordinary worktrees from lane records');
+  }
+  {
     const { file, put, git, kit } = project('review-paths');
     put('.claude/code-kit.json', fixture);
     put('.gitignore', '.claude/state/\n');
@@ -111,7 +139,10 @@ try {
     assert.match(kit('migrate', '--apply'), /already in/);
     assert.equal(git('rev-parse', 'HEAD'), head);
     assert.equal(git('status', '--porcelain'), '');
-    console.log('ok   MIG-3 review screenshots follow the record, including after an earlier move');
+    results.pass(
+      'screenshots',
+      'MIG-3 review screenshots follow the record, including after an earlier move',
+    );
   }
   {
     const { cwd, file, git, put, kit, invoke, hook } = project('paused');
@@ -225,8 +256,9 @@ try {
       readFileSync(file('.code-kit/worktrees/lane-web/notes.txt'), 'utf8'),
       'unfinished',
     );
-    console.log(
-      'ok   MIG-9 paused migration preserves dirty checkouts, validates and resumes the reviewed queue',
+    results.pass(
+      'resume',
+      'MIG-9 paused migration preserves dirty checkouts, validates and resumes the reviewed queue',
     );
   }
   {
@@ -305,8 +337,9 @@ try {
       'main',
     ])
       assert.ok(git('branch', '--list', name), name);
-    console.log(
-      'ok   LEAN-15 automatic and manual branch pruning keep protected, unfinished, queued and checked out branches',
+    results.pass(
+      'prune',
+      'LEAN-15 automatic and manual branch pruning keep protected, unfinished, queued and checked out branches',
     );
   }
   {
@@ -701,13 +734,16 @@ try {
     const failed = JSON.parse(invoke([cli, 'verify', '--base', original, '--json'], '', cwd, 1));
     assert.ok(failed.found.baseline.some((f) => f.includes('unexpected breach')));
     assert.ok(failed.found.protected.some((f) => f.includes('append-only')));
-    console.log(
-      'ok   MIG-3 tracked evidence stays in Git and local reports stay private across resume and pull',
+    results.pass(
+      'evidence',
+      'MIG-3 tracked evidence stays in Git and local reports stay private across resume and pull',
     );
   }
-  console.log(
-    'ok   DIR, ADPT and MIG: new, old, interrupted migration, linked checkout and teammate clone',
+  results.pass(
+    'layout',
+    'DIR, ADPT and MIG: new, old, interrupted migration, linked checkout and teammate clone',
   );
+  results.finish();
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

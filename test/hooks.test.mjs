@@ -236,13 +236,14 @@ writeFileSync(
 chmodSync(join(signedOut, 'gh'), 0o755);
 process.env.PATH = `${signedOut}:${process.env.PATH}`;
 try {
-  await import('./phase-one.mjs');
+  const { prove } = await import('./contracts.mjs');
+  prove('record', 'phase-one');
   execFileSync(process.execPath, ['--test', join(here, 'report-migration.test.mjs')], {
     stdio: 'inherit',
   });
   await import('./phase-two.mjs');
-  await import('./product.mjs');
-  await import('./lead.mjs');
+  prove('product', 'product');
+  prove('lead', 'lead');
   await import('./runner-routing.mjs');
   if (spawnSync('claude', ['--version'], { encoding: 'utf8' }).status === 0)
     await import('./claude-cli.mjs');

@@ -16,6 +16,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   LAYOUTS,
+  laneInventory,
   reportFile,
   specCheckFile,
   recordStatus,
@@ -73,28 +74,8 @@ function cleanLines(root, file) {
   });
   return { removed, body: kept.join('') };
 }
-function trees(root) {
-  return git(root, 'worktree', 'list', '--porcelain', '-z')
-    .split('\0\0')
-    .flatMap((entry) => {
-      const [first, ...fields] = entry.split('\0');
-      if (!first.startsWith('worktree ')) return [];
-      const path = first.slice(9);
-      const from = relative(root, path);
-      if (![old.worktrees, current.worktrees].includes(dirname(from))) return [];
-      const name = from.split('/').at(-1);
-      if (!/^lane-[\w.-]+$/.test(name)) return [];
-      return [
-        {
-          from,
-          to: join(current.worktrees, name),
-          lane: name.slice(5),
-          branch: fields.find((f) => f.startsWith('branch '))?.slice(18) ?? 'detached',
-          head: fields.find((f) => f.startsWith('HEAD '))?.slice(5),
-        },
-      ];
-    });
-}
+const inventory = (root) => laneInventory(root, git(root, 'worktree', 'list', '--porcelain', '-z'));
+const trees = (root) => inventory(root).lanes;
 
 // Some projects have already committed reports inside otherwise private
 // state. Only paths from the original commit may enter the migration commit.
@@ -450,7 +431,7 @@ function blockers(root, session, job, resuming, config, { evidence, unexpected }
         );
     }
   }
-  const list = trees(root);
+  const { lanes: list, unregistered } = inventory(root);
   if (job.paused) issues.push(...laneReports(root, list, evidence, safePaths, carry));
   for (const tree of list) {
     if (!existsSync(join(root, tree.from, '.git')))
@@ -464,11 +445,8 @@ function blockers(root, session, job, resuming, config, { evidence, unexpected }
     if (!list.some((w) => w.to === t.to && w.branch === t.branch && w.head === t.head))
       issues.push('Restore the lane worktree and commit for ' + t.lane + ' first.');
   }
-  if (present(join(root, old.worktrees)))
-    for (const n of readdirSync(join(root, old.worktrees))) {
-      if (n.startsWith('lane-') && !list.some((w) => w.from === join(old.worktrees, n)))
-        issues.push('Check the unregistered worktree ' + n + ' and move it aside first.');
-    }
+  for (const n of unregistered)
+    issues.push('Check the unregistered worktree ' + n + ' and move it aside first.');
   for (const k of [...tracked, ...personal]) {
     const a = join(root, old[k]),
       b = join(root, current[k]);

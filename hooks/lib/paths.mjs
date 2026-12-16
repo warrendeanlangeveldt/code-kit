@@ -38,6 +38,8 @@ const NEW = Object.freeze({
 
 export const LAYOUTS = Object.freeze({ old: OLD, new: NEW });
 export const agentTrees = OLD.worktrees;
+// A person working as a lane marks their checkout with this file.
+export const LANE_FILE = '.lane';
 export const journalFile = NEW.state + '/migration.json';
 export const managed = Object.freeze({
   [NEW.ignore]: 'state/\napprovals/\nworktrees/\nconfig.draft.json\n',

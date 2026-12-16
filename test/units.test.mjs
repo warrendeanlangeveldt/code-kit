@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { globToRegExp, matchesAny } from '../hooks/lib/glob.mjs';
 import { limitOf } from '../hooks/lib/hook.mjs';
 import { loadConfig, validate, withDefaults } from '../hooks/lib/config.mjs';
+import { active } from '../hooks/lib/record.mjs';
 import { importsOf, layerProblems } from '../hooks/lib/layers.mjs';
 import { diffConfigs, ownershipMoves } from '../hooks/lib/diff.mjs';
 import { newProblems } from '../hooks/lib/baseline.mjs';
@@ -5093,7 +5094,8 @@ test('CLOUD-8 the work on a machine waits for the usage limit while it lasts, an
   const dir = mkdtempSync(join(tmpdir(), 'code-kit-wait-'));
   const now = Date.parse('2026-11-24T02:00:00Z');
   try {
-    mkdirSync(join(dir, '.claude/state'), { recursive: true });
+    mkdirSync(join(dir, active.state), { recursive: true });
+    writeFileSync(join(dir, active.config), JSON.stringify(fixture));
     assert.equal(cloudLib.waitOf(dir, now), null);
     // Off its machine a project keeps no limit: the computer's own session is the person's to see.
     cloudLib.noteLimit(dir, '2026-11-24T05:10:00.000Z', now);

@@ -1,6 +1,6 @@
 # Plan: code-kit in the session
 
-`code-kit status` reads this file. Keep each story's heading and its four `**…:**` lines in this form.
+`code-kit status` reads this file. Keep each story's heading and field lines in this form. Stories covered by the [product manifests](product/features.json) also name an epic and its scenarios.
 
 ## Lanes
 
@@ -393,6 +393,8 @@ Every path under `.claude/` that the record uses comes from one module, for the 
 
 **Lane:** lead
 **Requirements:** DIR-1, DIR-3, DIR-5, DIR-6, DIR-7
+**Epic:** record-migration
+**Scenarios:** migration/worktrees
 **Depends on:** ST-39
 **Size:** large
 **Slice:** The project's own folder
@@ -404,6 +406,8 @@ The module gives both layouts and the project's layout (`new`, `old`, `both`, `n
 
 **Lane:** lead
 **Requirements:** DIR-4, DIR-8
+**Epic:** record-migration
+**Scenarios:** migration/worktrees
 **Depends on:** ST-40
 **Size:** large
 **Slice:** The project's own folder
@@ -448,6 +452,8 @@ Every hook's rules take the act; the project, model and usage limit come through
 
 **Lane:** lead
 **Requirements:** MIG-1, MIG-2, MIG-8
+**Epic:** record-migration
+**Scenarios:** migration/paused
 **Depends on:** ST-41, ST-44
 **Size:** medium
 **Slice:** Moving a project to 1.0
@@ -459,6 +465,8 @@ The dry run lists every move and what would refuse it; `--apply` refuses while a
 
 **Lane:** lead
 **Requirements:** MIG-3, MIG-4, MIG-5, MIG-7
+**Epic:** record-migration
+**Scenarios:** migration/evidence, migration/paused
 **Depends on:** ST-45
 **Size:** large
 **Slice:** Moving a project to 1.0
@@ -470,6 +478,8 @@ The journal, the moves in order, the wiring rendered again, the one commit; an i
 
 **Lane:** lead
 **Requirements:** MIG-6
+**Epic:** record-migration
+**Scenarios:** migration/evidence
 **Depends on:** ST-46
 **Size:** medium
 **Slice:** Moving a project to 1.0
@@ -524,6 +534,8 @@ The person chose the any-lead roadmap on 14 December 2026. The same checkout can
 
 **Lane:** lead
 **Requirements:** CONT-1, CONT-2
+**Epic:** lead-continuity
+**Scenarios:** handover/transfer
 **Depends on:** ST-49, ST-50
 **Size:** large
 **Slice:** Interchangeable project leads
@@ -535,6 +547,8 @@ Use the existing session election in both tools. Deliver the handover with the f
 
 **Lane:** lead
 **Requirements:** CONT-3, CONT-4
+**Epic:** lead-continuity
+**Scenarios:** handover/recover
 **Depends on:** ST-51
 **Size:** medium
 **Slice:** Interchangeable project leads
@@ -570,6 +584,8 @@ Start either process in the claimed lane. Apply the same story, ownership, proof
 
 **Lane:** lead
 **Requirements:** ENGINE-1, ENGINE-2
+**Epic:** lead-continuity
+**Scenarios:** handover/stop
 **Depends on:** ST-54
 **Size:** large
 **Slice:** Interchangeable project leads
@@ -592,6 +608,8 @@ Translate the existing plugin sources and install the project skills with the ma
 
 **Lane:** lead
 **Requirements:** BOARD-1, BOARD-2
+**Epic:** lead-continuity
+**Scenarios:** live-board/state, live-board/watch
 **Depends on:** ST-55
 **Size:** medium
 **Slice:** Terminal board
@@ -605,6 +623,8 @@ Project progress, decisions, lanes, queue and log through the shared panel code.
 
 **Lane:** lead
 **Requirements:** MODEL-1, MODEL-2
+**Epic:** product-contracts
+**Scenarios:** change-impact/scope
 **Depends on:** ST-57
 **Size:** large
 **Slice:** Product contracts
@@ -616,6 +636,8 @@ Read native and mapped manifests. Trace owners, approved scenarios, shared contr
 
 **Lane:** lead
 **Requirements:** MODEL-3, EPIC-1, EPIC-2
+**Epic:** product-contracts
+**Scenarios:** change-impact/binding, integrated-delivery/focused
 **Depends on:** ST-58
 **Size:** large
 **Slice:** Focused handoff
@@ -629,6 +651,8 @@ Carry stable epic and scenario IDs in the plan. Enforce ownership and targeted r
 
 **Lane:** lead
 **Requirements:** EPIC-3, EPIC-4
+**Epic:** product-contracts
+**Scenarios:** integrated-delivery/land, integrated-delivery/resume, integrated-delivery/accept
 **Depends on:** ST-59
 **Size:** large
 **Slice:** Integrated evidence
@@ -640,6 +664,8 @@ Gate grouped merges on complete, attributable evidence. Reuse matching successfu
 
 **Lane:** lead
 **Requirements:** EPIC-5
+**Epic:** product-contracts
+**Scenarios:** validation-decision/decision
 **Depends on:** ST-60
 **Size:** medium
 **Slice:** Lead and board

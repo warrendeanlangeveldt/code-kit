@@ -1,0 +1,124 @@
+[
+  {
+    "dsl": {
+      "type": "module",
+      "version": 1
+    },
+    "id": "project-record",
+    "owner": "lead",
+    "files": ["hooks/lib/paths.mjs", "hooks/lib/record.mjs", "hooks/lib/config.mjs"],
+    "provides": [
+      {
+        "id": "record.layout@1",
+        "kind": "contract",
+        "guarantees": [
+          {
+            "id": "one-record",
+            "expect": "Every checkout uses one project record. An ambiguous record stops writes.",
+            "proof": ["record.layout"]
+          },
+          {
+            "id": "lane-identity",
+            "expect": "Only lane worktrees move during migration.",
+            "proof": ["record.worktrees"]
+          }
+        ]
+      },
+      {
+        "id": "record.move",
+        "kind": "action",
+        "files": ["hooks/lib/migrate.mjs", "hooks/lib/paused.mjs"],
+        "uses": ["record.layout@1"]
+      },
+      {
+        "id": "record.prune",
+        "kind": "action",
+        "files": ["hooks/lib/worktrees.mjs"],
+        "uses": ["record.layout@1"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "module",
+      "version": 1
+    },
+    "id": "coordination",
+    "owner": "lead",
+    "files": ["hooks/lib/sessions.mjs", "hooks/lib/session-lock.mjs", "hooks/lib/lead.mjs"],
+    "provides": [
+      {
+        "id": "lead.role@1",
+        "kind": "contract",
+        "uses": ["record.layout@1"],
+        "guarantees": [
+          {
+            "id": "exclusive",
+            "expect": "Concurrent sessions retain one lead per stream.",
+            "proof": ["lead.concurrent"]
+          }
+        ]
+      },
+      {
+        "id": "lead.advance",
+        "kind": "action",
+        "files": ["hooks/lib/lead-engine.mjs", "hooks/lib/schedule.mjs"],
+        "uses": ["lead.role@1"]
+      },
+      {
+        "id": "lead.display",
+        "kind": "action",
+        "files": ["hooks/lib/board.mjs", "hooks/mod/board.mjs", "hooks/mod/view.mjs"],
+        "uses": ["lead.role@1"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "module",
+      "version": 1
+    },
+    "id": "product",
+    "owner": "lead",
+    "files": [
+      "hooks/lib/product.mjs",
+      "hooks/lib/productconfig.mjs",
+      "hooks/lib/plan.mjs",
+      "hooks/lib/storymap.mjs",
+      "hooks/lib/layers.mjs"
+    ],
+    "provides": [
+      {
+        "id": "product.scope@1",
+        "kind": "contract",
+        "uses": ["record.layout@1"],
+        "guarantees": [
+          {
+            "id": "consumers",
+            "expect": "A changed guarantee reaches its consumers, and an unknown change widens the scope.",
+            "proof": ["product.model"]
+          }
+        ]
+      },
+      {
+        "id": "epic.assemble",
+        "kind": "action",
+        "files": [
+          "hooks/lib/epics.mjs",
+          "hooks/lib/queue.mjs",
+          "hooks/lib/checkout.mjs",
+          "hooks/lib/verify.mjs",
+          "hooks/lib/regression.mjs",
+          "hooks/lib/run.mjs"
+        ],
+        "uses": ["product.scope@1"]
+      },
+      {
+        "id": "epic.validate",
+        "kind": "action",
+        "files": ["hooks/lib/epicproof.mjs", "hooks/lib/checks.mjs"],
+        "uses": ["epic.assemble"]
+      }
+    ]
+  }
+]

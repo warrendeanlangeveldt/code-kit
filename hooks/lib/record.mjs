@@ -11,9 +11,9 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { remembered } from './readcache.mjs';
-import { LAYOUTS, branchFileName, journalFile, managed } from './paths.mjs';
+import { LANE_FILE, LAYOUTS, branchFileName, journalFile, managed } from './paths.mjs';
 export * from './paths.mjs';
 
 const git = (cwd, ...args) => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -50,12 +50,52 @@ export const specCheckFile = (root, branch) =>
   statePath(root, 'spec-check', branchFileName(branch));
 export const reportFile = (root, branch) => statePath(root, 'reports', branchFileName(branch));
 
-export function legacyLocal(root) {
-  return (
-    [old.draft, old.approvals, old.state].some((p) => existsSync(join(root, p))) ||
-    (existsSync(join(root, old.worktrees)) &&
-      readdirSync(join(root, old.worktrees)).some((n) => n.startsWith('lane-')))
+// DIR-4: the old worktree folder also holds ordinary agent checkouts. Git
+// defaults a new branch to the directory name. A lane starts detached and
+// then switches to its story branch. Keep uncertain entries for migration.
+export function laneInventory(root, porcelain) {
+  const lanes = [];
+  const folder = join(root, old.worktrees);
+  const unregistered = new Set(
+    existsSync(folder) ? readdirSync(folder).filter((n) => n.startsWith('lane-')) : [],
   );
+  for (const entry of porcelain.split('\0\0')) {
+    const [first, ...fields] = entry.split('\0');
+    if (!first.startsWith('worktree ')) continue;
+    const path = first.slice(9);
+    const from = relative(root, path);
+    if (![old.worktrees, current.worktrees].includes(dirname(from))) continue;
+    const name = from.split('/').at(-1);
+    if (!/^lane-[\w.-]+$/.test(name)) continue;
+    const branch = fields.find((f) => f.startsWith('branch '))?.slice(18) ?? 'detached';
+    if (dirname(from) === old.worktrees) {
+      unregistered.delete(name);
+      if (
+        branch === name &&
+        lstatSync(join(path, '.git'), { throwIfNoEntry: false })?.isFile() &&
+        !lstatSync(join(path, LANE_FILE), { throwIfNoEntry: false })
+      )
+        continue;
+    }
+    lanes.push({
+      from,
+      to: join(current.worktrees, name),
+      lane: name.slice(5),
+      branch,
+      head: fields.find((f) => f.startsWith('HEAD '))?.slice(5),
+    });
+  }
+  return { lanes, unregistered };
+}
+
+export function legacyLocal(root) {
+  if ([old.draft, old.approvals, old.state].some((p) => existsSync(join(root, p)))) return true;
+  const folder = join(root, old.worktrees);
+  if (!existsSync(folder) || !readdirSync(folder).some((n) => n.startsWith('lane-'))) return false;
+  const list = git(root, 'worktree', 'list', '--porcelain', '-z');
+  if (list.status !== 0) return true;
+  const { lanes, unregistered } = laneInventory(root, list.stdout);
+  return unregistered.size > 0 || lanes.some((w) => w.from !== w.to);
 }
 
 export function recordStatus(dir) {

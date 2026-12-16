@@ -18,6 +18,9 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { maintain } from '../hooks/lib/record.mjs';
 import { keptCheckoutOf } from '../hooks/lib/checkout.mjs';
+import { reporter } from './proofs.mjs';
+
+const proof = reporter('product');
 
 const cli = fileURLToPath(new URL('../bin/code-kit.mjs', import.meta.url));
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-product-')));
@@ -152,7 +155,7 @@ const repository = async (name, body) => {
         if (existsSync(path)) rmSync(path, { recursive: true, force: true });
     }
   }
-  console.log('ok   product ' + name);
+  proof.pass(name, 'product ' + name);
 };
 const fingerprint = 'node scripts/inputs.mjs';
 const suite = {
@@ -460,7 +463,7 @@ try {
     assert.match(run(['verify', '--base', 'main', '--no-checks'], 1), /Reproduce assertion/);
     assert.equal(count('journey'), 0);
   });
-  console.log('ok   MODEL-1 to MODEL-3 and EPIC-1 to EPIC-5 across real repositories');
+  proof.finish();
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

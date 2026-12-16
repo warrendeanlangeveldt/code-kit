@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { claimLane } from '../hooks/lib/laneclaims.mjs';
+import { reporter } from './proofs.mjs';
 import { enqueue, pauseQueue } from '../hooks/lib/queue.mjs';
 import { deferStories } from '../hooks/lib/deferrals.mjs';
 import { writeLoop } from '../hooks/lib/loop-state.mjs';
@@ -20,6 +21,7 @@ import {
   startSession,
   SESSION_LIVE_MS,
 } from '../hooks/lib/sessions.mjs';
+const proof = reporter('lead');
 const here = dirname(fileURLToPath(import.meta.url));
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'Codex-kit-lead-')));
 const cli = join(here, '../bin/code-kit.mjs');
@@ -122,7 +124,7 @@ try {
   assert.equal(event(B, 'Stop', { last_assistant_message: 'old lead' }), '');
   assert.equal(JSON.parse(kit(B, 'lead', 'step', '--json')).automatic, false);
   assert.equal(brief(A).lead.id, A);
-  console.log('ok   ENGINE-2 a new human turn or change of lead cancels automatic work');
+  proof.pass('stop', 'ENGINE-2 a new human turn or change of lead cancels automatic work');
   event(A, 'SessionStart', { model: 'opus' });
   save(A, 'Verify visibility on narrow screens');
   event(A, 'Stop', { last_assistant_message: 'Checked layout. token=never-save-this' });
@@ -199,8 +201,9 @@ try {
   assert.ok(board.lanes.some((l) => l.name === 'web' && l.active && l.story === 'ST-1'));
   assert.ok(board.needs.some((d) => d.id === 'Q-1'));
   assert.match(kit(B, 'board'), /Needs you[\s\S]*Keep the old title/);
-  console.log(
-    'ok   BOARD-1 BOARD-2 shared live board includes the paused queue, claims and decisions',
+  proof.pass(
+    'board',
+    'BOARD-1 BOARD-2 shared live board includes the paused queue, claims and decisions',
   );
   assert.equal(current.holds[0].reason, 'Keep the release on hold');
   assert.equal(current.queue.length, 1);
@@ -248,7 +251,10 @@ try {
   assert.equal(prompt(A, 'continue'), '');
   assert.equal(readFileSync(join(root, 'docs/in-progress.md'), 'utf8'), 'uncommitted');
   assert.equal(git('rev-parse', 'HEAD'), head);
-  console.log('ok   CONT-1/2 Claude to Codex and back preserves work, decisions and paused queues');
+  proof.pass(
+    'transfer',
+    'CONT-1/2 Claude to Codex and back preserves work, decisions and paused queues',
+  );
   event(A, 'Stop', { transcript_path: join(root, '.git/quota.jsonl') });
   assert.match(prompt(B, 'continue'), /Check the keyboard/);
   assert.equal(leadSessions(root)[0].id, B);
@@ -304,7 +310,7 @@ try {
   makeLead(root, 'billing-next', Date.now(), 'billing');
   assert.equal(readSession(root, 'billing-next').progress.text, 'Review subscriptions');
   assert.equal(decisionsFor(root, 'billing-next').mine.length, 1);
-  console.log('ok   CONT-3 automatic recovery, separate streams, workers and managed lanes');
+  proof.pass('recover', 'CONT-3 automatic recovery, separate streams, workers and managed lanes');
   event(C, 'SessionEnd');
   event('billing-next', 'SessionEnd');
   await Promise.all(
@@ -335,7 +341,7 @@ try {
   assert.equal(leadSessions(root, future).length, 1);
   assert.equal(readSession(root, winner.id).role, 'working');
   assert.equal(readSession(root, 'codex-f').handover.from, winner.id);
-  console.log('ok   CONT-4 concurrent starts and stale leads retain one owner');
+  proof.pass('concurrent', 'CONT-4 concurrent starts and stale leads retain one owner');
   fixture.docs.plan = 'docs/plan';
   put('docs/plan/marketing.md', readFileSync(join(root, 'docs/spec/plan.md'), 'utf8'));
   put(
@@ -387,7 +393,8 @@ try {
   }
   assert.deepEqual(snapshots, [true, false]);
   assert.equal(audit(), log);
-  console.log('ok   BOARD-2 scoped decisions, shared lanes and watch read live changes');
+  proof.pass('watch', 'BOARD-2 scoped decisions, shared lanes and watch read live changes');
+  proof.finish();
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -21,6 +21,7 @@ import { decisionScope } from './sessions.mjs';
 import { projectOf } from './adapters/claude.mjs';
 import {
   active,
+  LANE_FILE,
   LAYOUTS,
   record,
   recordRoot,
@@ -74,8 +75,7 @@ export function approvalLifetime(names) {
     ? `until the install is committed, at most ${DEPENDENCY_APPROVAL_DAYS} days`
     : `for ${APPROVAL_MINUTES} minutes`;
 }
-// Marks a worktree as a lane's, for a person running that lane; the lead creates it, and it is never work.
-export const LANE_FILE = '.lane';
+export { LANE_FILE };
 const NEVER_WRITABLE = [`${APPROVALS_DIR}/**`, APPROVAL_LOG];
 export const CLI = fileURLToPath(new URL('../../bin/code-kit.mjs', import.meta.url));
 // Marks an approval the lead recorded from chat, so the log shows how it was given.

@@ -567,6 +567,14 @@ Add the policy and proof bindings to the existing config. Keep the project's imm
 
 A lead queues reviewed tips normally. `queue validate` assembles the complete group without landing it. Read the results with `epic` and resolve any outstanding work. A subsequent `queue merge` rechecks policy, immediate gates and runtime inputs, then advances the base to the tested tree in one operation. The existing delegation, release and publication rules still apply. The scheduler and board show the latest recorded decision. A read never runs project commands to establish freshness. Receipts are local to the repository under the common Git directory in `code-kit/epics`. A new clone needs its own validation.
 
+### Code-Kit's own adoption
+
+This repository uses [preview mode](.code-kit/config.json). The [modules](docs/product/modules.json) describe shared contracts. The [features](docs/product/features.json) link observable behaviour to real assertions, and the [plan](docs/plan.md) links selected stories back to those scenarios. The lead still owns the repository. The proposed features require human review before enforcement.
+
+Run `node bin/code-kit.mjs impact --for hooks/lib/product.mjs` to trace a shared change through validation and the board. Compare it with `node bin/code-kit.mjs impact --for hooks/lib/migrate.mjs` and `node bin/code-kit.mjs impact --all --json`. An unmapped file widens the selection to all **declared** features. This initial set covers record migration, branch cleanup, lead handover, the terminal board, impact analysis and integrated delivery. Keep running the full suite for behaviour outside this set.
+
+`npm test` checks the real manifests and runs the bound commands. Each command also works independently, for example `node test/product.mjs --proof`. A successful run prints the IDs whose assertions completed. These checks use fresh repositories each time. The enforcement and evidence reuse tests run in isolated repositories.
+
 ## Streams: several product lines in one product
 
 One product in one repository can have separate product lines (offerings for different users, each with its own roadmap) built by separate squads, or sessions, at once. Declare them as `streams` in the config, and the project is built as a modular monolith: per technical layer, a **core** the streams share and a **module** per stream.
