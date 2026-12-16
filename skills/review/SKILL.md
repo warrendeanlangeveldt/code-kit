@@ -86,7 +86,7 @@ It does when the diff touches sign-in, permissions, input from outside, personal
 Report the table, `verify`'s result, the security review's findings (or that none was needed) and one of:
 
 - **Files any agent may write** (`anyActor`, such as a lockfile or recorded decisions) have no owning lane, but they have a reviewer: `trace <file>` names it (the lead unless the config names a lane). Review those changes as that reviewer would, or ask that lane's agent.
-- **Merge.** Everything passes, and the security review found no blocker. Put the branch in the merge queue, set the story's `**Status:**` to `done` in the plan, and commit:
+- **Queue the review.** When the checks pass and the security review finds no blocker, queue the reviewed tip. Keep the story in review until it lands. In a project enforcing product contracts, inspect `impact --story ST-n --json` first. Once the group is ready, use `queue validate`, then read `epic <id> --json`. Resolve missing mappings and failures. Request the assigned reviewer’s signature for any outstanding decision. Mark a story done only after the protected base contains the reviewed work.
 
   ```bash
   node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" queue add <branch>

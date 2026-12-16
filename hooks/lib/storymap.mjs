@@ -111,7 +111,7 @@ const EXTENSIONS = [
 const indexes = new WeakMap();
 
 /** The file in `files` an import specifier in `rel` points at, or null. */
-function resolveIn(spec, rel, aliases, files) {
+export function resolveIn(spec, rel, aliases, files) {
   if (PYTHON.test(rel)) {
     if (!indexes.has(files))
       indexes.set(files, pythonIndex([...files].filter((f) => PYTHON.test(f))));

@@ -122,7 +122,7 @@ function directChanges(root, from) {
  */
 export function branchChanges(root, base) {
   const names = (range) =>
-    git(root, 'diff', '--name-only', '--no-renames', range).split('\n').filter(Boolean);
+    git(root, 'diff', '--name-only', '--no-renames', '-z', range).split('\0').filter(Boolean);
   const differs = new Set(names(`${base}..HEAD`));
   return names(`${base}...HEAD`).filter((f) => differs.has(f));
 }
@@ -258,6 +258,7 @@ export function verifyBranch({
   lane = null,
   checks = true,
   fixes = checks,
+  ownersOnly = false,
   branch = null,
 }) {
   // Where the branch left the base: the base may have moved on since (new log entries, a smaller baseline).
@@ -673,11 +674,11 @@ export function verifyBranch({
   }
 
   let skipped = [];
-  if (checks) {
+  if (checks || ownersOnly) {
     const actor = lane
       ? { kind: 'lane', lane, label: `${lane} lane branch` }
       : { kind: 'lead', label: 'lead' };
-    const ran = runChecks(config, changed, root, actor);
+    const ran = runChecks(config, changed, root, actor, { ownersOnly });
     skipped = ran.skipped;
     const { failure } = ran;
     if (failure) {

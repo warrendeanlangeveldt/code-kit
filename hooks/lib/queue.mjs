@@ -45,22 +45,39 @@ export const waiting = (entries) => entries.filter((e) => ['waiting', 'merging']
  * Adds a branch the lead's review passed at `commit`, at the back; a branch already waiting keeps its
  * place, with the commit its latest review passed.
  */
-export function enqueue(root, branch, commit, now = Date.now()) {
+export function enqueue(root, branch, commit, now = Date.now(), provisional = null) {
   const entries = readQueue(root);
   const queued = waiting(entries).find((e) => e.branch === branch);
   if (queued) {
-    if (queued.commit === commit) return false;
+    if (
+      queued.commit === commit &&
+      JSON.stringify(queued.provisional ?? null) === JSON.stringify(provisional)
+    )
+      return false;
     writeQueue(
       root,
       entries.map((e) =>
-        e === queued ? { ...e, commit, passed: new Date(now).toISOString() } : e,
+        e === queued
+          ? {
+              ...e,
+              commit,
+              provisional: provisional ?? undefined,
+              passed: new Date(now).toISOString(),
+            }
+          : e,
       ),
     );
     return 'updated';
   }
   writeQueue(root, [
     ...entries.filter((e) => e.branch !== branch),
-    { branch, commit, passed: new Date(now).toISOString(), state: 'waiting' },
+    {
+      branch,
+      commit,
+      ...(provisional ? { provisional } : {}),
+      passed: new Date(now).toISOString(),
+      state: 'waiting',
+    },
   ]);
   return true;
 }

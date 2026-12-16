@@ -7,7 +7,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshCheckout, matchInstalls } from './checkout.mjs';
-import { runChecks } from './checks.mjs';
+import { runChecks, runCommand } from './checks.mjs';
+import { enforcing } from './productconfig.mjs';
 import { isDependencyFile } from './dependencies.mjs';
 import { literalPath, matchesAny } from './glob.mjs';
 import { changesBetween, movesIn } from './moves.mjs';
@@ -275,7 +276,8 @@ export function fixOf(root, branch, config) {
   const story = branch.match(/^[^/]+\/(st-\d+)$/i)?.[1]?.toUpperCase();
   if (story && config.docs?.plan) {
     const s = readStories(root, config.docs.plan).find((x) => x.id === story);
-    if (s?.fixes) return { story: s.id, what: s.fixes };
+    if (s?.fixes)
+      return { story: s.id, what: s.fixes, ...(s.regression ? { regression: s.regression } : {}) };
   }
   if (/^[^/]+\/fix-/.test(branch))
     return { story: null, what: branch.split('/').slice(1).join('/').slice(4).replace(/-/g, ' ') };
@@ -346,9 +348,17 @@ export function proveFix({ root, from, base, changed, config, fix }) {
       !SNAPSHOT.test(f) &&
       !(isTestFile(f, config) && showAt(root, from, f) === null),
   );
-  const covering = config.checks.filter((c) =>
-    tests.some((f) => matchesAny(f, c.files) && !matchesAny(f, c.exclude)),
+  const focused = enforcing(config);
+  const covering = config.checks.filter(
+    (c) =>
+      (!focused || (c.phase === 'regression' && (!fix.regression || fix.regression === c.id))) &&
+      tests.some((f) => matchesAny(f, c.files) && !matchesAny(f, c.exclude)),
   );
+  if (focused && covering.length !== 1)
+    return [
+      what +
+        '. Bind exactly one regression check to the changed test with **Regression:** in the plan.',
+    ];
   if (!covering.length)
     return [
       `${what}, but no check runs its tests (${tests.join(', ')}), so code-kit can't show they fail without it. Add a check whose files match them.`,
@@ -374,6 +384,47 @@ export function proveFix({ root, from, base, changed, config, fix }) {
           `The fix's tests couldn't run: the fresh checkout's ${installs.differ.join(', ')} differ from the installs copied in, and \`${installs.command}\` ${installs.failed.missing ? "isn't installed here" : 'failed'} there${installs.failed.output ? `:\n${installs.failed.output}` : '.'}`,
         );
     }
+    const undo = () => {
+      for (const f of revert) {
+        if (showAt(root, from, f) !== null) git(dir, 'checkout', from, '--', literalPath(f));
+        else rmSync(join(dir, f), { force: true });
+      }
+    };
+    if (focused) {
+      const check = covering[0];
+      // The runner attests to a single selected assertion and the changed test that ran.
+      const proves = (expected, code) => {
+        const res = runCommand(check.run[0], dir, (check.timeoutSeconds ?? 240) * 1000);
+        if (res.error || res.status !== code) return false;
+        try {
+          const report = JSON.parse(res.output);
+          return (
+            report.assertion === check.assertion &&
+            tests.includes(report.file) &&
+            report.selected === 1 &&
+            report.outcome === expected
+          );
+        } catch {
+          return false;
+        }
+      };
+      if (!proves('passed', 0))
+        return [
+          what +
+            '. Run exactly ' +
+            check.assertion +
+            ' from a changed test and show that it passed with the fix.',
+        ];
+      undo();
+      return proves('assertion-failed', 1)
+        ? []
+        : [
+            what +
+              '. Reproduce assertion ' +
+              check.assertion +
+              ' without the fix. A startup failure, skip or unrelated failure proves nothing.',
+          ];
+    }
     const { failure: withFix } = runChecks(strict, tests, dir, actor);
     if (withFix?.missing || withFix?.timedOut)
       return unrun(
@@ -383,10 +434,7 @@ export function proveFix({ root, from, base, changed, config, fix }) {
       return [
         `${what}, but its tests don't pass in a fresh checkout of the branch (${withFix.title.replace(/ Fix it:$/, '')}), so code-kit can't tell whether they fail without it. If they need an install or a build first, set regression.prepare.${withFix.output ? `\n${String(withFix.output).trim().split('\n').slice(-20).join('\n')}` : ''}`,
       ];
-    for (const f of revert) {
-      if (showAt(root, from, f) !== null) git(dir, 'checkout', from, '--', literalPath(f));
-      else rmSync(join(dir, f), { force: true });
-    }
+    undo();
     const { failure: without } = runChecks(strict, tests, dir, actor);
     // Test code the branch adds was kept for the tests to load. Where they pass without the rest of
     // the fix, and fail without that code, the fix is the new test code itself: the base's code never

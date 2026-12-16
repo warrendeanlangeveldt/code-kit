@@ -506,6 +506,19 @@ export async function runLane({ root, session, story, tool, brief, dryRun, route
       'guard-bash',
     );
     git(job.cwd, ...switchArgs);
+    for (const dependency of s.provisional ?? []) {
+      if (git(root, 'rev-parse', 'refs/heads/' + dependency.branch).trim() !== dependency.commit)
+        throw Error('Review ' + dependency.branch + ' again before starting dependent work.');
+      try {
+        git(job.cwd, 'merge', '--no-edit', dependency.commit);
+      } catch {
+        throw Error(
+          'Resolve the reviewed dependency ' +
+            dependency.branch +
+            ' in the lane worktree before retrying.',
+        );
+      }
+    }
     check(job.cwd);
     settle(await adapter.preflight(job.cwd, root, { model: job.planned ?? null }));
     job.started = Date.now();

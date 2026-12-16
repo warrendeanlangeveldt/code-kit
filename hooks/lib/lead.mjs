@@ -261,6 +261,7 @@ export function leadBrief(root, session) {
         why: next.why,
         then: next.then,
         attention: next.attention,
+        ...(next.epics ? { epics: next.epics } : {}),
       },
     };
   });

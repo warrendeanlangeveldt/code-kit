@@ -3,6 +3,7 @@ import { active, record, recordRoot, LAYOUTS } from './record.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { VIBE, harnessProblems, harnessSettings } from './harness.mjs';
+import { validateProduct } from './productconfig.mjs';
 import { streamProblems } from './streamconfig.mjs';
 import { teamProblems } from './team.mjs';
 import { cloudProblems } from './cloudconfig.mjs';
@@ -440,6 +441,7 @@ export function validate(c) {
     need(e.exclude === undefined || isList(e.exclude), `${at}.exclude must be a list of globs`);
   });
   each('checks', (e, at) => validateCheck(e, at, lanes, need));
+  validateProduct(c, need);
   need(c.tests === undefined || isList(c.tests), '"tests" must be a list of globs: the test files');
   need(
     c.regression === undefined ||

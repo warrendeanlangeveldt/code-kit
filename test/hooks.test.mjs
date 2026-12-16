@@ -241,6 +241,7 @@ try {
     stdio: 'inherit',
   });
   await import('./phase-two.mjs');
+  await import('./product.mjs');
   await import('./lead.mjs');
   await import('./runner-routing.mjs');
   if (spawnSync('claude', ['--version'], { encoding: 'utf8' }).status === 0)

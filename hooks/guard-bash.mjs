@@ -161,7 +161,7 @@ if (
 const approves = kitRuns('approve');
 // Merging into a protected branch, and publishing what's merged to the remote's (MQ-6), are alike.
 const delegatedMerge = kitRuns('merge') || kitRuns('publish') || kitRuns('queue', ['merge']);
-const queues = kitRuns('queue', ['add', 'drop']);
+const queues = kitRuns('queue', ['add', 'drop', 'validate']);
 const rulesOntoBase = kitRuns('queue', ['rules']);
 const asks = kitCalls.some((c) => c.command === 'ask' && c.rest.length > 0);
 const dropsRequests = kitRuns('requests', ['drop']);

@@ -1,5 +1,6 @@
 // The project's checks (config.checks): each runs when files matching it changed. Shared by the stop
 // hook (before an agent finishes) and `code-kit verify` (in CI, for a branch's changes).
+import { enforcing } from './productconfig.mjs';
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ const OUTPUT_KEPT = 256 * 1024;
  * (a thousand tests' worth) never stops it: the exit code decides. `{ status, signal, error, output }`,
  * the output's last OUTPUT_KEPT bytes.
  */
-function runCommand(command, cwd, timeout) {
+export function runCommand(command, cwd, timeout) {
   const dir = mkdtempSync(join(tmpdir(), 'code-kit-check-'));
   const file = join(dir, 'output');
   const fd = openSync(file, 'w+');
@@ -40,7 +41,7 @@ function runCommand(command, cwd, timeout) {
 const MISSING_TOOL = /ERR_PNPM_\w+\s+Command "([^"]+)" not found/;
 
 /** The directories a check runs in: each changed one matching `each` that still exists, or the worktree. */
-function directories(check, files, root) {
+export function directories(check, files, root) {
   if (!check.each) return [root];
   const depth = check.each.split('/').length;
   const dirs = files
@@ -54,7 +55,7 @@ function directories(check, files, root) {
  * command that isn't installed skips the rest of the check, unless `ifMissing` is "fail", and is
  * added to `skipped` as { check, command, where }, so a pass never hides a check that didn't run.
  */
-function runCheck(check, files, root, actor, skipped) {
+function runCheck(check, files, root, actor, skipped, skipExecution, strict) {
   if (check.owners && !(actor.kind === 'lead' || check.owners.includes(actor.lane))) {
     return {
       check: check.name,
@@ -62,7 +63,15 @@ function runCheck(check, files, root, actor, skipped) {
       output: files.join('\n'),
     };
   }
-  for (const cwd of directories(check, files, root)) {
+  if (skipExecution) return null;
+  const dirs = directories(check, files, root);
+  if (strict && !dirs.length)
+    return {
+      check: check.name,
+      missing: true,
+      title: check.name + ' has no matching check directory. Restore it or correct each.',
+    };
+  for (const cwd of dirs) {
     for (const command of check.run) {
       const res = runCommand(command, cwd, (check.timeoutSeconds ?? 240) * 1000);
       const where = cwd === root ? '' : ` in ${cwd.slice(root.length + 1)}`;
@@ -105,14 +114,24 @@ function runCheck(check, files, root, actor, skipped) {
  * Runs every check whose files changed, in order: { failure, skipped }, where `failure` is the first
  * failure or null, and `skipped` lists the checks that couldn't run because a tool isn't installed.
  */
-export function runChecks(config, changed, root, actor) {
+export function runChecks(config, changed, root, actor, { ownersOnly = false } = {}) {
   const skipped = [];
   for (const check of config.checks) {
     const files = changed.filter(
       (f) => matchesAny(f, check.files) && !matchesAny(f, check.exclude),
     );
     if (!files.length) continue;
-    const failure = runCheck(check, files, root, actor, skipped);
+    // A deferred command still owns its files at every handoff.
+    const deferred = enforcing(config) && ['epic', 'regression'].includes(check.phase);
+    const failure = runCheck(
+      enforcing(config) ? { ...check, ifMissing: 'fail' } : check,
+      files,
+      root,
+      actor,
+      skipped,
+      ownersOnly || deferred,
+      enforcing(config),
+    );
     if (failure) return { failure, skipped };
   }
   return { failure: null, skipped };

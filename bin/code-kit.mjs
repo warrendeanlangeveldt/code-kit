@@ -69,6 +69,16 @@
 // --config <file> reads a draft (.claude/code-kit.draft.json) instead of .claude/code-kit.json.
 import { tools, caller } from '../hooks/lib/adapters/agents.mjs';
 import { boardState, boardText } from '../hooks/lib/board.mjs';
+import { enforcing } from '../hooks/lib/productconfig.mjs';
+import { impact, productModel, changedPaths } from '../hooks/lib/product.mjs';
+import { reviewBase, epicScope, validateGroup } from '../hooks/lib/epics.mjs';
+import {
+  evidence,
+  validationView,
+  validateEpic,
+  acceptProof,
+  epicDecisions,
+} from '../hooks/lib/epicproof.mjs';
 import { leadStep } from '../hooks/lib/lead-engine.mjs';
 import { checkpoint, leadBrief, leadText } from '../hooks/lib/lead.mjs';
 import { runLane, liveRun } from '../hooks/lib/run.mjs';
@@ -189,6 +199,7 @@ import {
   readRequirements,
   readSpecs,
   readStories,
+  storyBranch,
   specCheckRows,
 } from '../hooks/lib/plan.mjs';
 import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
@@ -805,6 +816,12 @@ const VERIFY_GROUPS = {
 // with no delegation needed. The hooks refuse --person from every agent.
 /** The config committed on `ref`, or null when it has none yet; an invalid one stops here. */
 function configAt(ref) {
+  // A custom CLI config cannot opt out of the protected project's acceptance policy.
+  if (file !== CONFIG_FILE) {
+    const protectedRules = committedConfig('.', ref, CONFIG_FILE);
+    if (protectedRules.error) die(protectedRules.error);
+    if (enforcing(protectedRules.config)) return protectedRules.config;
+  }
   const { config, error } = committedConfig('.', ref, file);
   if (error) die(error);
   return config ?? null;
@@ -1005,15 +1022,25 @@ function merge(branch) {
  * commit, and refuses if the branch has moved on from it. Returns { into, message }; throws a
  * MergeStop when nothing was merged.
  */
-function mergeOne(branch, config, byPerson, commit = null, partners = []) {
+function mergeOne(branch, config, byPerson, commit = null, partners = [], validateOnly = false) {
   const refuse = (message) => {
     throw new MergeStop('refused', message);
   };
   const into = intoName ?? config.branches.protected[0];
   // Whether the lead may merge, and which branches are protected, are the target's rules.
   // A person may make the first merge, under the rules it brings; the lead may not.
-  const target = configAt(into) ?? (byPerson ? config : refuse(firstMerge(into, branch)));
-  if (!byPerson && !target.approvals.delegate?.merge)
+  const pinned = branchTip(into);
+  const target = configAt(pinned ?? into) ?? (byPerson ? config : refuse(firstMerge(into, branch)));
+  const governed = enforcing(target);
+  if (governed) {
+    if (!commit)
+      refuse(
+        'Review and queue every branch of this capability. Use code-kit queue validate and queue merge.',
+      );
+    config = target;
+  } else if (validateOnly)
+    refuse('Set product.mode to enforce on the protected base before queue validation.');
+  if (!validateOnly && !byPerson && !target.approvals.delegate?.merge)
     refuse(
       `${into} doesn't delegate merges to the lead ("approvals.delegate.merge" isn't true in its ${file}). A person merges after review.`,
     );
@@ -1100,6 +1127,15 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
   };
   try {
     const tip = g(root, 'rev-parse', `refs/heads/${branch}`).trim();
+    const group = [{ branch, commit }, ...partners];
+    let scope;
+    if (governed) {
+      try {
+        scope = validateGroup(root, config, pinned, readQueue(root), group);
+      } catch (e) {
+        fail(e.message);
+      }
+    }
     if (commit && tip !== commit)
       fail(
         `Nothing was merged: ${branch} has moved on since its review passed (${commit.slice(0, 7)} → ${tip.slice(0, 7)}). Review it again, then queue it.`,
@@ -1127,7 +1163,7 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     }
     let fresh;
     try {
-      fresh = freshCheckout(root, into, {
+      fresh = freshCheckout(root, pinned ?? into, {
         merge: tip,
         installsFrom,
         prefix: 'code-kit-merge-',
@@ -1148,6 +1184,8 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     const members = partners
       .map((p) => ({ ...p, tip: g(root, 'rev-parse', `refs/heads/${p.branch}`).trim() }))
       .filter((m) => !contains(into, m.tip));
+    if (governed && (members.length !== partners.length || members.some((m) => m.tip !== m.commit)))
+      fail('A reviewed member moved. Refresh the queue before validation.');
     const mergeInto = (dir, ref) =>
       spawnSync(
         'git',
@@ -1179,6 +1217,7 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
         onBase ? null : [m.branch],
       );
     }
+    const assembled = g(verifyIn, 'rev-parse', 'HEAD').trim();
     // MQ-1: the checks run with installs that match the merged tree, and say whose they were.
     const installs = matchInstalls(verifyIn, installsFrom, { prepare: config.regression?.prepare });
     const installedWith = installs.command
@@ -1198,10 +1237,11 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     const lane = members.length ? null : laneOfBranch(branch, config);
     const { changed, found, skipped, unrun } = verifyBranch({
       root: verifyIn,
-      base: into,
+      base: pinned ?? into,
       config,
       lane,
       checks: true,
+      fixes: !members.length,
       branch,
     });
     // MQ-7: what the merged tree's checks found is the group's; what a member's own changes break is its.
@@ -1212,8 +1252,11 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     // it) isn't held to the partner's files. A partner built on this member already holds the member's
     // commits, so it's left out of the member's base, which would otherwise show no change at all.
     for (const b of members.length ? [{ branch, tip }, ...members] : []) {
-      // Only the lane paths are checked here, so it needs no installs.
-      const own = freshCheckout(root, into, { prefix: 'code-kit-merge-', installsFrom: null });
+      // Use the member's own changes for lane ownership and regression evidence.
+      const own = freshCheckout(root, pinned ?? into, {
+        prefix: 'code-kit-merge-',
+        installsFrom: null,
+      });
       temporary.push(own);
       const others = [{ branch, tip }, ...members].filter(
         (x) => x.branch !== b.branch && !contains(x.tip, b.tip),
@@ -1234,7 +1277,8 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
         config,
         lane: laneOfBranch(b.branch, config),
         checks: false,
-        fixes: false,
+        fixes: true,
+        ownersOnly: true,
         branch: b.branch,
       });
       for (const key of Object.keys(found)) {
@@ -1263,6 +1307,72 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
         problems[0].split('\n')[0],
         members.length && !groupWide ? [...faulty] : null,
       );
+    const unchanged = () => {
+      if (
+        branchTip(into) !== pinned ||
+        [{ branch, tip }, ...members].some((m) => branchTip(m.branch) !== m.tip)
+      )
+        fail(
+          'The protected base or a reviewed tip changed during validation. Refresh the queue and revalidate.',
+        );
+      if (governed) {
+        const entries = readQueue(root);
+        const next = nextToMerge(
+          epicScope(root, config, pinned, entries).entries,
+          driftNow(
+            config,
+            group.map((m) => m.branch),
+            { fresh: true },
+          ).holds,
+          heldBranches(root, config),
+        );
+        if (
+          queuePause(root) ||
+          !next.head ||
+          JSON.stringify([next.head, ...next.partners].map((e) => [e.branch, e.commit])) !==
+            JSON.stringify(group.map((e) => [e.branch, e.commit]))
+        )
+          fail('The reviewed group or its holds changed. Check the queue again.');
+        if (
+          g(verifyIn, 'rev-parse', 'HEAD').trim() !== assembled ||
+          g(verifyIn, 'diff', '--name-only', 'HEAD', '--').trim()
+        )
+          fail(
+            'A check changed the integrated checkout. Keep tracked inputs unchanged and revalidate.',
+          );
+      }
+    };
+    unchanged();
+    if (governed) {
+      let report;
+      try {
+        report = validateEpic({
+          root,
+          dir: verifyIn,
+          config,
+          base: pinned,
+          group,
+          ...scope,
+          paths: changed,
+        });
+      } catch (e) {
+        fail('Epic validation stopped. ' + e.message);
+      }
+      unchanged();
+      const message =
+        report.id +
+        ' ' +
+        report.coverage.passed +
+        '/' +
+        report.coverage.total +
+        ' obligations. ' +
+        report.reason +
+        ' Inspect code-kit epic ' +
+        report.id +
+        ' --json.';
+      if (report.action !== 'merge') fail(message);
+      if (validateOnly) return { into, message };
+    }
     const mergeIn = checkedOut(into) ?? worktree(into, false);
     // Checked again now the verify is done: only changes to what the merge changes stop it.
     const blocking = inTheWay(mergeIn, [tip, ...members.map((m) => m.tip)]);
@@ -1271,35 +1381,64 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     const together = members.length
       ? ` together with ${members.map((m) => m.branch).join(', ')} (MQ-7)`
       : '';
-    for (const b of [{ branch, tip, commit }, ...members]) {
+    unchanged();
+    if (governed) {
+      // One ref advance, exactly the tested tree. Keep every reviewed tip as a parent.
+      const message =
+        group.map((m) => 'Merge ' + m.branch + ' into ' + into).join('\n') +
+        '\n\nVerified with code-kit verify and epic validation at ' +
+        pinned +
+        '.';
+      const landed = g(
+        root,
+        'commit-tree',
+        assembled + '^{tree}',
+        '-p',
+        pinned,
+        ...group.flatMap((m) => ['-p', m.commit]),
+        '-m',
+        message,
+      ).trim();
+      unchanged();
+      if (g(mergeIn, 'symbolic-ref', 'HEAD').trim() !== 'refs/heads/' + into)
+        fail('The base checkout switched branches. Revalidate.');
       try {
-        g(
-          mergeIn,
-          ...evidenceMergeOptions(mergeIn, b.tip),
-          'merge',
-          '--no-ff',
-          '-m',
-          `Merge ${b.branch} into ${into}`,
-          '-m',
-          `Verified with code-kit verify (${changed.length} file(s)${lane ? `, held to ${heldTo(lane)}` : ''}) at ${b.tip.slice(0, 7)}${b.commit ? ', the commit the review passed,' : ''}${together && b.branch === branch ? together : ''} and merged ${byPerson ? 'by the person, from the code-kit pane' : 'by the lead within the delegated rules'}.${skipped.length ? ` ${notRun(skipped)}` : ''}`,
-          b.tip,
-        );
-      } catch (e) {
-        try {
-          g(mergeIn, 'merge', '--abort');
-        } catch {
-          // nothing to abort
-        }
-        // A group's earlier members stay merged only if the whole group lands: undo them.
-        if (b.branch !== branch) g(mergeIn, 'reset', '--hard', before);
+        g(mergeIn, 'merge', '--ff-only', '--quiet', landed);
+      } catch {
         fail(
-          `Nothing was merged: ${b.branch} doesn't merge cleanly into ${into}. Merge ${into} into ${b.branch} and resolve it there, then merge again.\n${String(e.stderr ?? e.message).trim()}`,
-          'conflict',
-          null,
-          [b.branch],
+          'The base could not fast-forward to the tested candidate. Check the checkout and revalidate.',
         );
       }
-    }
+    } else
+      for (const b of [{ branch, tip, commit }, ...members]) {
+        try {
+          g(
+            mergeIn,
+            ...evidenceMergeOptions(mergeIn, b.tip),
+            'merge',
+            '--no-ff',
+            '-m',
+            `Merge ${b.branch} into ${into}`,
+            '-m',
+            `Verified with code-kit verify (${changed.length} file(s)${lane ? `, held to ${heldTo(lane)}` : ''}) at ${b.tip.slice(0, 7)}${b.commit ? ', the commit the review passed,' : ''}${together && b.branch === branch ? together : ''} and merged ${byPerson ? 'by the person, from the code-kit pane' : 'by the lead within the delegated rules'}.${skipped.length ? ` ${notRun(skipped)}` : ''}`,
+            b.tip,
+          );
+        } catch (e) {
+          try {
+            g(mergeIn, 'merge', '--abort');
+          } catch {
+            // nothing to abort
+          }
+          // A group's earlier members stay merged only if the whole group lands: undo them.
+          if (b.branch !== branch) g(mergeIn, 'reset', '--hard', before);
+          fail(
+            `Nothing was merged: ${b.branch} doesn't merge cleanly into ${into}. Merge ${into} into ${b.branch} and resolve it there, then merge again.\n${String(e.stderr ?? e.message).trim()}`,
+            'conflict',
+            null,
+            [b.branch],
+          );
+        }
+      }
     // The branches are in the base now, so the queue says so at once: releasing the claims and taking
     // away the worktrees below can take minutes (a team provider that's slow to answer, big installs),
     // and a run stopped meanwhile would leave merged branches waiting.
@@ -1375,6 +1514,23 @@ function queue() {
   const root = mainCheckout(resolve('.'));
   const into = intoName ?? config.branches.protected[0];
   const [sub, branch] = rest;
+  const policy = configAt(into) ?? config;
+  if (sub === 'accept') {
+    if (!flag('--person') || !enforcing(policy) || rest.length !== 4)
+      die(
+        'Use queue accept <epic> <challenge> <signature> --person with the assigned reviewer’s signature.',
+      );
+    if (takeMergeLock(root)) die('Validation is running. Wait for its current result.');
+    try {
+      out('Recorded acceptance by ' + acceptProof(root, policy, branch, rest[2], rest[3]) + '.');
+    } catch (e) {
+      process.stderr.write(e.message + '\n');
+      process.exitCode = 1;
+    } finally {
+      releaseMergeLock(root);
+    }
+    return;
+  }
   // MQ-8: the lead pauses the whole queue on purpose, with why; branches are still queued meanwhile.
   if (sub === 'pause') {
     if (!reason?.trim())
@@ -1412,8 +1568,45 @@ function queue() {
     } catch {
       die(`There is no branch ${branch}.`);
     }
+    // Only verified providers may unblock dependent work. An ordinary queue entry
+    // or a story status alone is insufficient for provisional use.
+    let provisional = null;
+    if (enforcing(policy)) {
+      const pinned = branchTip(into);
+      const { stories } = epicScope(root, policy, pinned, readQueue(root));
+      const s = stories.find((s) => storyBranch(s) === branch);
+      if (
+        s?.epic &&
+        stories.some((other) => other.epic === s.epic && other.dependsOn.includes(s.id))
+      ) {
+        const reviewed = freshCheckout(root, commit, { prefix: 'code-kit-handoff-' });
+        let problem;
+        try {
+          const installs = matchInstalls(reviewed.dir, root, {
+            prepare: policy.regression?.prepare,
+          });
+          if (installs.failed) throw Error('Prepare the reviewed checkout before handoff.');
+          const held = verifyBranch({
+            root: reviewed.dir,
+            base: reviewBase(reviewed.dir, pinned, branch, policy),
+            config: policy,
+            lane: laneOfBranch(branch, policy),
+            branch,
+          });
+          problem = Object.values(held.found).flat().join('\n');
+          if (branchTip(into) !== pinned || branchTip(branch) !== commit)
+            problem = 'The handoff changed during verification. Review again.';
+        } catch (e) {
+          problem = e.message;
+        } finally {
+          reviewed.remove();
+        }
+        if (problem) die('Provisional handoff failed. ' + problem);
+        provisional = { base: pinned, epic: s.epic, story: s.id };
+      }
+    }
     // The commit the review passed: the queue merges exactly it, and a branch that moves is reviewed again.
-    const added = enqueue(root, branch, commit);
+    const added = enqueue(root, branch, commit, Date.now(), provisional);
     // MQ-7: branches that only land together.
     const partnersGiven = withsGiven
       .flatMap((w) => w.split(/[\s,]+/))
@@ -1435,9 +1628,11 @@ function queue() {
     );
   }
   if (sub === 'rules') return rulesOntoBase(root, config);
-  if (sub === 'merge') {
-    const byPerson = mergeMode();
+  if (sub === 'merge' || sub === 'validate') {
+    const validateOnly = sub === 'validate';
+    const byPerson = validateOnly ? false : mergeMode();
     const paused = queuePause(root);
+    if (validateOnly && paused) die('Validation is paused with the queue. Resume it first.');
     if (paused)
       return out(
         `The merge queue is paused (${paused.reason}, since ${paused.at.slice(0, 16).replace('T', ' ')}): nothing was merged. code-kit queue resume lets it merge again.`,
@@ -1454,12 +1649,14 @@ function queue() {
     const settledWords = already.length
       ? `${already.map((e) => e.branch).join(', ')} ${already.length === 1 ? 'was' : 'were'} already merged into ${into}, so ${already.length === 1 ? 'it leaves' : 'they leave'} the queue as merged. `
       : '';
-    const entries = readQueue(root);
+    const { entries } = epicScope(root, policy, into, readQueue(root));
+    if (validateOnly && !waiting(entries).length)
+      die('Queue the reviewed delivery before validation. The merge queue is empty.');
     if (!waiting(entries).length) return out(`${settledWords}The merge queue is empty.`);
     // MQ-7: the first branch that can merge: one queued with partners waits until they're queued too.
     // HUBR-9: and one the team provider's drift findings hold waits until they clear.
     const drift = driftNow(
-      config,
+      enforcing(policy) ? policy : config,
       waiting(entries).map((e) => e.branch),
       { fresh: true },
     );
@@ -1483,6 +1680,7 @@ function queue() {
         (h) =>
           `${h.branch} merges together with ${h.missing.join(', ')}, which ${h.missing.length === 1 ? "isn't" : "aren't"} queued yet`,
       );
+      if (validateOnly) die('The epic is incomplete. ' + [...waits, ...holding].join('. '));
       return out(
         `${settledWords}Nothing can merge yet${waits.length ? `: ${waits.join('; ')}.` : '.'}${holding.length ? ` ${holding.join(' ')}` : ''}`,
       );
@@ -1525,7 +1723,9 @@ function queue() {
         byPerson,
         head.commit ?? null,
         partners.map((p) => ({ branch: p.branch, commit: p.commit ?? null })),
+        validateOnly,
       );
+      if (validateOnly) return out(message);
       for (const m of group) settle(root, m.branch, 'merged');
       const published = publishAfter(config, byPerson);
       const left = waiting(readQueue(root));
@@ -1576,7 +1776,7 @@ function queue() {
     die(
       'code-kit queue [--json] | queue add <branch> [--with <branch>,…] | queue drop <branch> | queue rules | queue merge --delegated|--person | queue pause --reason "…" | queue resume',
     );
-  const entries = readQueue(root);
+  const { entries } = epicScope(root, policy, into, readQueue(root));
   const left = waiting(entries);
   const paused = queuePause(root);
   const deferredBy = heldBranches(root, config);
@@ -2010,7 +2210,13 @@ function readCommand(forBoard = false) {
         stream,
         projectWide,
       });
-      return { step: st.step, why: st.why, args: st.args ?? null, attention: st.attention ?? [] };
+      return {
+        step: st.step,
+        why: st.why,
+        args: st.args ?? null,
+        attention: st.attention ?? [],
+        ...(st.epics ? { epics: st.epics } : {}),
+      };
     };
     const lead = (stream) => {
       const l = leadSession(root, now, stream);
@@ -2581,7 +2787,7 @@ function verify() {
   const lane = laneOfBranch(branch, config);
   const { changed, found, skipped, evidenceUnchecked, previewNote } = verifyBranch({
     root: resolve('.'),
-    base: from,
+    base: reviewBase(resolve('.'), from, branch, config),
     config,
     lane,
     checks: !flag('--no-checks'),
@@ -2682,12 +2888,24 @@ function status() {
     problems,
     drift,
   } = buildStatus('.', config, from, tracked());
+  let product;
+  if (config.product && !config.product.map) {
+    try {
+      const model = productModel('.', config);
+      const report = impact('.', config, model, { all: true });
+      product = { features: report.proposals, obligations: report.obligations, gaps: report.gaps };
+      problems.push(...report.gaps);
+    } catch (e) {
+      problems.push(e.message);
+    }
+  }
 
   if (flag('--json')) {
     out(
       JSON.stringify(
         {
           base: from,
+          ...(product ? { product } : {}),
           stories,
           slices: slicesOf(stories),
           requirements: byRequirement,
@@ -5090,7 +5308,128 @@ function skillCommand() {
     die(e.message);
   }
 }
+function impactCommand() {
+  const { config } = load();
+  if (!config.product) die('Set product.mode to preview and choose sources or map in the config.');
+  let root = resolve('.');
+  const from = findBase(config, false);
+  let prior, selected;
+  try {
+    if (branchName) {
+      if (!branchTip(branchName)) throw Error('Choose a local branch to inspect.');
+      selected = freshCheckout(root, branchTip(branchName), {
+        prefix: 'code-kit-branch-impact-',
+        installsFrom: null,
+      });
+      root = selected.dir;
+    }
+    const model = productModel(root, config);
+    const stories = storyGiven ? model.stories.filter((s) => s.id === storyGiven) : [];
+    if (storyGiven && !stories.length) throw Error('Choose a story from ' + config.docs.plan + '.');
+    const paths = flag('--for') ? rest : from ? changedPaths(root, from) : [];
+    let previous = null;
+    const target = from && configAt(from);
+    if (target?.product && paths.length && !flag('--for')) {
+      prior = freshCheckout(root, from, { prefix: 'code-kit-impact-', installsFrom: null });
+      previous = { root: prior.dir, model: productModel(prior.dir, target) };
+    }
+    const report = impact(root, config, model, {
+      paths,
+      stories,
+      previous,
+      all: flag('--all') || (!paths.length && !stories.length),
+    });
+    if (flag('--json')) return out(JSON.stringify(report, null, 2));
+    for (const p of report.proposals)
+      out(
+        p.feature + ' (' + p.owner + ') ' + p.outcome + ' ' + p.stories.map((s) => s.id).join(', '),
+      );
+    for (const o of report.obligations)
+      out(
+        '  ' +
+          o.id +
+          ' ' +
+          o.expect +
+          ' → ' +
+          o.proof +
+          ' (' +
+          (o.check ?? o.reviewer ?? 'unbound') +
+          ')',
+      );
+    for (const c of report.checks) out(c.phase + ' check ' + c.id);
+    if (report.unmapped.length)
+      out('Expanded to every feature for ' + report.unmapped.join(', ') + '.');
+    if (report.drift.length) out('Changed definitions ' + report.drift.join(', ') + '.');
+    for (const gap of report.gaps) out(gap);
+  } catch (e) {
+    process.stderr.write(e.message + '\n');
+    process.exitCode = 1;
+  } finally {
+    prior?.remove();
+    selected?.remove();
+  }
+}
+
+function epicCommand() {
+  const root = mainCheckout(resolve('.'));
+  const [id] = rest;
+  if (!id) die('Use code-kit epic <id> [--json] to read an integrated result.');
+  const record = evidence(root, id);
+  const { config } = load();
+  const into = intoName ?? config.branches.protected[0];
+  if (!record) {
+    if (!config.product) die('Preview or adopt product contracts before planning an epic.');
+    const { stories } = buildStatus('.', config, into, tracked());
+    const planned = epicDecisions(root, config, stories, readQueue(root), into).find(
+      (e) => e.id === id,
+    );
+    if (!planned) die('Choose an active Epic from ' + config.docs.plan + '.');
+    if (flag('--json')) return out(JSON.stringify(planned, null, 2));
+    out(id + ' ' + planned.action + '. ' + planned.reason);
+    for (const o of planned.obligations)
+      out(o.id + ' ' + o.proof + ' → ' + (o.check ?? o.reviewer ?? 'unbound'));
+    for (const check of planned.checks) out(check.phase + ' check ' + check.id);
+    return;
+  }
+  const view = validationView(record);
+  const landed =
+    branchTip(into) &&
+    record.tips.every(
+      (t) =>
+        spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', t.commit, into]).status === 0,
+    );
+  if (landed && view.action === 'merge') {
+    view.action = 'integrated';
+    view.reason =
+      'The protected base contains all reviewed commits. This record describes the validated candidate.';
+  } else if (
+    branchTip(into) !== record.base ||
+    record.tips.some((t) => branchTip(t.branch) !== t.commit)
+  ) {
+    view.action = 'reassess';
+    view.reason =
+      'The base or a reviewed tip changed. Recalculate impact before relying on these results.';
+  }
+  if (flag('--json')) return out(JSON.stringify({ ...view, runs: record.runs }, null, 2));
+  out(id + ' ' + view.coverage.passed + '/' + view.coverage.total + ' obligations. ' + view.reason);
+  for (const r of view.results)
+    out(r.check + ' ' + r.where + ' ' + r.outcome + ' ' + (r.reason ?? ''));
+  for (const d of view.decisions) out(d.reviewer + ' ' + (d.signature ? 'accepted' : d.challenge));
+  out(
+    view.metrics.executions +
+      ' executions, ' +
+      view.metrics.reused +
+      ' avoided, ' +
+      view.metrics.executionMs +
+      ' ms executing, ' +
+      view.metrics.elapsedMs +
+      ' ms elapsed.',
+  );
+}
+
 const commands = {
+  impact: impactCommand,
+  epic: epicCommand,
   skill: skillCommand,
   lead: leadCommand,
   run: runCommand,
@@ -5187,7 +5526,8 @@ function usage() {
       '              | cost [--json]\n' +
       '              | cloud [--json] | cloud up | cloud signin | cloud open | cloud console | cloud stop | cloud down [--discard] | cloud workflow [--write]\n' +
       '              | hold <id> [--minutes N] | hold <id> --answer approved|refused\n' +
-      '              | queue [--json] | queue add|drop <branch> | queue rules | queue merge --delegated|--person\n' +
+      '              | impact [--story <id>] [--for <paths>...] [--json] | epic <id> [--json]\n' +
+      '              | queue [--json] | queue add|drop <branch> | queue rules | queue validate | queue accept <id> <challenge> <signature> --person | queue merge --delegated|--person\n' +
       '              | queue pause --reason "…" | queue resume\n' +
       '              | defer <story>... --reason "…" [--until <date|ISO time>] | defer release <story>... | defer [--json]\n' +
       '              | loop [--json] | loop pause|resume | loop lead|release --session id [--take]\n' +

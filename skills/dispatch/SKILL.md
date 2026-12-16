@@ -25,6 +25,8 @@ If the project has no `docs.plan`, or the plan has no stories in the `### ST-n` 
 
 ## 2. Check each story before it goes
 
+For a product with feature contracts, read `code-kit impact --story ST-n --json` before editing. Include the approved scenarios, affected consumers, required selectors and owner in the brief. A same-epic dependency may be provisional. Read its exact reviewed commit in `status --json` and use `code-kit run` to prepare the lane with that dependency. If the provider changes, refresh the review first. Keep other epics waiting for integration.
+
 For every story you're about to dispatch, read in full:
 
 - the story in the plan;

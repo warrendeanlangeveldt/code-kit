@@ -598,3 +598,51 @@ Translate the existing plugin sources and install the project skills with the ma
 **Status:** done
 
 Project progress, decisions, lanes, queue and log through the shared panel code. Support a single read, a stream view and continuous refresh.
+
+## Milestone 13. Keep product behaviour under contract
+
+### ST-58 Define the product before planning work
+
+**Lane:** lead
+**Requirements:** MODEL-1, MODEL-2
+**Depends on:** ST-57
+**Size:** large
+**Slice:** Product contracts
+**Status:** done
+
+Read native and mapped manifests. Trace owners, approved scenarios, shared contracts and obligations from a proposed change to every affected feature.
+
+### ST-59 Bind proof and keep story work focused
+
+**Lane:** lead
+**Requirements:** MODEL-3, EPIC-1, EPIC-2
+**Depends on:** ST-58
+**Size:** large
+**Slice:** Focused handoff
+**Status:** done
+
+Carry stable epic and scenario IDs in the plan. Enforce ownership and targeted regression proof before a provisional handoff.
+
+## Milestone 14. Accept the integrated outcome
+
+### ST-60 Verify and land the reviewed candidate
+
+**Lane:** lead
+**Requirements:** EPIC-3, EPIC-4
+**Depends on:** ST-59
+**Size:** large
+**Slice:** Integrated evidence
+**Status:** done
+
+Gate grouped merges on complete, attributable evidence. Reuse matching successful work across reviews and recover interrupted checks.
+
+### ST-61 Show the next decision
+
+**Lane:** lead
+**Requirements:** EPIC-5
+**Depends on:** ST-60
+**Size:** medium
+**Slice:** Lead and board
+**Status:** done
+
+Show the affected scenarios, coverage, remaining decisions and repeat reasons from the same record in the scheduler and terminal board.
