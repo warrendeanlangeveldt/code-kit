@@ -8,10 +8,25 @@
     "owner": "lead",
     "status": "proposed",
     "outcome": "Move a project without losing evidence or other worktrees.",
-    "requirements": ["DIR-4", "DIR-7", "MIG-1", "MIG-2", "MIG-3", "MIG-5", "MIG-6", "MIG-9"],
+    "requirements": [
+      "DIR-4",
+      "DIR-7",
+      "MIG-1",
+      "MIG-2",
+      "MIG-3",
+      "MIG-5",
+      "MIG-6",
+      "MIG-9",
+      "MIG-10"
+    ],
     "through": ["record.move"],
     "files": ["test/phase-one.mjs", "docs/specs/36-*.md", "docs/specs/37-*.md"],
     "scenarios": [
+      {
+        "id": "preflight",
+        "expect": "Find dependencies on old paths, undeclared destinations and ignored agent files before either migration writes a journal.",
+        "proof": ["record.preflight"]
+      },
       {
         "id": "worktrees",
         "expect": "Keep ordinary checkouts and flag conflicting lane state.",

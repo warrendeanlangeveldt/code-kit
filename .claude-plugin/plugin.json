@@ -1,6 +1,6 @@
 {
   "name": "code-kit",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "Coordinate Claude Code and Codex on one project with shared rules, feature contracts, focused story checks and integrated epic validation.",
   "author": {
     "name": "Warren Langeveldt"

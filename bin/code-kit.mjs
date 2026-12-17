@@ -5270,6 +5270,8 @@ async function migrateCommand() {
       out(result.message);
       for (const step of result.steps) out((step.done ? 'Done  ' : '      ') + step.description);
       for (const item of result.carry ?? []) out('Keep: ' + item);
+      for (const finding of result.preflight ?? [])
+        if (!finding.blocking) out('Review. ' + finding.message);
       for (const why of result.problems) out('Blocked. ' + why);
       if (result.commit) out('Committed ' + result.commit);
     }

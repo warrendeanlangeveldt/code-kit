@@ -83,6 +83,123 @@ function project(name) {
 }
 try {
   {
+    const { cwd, put, git, file, kit, invoke } = project('migration preflight');
+    const config = JSON.parse(fixture);
+    const old = '.claude/code-kit.json',
+      current = '.code-kit/config.json';
+    const workflow = '.github/workflows/check.yml';
+    const structure = 'architecture/structure.yaml';
+    const support = "support:\n  - '.claude/**'\n  - CLAUDE.md\n  - '.*'\n";
+    const script = 'scripts/check path.py';
+    const writeConfig = () => put(old, JSON.stringify(config));
+    const commit = () => {
+      git('add', '-A');
+      git('commit', '-qm', 'Update migration inputs');
+    };
+    const preview = (...args) => JSON.parse(kit('migrate', ...args, '--json'));
+    const check = { name: 'CI files', files: [old], run: ['touch should-never-run'] };
+    config.checks.push(check);
+    writeConfig();
+    put('.gitignore', '/.agents/\n/.codex/\n/AGENTS.md\n');
+    put(structure, support);
+    put(script, '# ".code-kit/config.json"\nCONFIG = ROOT / ".claude" / "code-kit.json"\n');
+    put(
+      'tools/read.mjs',
+      "/* .code-kit/config.json */\nreadFileSync(join(root,'.claude/code-kit.json'))\n",
+    );
+    put(workflow, '# Config read\nrun: cat .claude/code-kit.json\n');
+    put('README.md', 'Use .claude/code-kit.json until migration.');
+    put('comment.js', '// read .claude/code-kit.json\n/* old: .claude/state/reports/*.md */\n');
+    put('data.bin', '\0.claude/code-kit.json');
+    put('unrelated.ts', 'const name = ".claude/code-kit.json.old";');
+    put('.claude/state/spec-check/web_st-1.md', 'evidence');
+    git('add', '-f', '.claude/state/spec-check/web_st-1.md');
+    commit();
+    const head = git('rev-parse', 'HEAD');
+    const checkBlocked = (args) => {
+      const r = preview(...args);
+      const failed = JSON.parse(invoke([cli, 'migrate', ...args, '--apply', '--json'], '', cwd, 1));
+      assert.deepEqual(failed.problems, r.problems);
+      assert.deepEqual(failed.preflight, r.preflight);
+      assert.equal(git('rev-parse', 'HEAD'), head);
+      assert.equal(git('status', '--porcelain'), '');
+      assert.equal(existsSync(file('.code-kit')), false);
+      assert.equal(existsSync(file('should-never-run')), false);
+      return r.preflight;
+    };
+    const findings = checkBlocked([]);
+    assert.deepEqual(checkBlocked(['--paused']), findings);
+    assert.ok(findings.every((i) => i.blocking));
+    const ignored = findings.filter((i) => i.kind === 'ignored');
+    assert.deepEqual(ignored.map((i) => i.line).sort(), [1, 2, 3]);
+    const paths = ignored.flatMap((i) => i.paths);
+    for (const path of [
+      'AGENTS.md',
+      '.codex/hooks.json',
+      '.agents/skills/code-kit-contract-design/SKILL.md',
+    ])
+      assert.ok(paths.includes(path), path);
+    const place = findings.find((i) => i.kind === 'placement');
+    assert.equal(place.file, structure);
+    for (const path of [current, '.code-kit/state/spec-check/web_st-1.md', ...paths])
+      assert.ok(place.paths.includes(path), path);
+    assert.ok(!place.paths.includes(old));
+    const reads = findings.filter((i) => i.kind === 'legacy-path');
+    assert.deepEqual(
+      reads.map((i) => i.file).sort(),
+      [script, old, workflow, 'tools/read.mjs'].sort(),
+    );
+    assert.equal(reads.find((i) => i.file === script).line, 2);
+    assert.match(
+      kit('migrate'),
+      /Blocked\. scripts\/check path\.py .*line 2.*\.code-kit\/config\.json/,
+    );
+    // A fix that is only in the paused checkout would not protect the move's commit.
+    put(script, 'CONFIG = ROOT / ".code-kit" / "config.json"\n');
+    assert.ok(preview('--paused').preflight.some((i) => i.file === script));
+    put(
+      script,
+      'CONFIG = ROOT / ".code-kit" / "config.json"\nif not CONFIG.exists(): CONFIG = ROOT / ".claude" / "code-kit.json"\n',
+    );
+    put(
+      'tools/read.mjs',
+      "read(exists('.code-kit/config.json') ? '.code-kit/config.json' : '.claude/code-kit.json');",
+    );
+    put(workflow, 'run: cat .code-kit/config.json\n');
+    put('.gitignore', '/.codex/*\n!/.codex/hooks.json\n');
+    check.files.push(current);
+    writeConfig();
+    put(
+      structure,
+      support +
+        "  - '.code-kit/**'\n  - '.codex/hooks.json'\n  - '.agents/skills/code-kit-*/**'\n  - AGENTS.md\n",
+    );
+    commit();
+    put('scripts/exclusions.py', "HISTORY = ['.claude/state/']\n");
+    commit();
+    put('untracked.py', 'path = ".claude/code-kit.json"');
+    assert.deepEqual(preview().problems, []);
+    const advice = preview('--paused').preflight;
+    assert.equal(advice.length, 1);
+    assert.equal(advice[0].blocking, false);
+    assert.equal(advice[0].file, 'scripts/exclusions.py');
+    assert.match(kit('migrate'), /Review\. scripts\/exclusions\.py/);
+    // A machine-specific exclude introduced after preview must still stop apply.
+    put('.git/info/exclude', '/AGENTS.md\n');
+    assert.match(invoke([cli, 'migrate', '--apply'], '', cwd, 1), /ignores AGENTS\.md/);
+    assert.equal(existsSync(file('.code-kit')), false);
+    put('.git/info/exclude', '');
+    kit('migrate', '--apply');
+    kit('init');
+    assert.ok(existsSync(file(current)));
+    assert.ok(existsSync(file('AGENTS.md')));
+    assert.equal(existsSync(file('should-never-run')), false);
+    results.pass(
+      'preflight',
+      'MIG-10 catches project dependencies and ignored wiring before a regular or paused migration',
+    );
+  }
+  {
     const { file, put, git, kit } = project('ordinary-worktree');
     put('.claude/code-kit.json', fixture);
     put('.gitignore', '.claude/worktrees/\n');
@@ -207,7 +324,9 @@ try {
     assert.match(fail(), /tracked changes/);
     put('.claude/approval-log.jsonl', '{}\n');
     assert.match(invoke([cli, 'migrate', '--apply'], '', cwd, 1), /lead\/other/);
-    const preview = JSON.parse(kit('migrate', '--paused', '--json'));
+    const missingWriter = JSON.parse(kit('migrate', '--paused', '--json'));
+    assert.ok(missingWriter.problems.some((p) => p.includes('--with ' + writer)));
+    const preview = JSON.parse(kit('migrate', '--paused', '--with', writer, '--json'));
     assert.deepEqual(preview.problems, []);
     assert.ok(preview.carry.some((x) => x.includes('lead/other')));
     assert.ok(!existsSync(file('.code-kit')));

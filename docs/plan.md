@@ -685,3 +685,18 @@ Show the affected scenarios, coverage, remaining decisions and repeat reasons fr
 **Status:** done
 
 Show which checks run per story and per epic before activating new or existing projects. Keep lane instructions aligned with enforcement. Compare the same three reviews and grouped merge under both policies.
+
+## Milestone 15. Prepare existing projects for 1.0
+
+### ST-63 Detect dependencies on the old record before migration
+
+**Lane:** lead
+**Requirements:** MIG-1, MIG-10
+**Epic:** record-migration
+**Scenarios:** migration/preflight
+**Depends on:** ST-46, ST-49, ST-56
+**Size:** medium
+**Slice:** Migration preflight
+**Status:** done
+
+Report scripts and checks that depend on old paths, placement rules that reject the new record and ignore rules hiding agent files. Refuse an unsafe move before opening a journal.

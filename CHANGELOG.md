@@ -2,6 +2,11 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 1.0.0-rc.2 (2026-12-18)
+
+- Run `code-kit migrate` to find scripts, CI checks and file triggers that still depend on the old project record. The preview also shows where Git would ignore generated instructions and which paths the project’s placement rules would reject.
+- Regular and paused migrations check these dependencies again before moving any files. Use `--json` to see the affected paths, source files and rules. The preview leaves the project untouched.
+
 ## 1.0.0-rc.1 (2026-12-17)
 
 - Claude Code and Codex can take turns leading a project or stream. Hand over active work, pending decisions and checkpoints, then follow each lane on the live terminal board.

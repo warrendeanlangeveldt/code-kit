@@ -152,6 +152,16 @@ Every session in a project in the old layout, or in a clone whose local records 
 - Old branch tips stay intact. Verification refuses a merge which would restore legacy records. Git may relocate evidence only when the conflict is confined to identical evidence blobs and the resolved tree is unchanged.
 - The same command resumes an interrupted migration. A retry with a different mode fails.
 
+### MIG-10 Check the project before changing the record
+
+Both regular and paused previews inspect the committed scripts, workflows, check triggers and placement rules against the proposed record and generated instructions. Include the files installed by the next init even when the migration itself leaves those files for later. Read Git’s effective ignore rules. Do not execute project code or change the working tree, index or journal.
+
+**Acceptance**
+
+- Identify consumers of old literal and joined record paths, including the source file and line or check name. Allow callers supporting both layouts and account for explicitly selected evidence writers. Report ambiguous directory prefixes for review.
+- For a structure or placement manifest with a support list of globs, list the uncovered destinations. Identify each ignore rule hiding new shared files and the paths it hides. Existing tracked files stay tracked.
+- A new `--apply` recomputes the findings. A blocking finding stops it before the journal opens. A machine-readable preview distinguishes blockers from advice. Resumption, local catch-up and report repair retain their recovery rules.
+
 ## Open questions
 
 | Question | Owner | Blocks |

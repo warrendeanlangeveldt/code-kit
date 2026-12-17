@@ -26,6 +26,7 @@ import {
   maintain,
 } from './record.mjs';
 import { instructionsState, writeInstructions } from './instructions.mjs';
+import { migrationChecks } from './migration-checks.mjs';
 import { isNamedTest } from './testfiles.mjs';
 import { loadConfig } from './config.mjs';
 import { queueProblems, restoreQueue, laneReports } from './paused.mjs';
@@ -54,13 +55,18 @@ function changes(root) {
 }
 
 function git(root, ...args) {
+  return readGit(root, args).replace(/\n$/, '');
+}
+function readGit(root, args, { input, noMatch = false } = {}) {
   const result = spawnSync('git', ['--no-optional-locks', '-C', root, ...args], {
+    input,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   });
+  if (noMatch && result.status === 1 && !result.stderr) return '';
   if (result.status !== 0)
     throw Error(result.stderr?.trim() || result.error?.message || 'Git failed to ' + args[0]);
-  return result.stdout.replace(/\n$/, '');
+  return result.stdout;
 }
 function cleanLines(root, file) {
   const path = join(root, file);
@@ -845,7 +851,9 @@ export function migrate({
     throw Error('Resume with the original evidence tests or omit --with.');
   if (job.writers?.length && (!job.paused || job.local))
     throw Error('Use --with only on a paused migration of the tracked project.');
-  for (const file of job.writers ?? []) writerChange(root, job.head, config, file);
+  const rewritten = new Map();
+  for (const file of job.writers ?? [])
+    rewritten.set(file, writerChange(root, job.head, config, file).after);
   if ((job.paused ?? false) !== paused)
     throw Error(
       'Resume with the original migration options' +
@@ -886,9 +894,15 @@ export function migrate({
   const problems = finished
     ? []
     : blockers(root, session, job, state.moving, config, records, carry);
+  // Only a new tracked move needs project changes. Never strand a journal that
+  // already owns part of the move or prevent a second clone catching up.
+  const preflight =
+    !state.moving && !job.local ? migrationChecks(root, job, config, rewritten, readGit) : [];
+  for (const finding of preflight) if (finding.blocking) problems.push(finding.message);
   const result = {
     ...job,
     ...(job.paused ? { carry } : {}),
+    preflight,
     problems,
     message: state.moving
       ? 'Resume migration.'

@@ -9,7 +9,7 @@
       "name": "code-kit",
       "source": "./",
       "description": "Coordinate Claude Code and Codex on one project with shared rules, feature contracts, focused story checks and integrated epic validation.",
-      "version": "1.0.0-rc.1",
+      "version": "1.0.0-rc.2",
       "category": "development",
       "tags": ["guardrails", "architecture", "lanes", "layers", "spec-driven", "ci", "multi-agent"],
       "license": "MIT"

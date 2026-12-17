@@ -27,7 +27,11 @@
       {
         "id": "record.move",
         "kind": "action",
-        "files": ["hooks/lib/migrate.mjs", "hooks/lib/paused.mjs"],
+        "files": [
+          "hooks/lib/migrate.mjs",
+          "hooks/lib/migration-checks.mjs",
+          "hooks/lib/paused.mjs"
+        ],
         "uses": ["record.layout@1"]
       },
       {
