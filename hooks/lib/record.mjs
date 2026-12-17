@@ -1,5 +1,5 @@
 // Node's view of the record. The mod uses only the pure table and the CLI's selected paths.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { projectOf } from './adapters/claude.mjs';
 import { spawnSync } from 'node:child_process';
 import {
@@ -141,6 +141,39 @@ export function maintain(root) {
     const tmp = file + '.' + randomUUID() + '.tmp';
     writeFileSync(tmp, content, { flag: 'wx' });
     renameSync(tmp, file);
+  }
+}
+
+// Only init can activate the draft. Recognise its exact bytes during the
+// post-command audit, until this checkout advances or a different lead acts.
+function activation(root, session, file) {
+  const head = git(root, 'rev-parse', '--verify', 'HEAD');
+  if (!session || !lstatSync(file).isFile() || root !== recordRoot(root)) return null;
+  const hash = createHash('sha256').update(readFileSync(file)).digest('hex');
+  return JSON.stringify([root, session, head.status === 0 ? head.stdout.trim() : null, hash]);
+}
+const receipt = (root) => join(root, current.state, 'init.json');
+export function activateDraft(root, session) {
+  const draft = join(root, current.draft);
+  const proof = activation(root, session, draft);
+  if (proof) {
+    const tmp = receipt(root) + '.' + randomUUID() + '.tmp';
+    mkdirSync(join(root, current.state), { recursive: true });
+    writeFileSync(tmp, proof, { flag: 'wx' });
+    renameSync(tmp, receipt(root));
+  }
+  renameSync(draft, join(root, current.config));
+}
+export function activatedConfig(root, actor, rel) {
+  if (rel !== current.config || actor.kind !== 'lead' || actor.helper || !actor.session)
+    return false;
+  try {
+    return (
+      lstatSync(receipt(root)).isFile() &&
+      readFileSync(receipt(root), 'utf8') === activation(root, actor.session, join(root, rel))
+    );
+  } catch {
+    return false;
   }
 }
 

@@ -1,9 +1,115 @@
 // Stable groups are a projection of the protected plan on the existing merge queue.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { committedStories, storyBranch } from './plan.mjs';
-import { enforcing } from './productconfig.mjs';
+import { committedStories, readStories, storyBranch } from './plan.mjs';
+import { checkPhase, enforcing } from './productconfig.mjs';
+import { impact, productModel } from './product.mjs';
+import { isTestFile } from './testfiles.mjs';
+import { ciFindings, looksLikeTest } from './ci.mjs';
 import { waiting, readQueue } from './queue.mjs';
 import { freshCheckout } from './checkout.mjs';
+
+// Setup is a read. A draft can describe a mapper, but only an explicit impact
+// request may run it. Never infer approval or change a gate from a command name.
+export function validationPlan(root, config, files, base) {
+  const policy = config?.product;
+  const checks = (config?.checks ?? []).map((c) => ({
+    name: c.name,
+    id: c.id ?? null,
+    phase: checkPhase(config, c),
+    configured: c.phase ?? 'immediate',
+    candidate: !c.phase && c.run.some(looksLikeTest),
+    reuse: c.phase === 'epic' && c.fingerprint ? 'matching inputs' : null,
+    fresh: c.phase === 'epic' && !c.fingerprint ? (c.fresh ?? 'No fingerprint configured.') : null,
+  }));
+  const problems = [];
+  const plan = config?.docs?.plan ?? 'docs/plan.md';
+  const stories = readStories(root, plan);
+  const open = stories.filter(
+    (s) => !['done', 'dropped'].includes(s.status) && s.lane !== 'design',
+  );
+  const groups = Map.groupBy(
+    open.filter((s) => s.epic),
+    (s) => s.epic,
+  );
+  const epics = [...groups].map(([id, members]) => ({ id, stories: members.map((s) => s.id) }));
+  const unlinked = open.filter((s) => !s.epic || !s.scenarios?.length).map((s) => s.id);
+  if (unlinked.length) problems.push('Link open stories to an Epic and Scenarios in ' + plan + '.');
+  let obligations = null;
+  if (policy?.map) {
+    problems.push(
+      'Run code-kit impact --all --json with the reviewed mapper to check the bindings.',
+    );
+  } else if (policy) {
+    try {
+      const scope = impact(root, config, productModel(root, config), { all: true });
+      obligations = scope.obligations.length;
+      problems.push(...scope.gaps);
+    } catch (error) {
+      problems.push(error.message);
+    }
+  }
+  for (const s of open.filter((s) => s.fixes)) {
+    if (!checks.some((c) => c.configured === 'regression' && c.id === s.regression))
+      problems.push('Name a focused regression check for ' + s.id + ' with **Regression:**.');
+  }
+  const ci = ciFindings(root, base).filter((f) =>
+    ['every-merge', 'every-pr', 'code-kit-checks'].includes(f.kind),
+  );
+  return {
+    mode: policy?.mode ?? 'off',
+    base,
+    checks,
+    epics,
+    unlinked,
+    obligations,
+    problems,
+    ci,
+    testFiles: files.filter((f) => isTestFile(f, config)).length,
+  };
+}
+
+export function validationPlanText(plan) {
+  const lines = [
+    'Epic validation (' +
+      plan.mode +
+      ') on ' +
+      plan.base +
+      '. Found ' +
+      plan.testFiles +
+      ' test files and ' +
+      plan.epics.length +
+      ' open epics.',
+  ];
+  for (const c of plan.checks) {
+    const when =
+      c.phase === 'epic' ? 'Integrated epic' : c.phase === 'regression' ? 'Focused fix' : 'Story';
+    const timing =
+      c.configured !== c.phase
+        ? ' → ' + c.configured + ' after adoption'
+        : c.candidate
+          ? ' — review for epic validation'
+          : '';
+    const rerun = c.reuse
+      ? ' Reuse only on matching inputs.'
+      : c.fresh
+        ? ' Run fresh. ' + c.fresh
+        : '';
+    lines.push(when + ' · ' + c.name + timing + '.' + rerun);
+  }
+  for (const e of plan.epics) lines.push(e.id + ' · ' + e.stories.join(', '));
+  if (plan.unlinked.length) lines.push('Unlinked stories · ' + plan.unlinked.join(', '));
+  if (plan.obligations !== null)
+    lines.push(plan.obligations + ' proof obligations across all features.');
+  lines.push(...plan.problems);
+  for (const f of plan.ci)
+    lines.push('Review repeated CI work in ' + f.file + ' (' + f.kind + ').');
+  lines.push(
+    plan.mode === 'enforce'
+      ? 'Commit the reviewed plan and policy on the protected base. Run code-kit queue validate for the reviewed group.'
+      : 'Story checks stay in place. Plan focused checks per story and broad suites per epic. Review the model and bindings before enabling enforcement.',
+  );
+  return lines.join('\n');
+}
 
 export const revision = (root, ref) =>
   execFileSync('git', ['-C', root, 'rev-parse', '--verify', ref], { encoding: 'utf8' }).trim();

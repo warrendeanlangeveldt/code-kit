@@ -1,6 +1,6 @@
 // The project's checks (config.checks): each runs when files matching it changed. Shared by the stop
 // hook (before an agent finishes) and `code-kit verify` (in CI, for a branch's changes).
-import { enforcing } from './productconfig.mjs';
+import { checkPhase, enforcing } from './productconfig.mjs';
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -122,7 +122,7 @@ export function runChecks(config, changed, root, actor, { ownersOnly = false } =
     );
     if (!files.length) continue;
     // A deferred command still owns its files at every handoff.
-    const deferred = enforcing(config) && ['epic', 'regression'].includes(check.phase);
+    const deferred = checkPhase(config, check) !== 'immediate';
     const failure = runCheck(
       enforcing(config) ? { ...check, ifMissing: 'fail' } : check,
       files,

@@ -10,6 +10,8 @@ A story ends. The feature it changes keeps its identity, owner, observable behav
 
 ### MODEL-1 Describe a capability before scheduling it
 
+Spec design establishes the outcome and numbered requirements. The `contract-design` skill translates those requirements into observable behaviour. Capture the starting conditions, action, result and prohibited effects in each expectation. Use the same step independently for a new capability in an existing project. The manifest preserves that agreement across implementations. Epic validation consumes it.
+
 Use versioned JSON records, individually or in arrays. A project can supply the same records through its own read-only mapping command. Keep one source of truth. Keep generated links, health and execution history out of the definitions.
 
 ```json

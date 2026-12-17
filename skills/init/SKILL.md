@@ -21,6 +21,17 @@ The CLI is `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`, run from the project
 
 Say which one applies and why before you start.
 
+## Plan epic validation
+
+For a capability that needs behaviour defined, use the `contract-design` skill. When adopting a project, start with the capability being changed and its shared dependencies. Keep inferred behaviour unreviewed.
+
+Run `code-kit init --dry-run --json` before drafting. To inspect a live config when a draft already exists, pass its `--config` path. This reads the plan, test files, checks and CI. It does not run project commands. Treat suggested test commands as candidates to investigate. Check the project's scripts and CI logs for actual durations, overlap and coverage.
+
+- **New project.** Plan one epic per usable outcome by default. Keep cheap checks and fast suites at story level. Propose shared integration and end-to-end suites for epic validation where several stories would repeat them. Use the feature definitions from spec design and link each delivery story to its epic and scenarios.
+- **Existing project.** Show the current story checks and the ones that would move. Keep working tests, CI, the existing record layout and the project's source of truth. Map existing features if available. Start in preview, identify unlinked open stories and missing bindings, and leave current checks active until the person agrees to switch. Do not manufacture approval for inferred behaviour. A project without a plan or accepted scenarios can keep its existing checks.
+- **Draft the policy.** Set `product.mode` to `preview` and supply `product.sources` or the reviewed `product.map`. Leave immediate checks unchanged. Give each broad suite a stable `id`, `phase: "epic"`, one command and the `proofs` it reports in JSON. Bind shared proofs once. Supply a project fingerprint for safe reuse across processes, or `fresh` with a reason when equivalence is uncertain. Give a fix its own `phase: "regression"` command, exact assertion and `**Regression:**` link. Keep ownership, approvals and security gates.
+- **Show the decision.** Run `code-kit init --dry-run --config <draft> --json` and `code-kit impact --config <draft> --all --json` after reviewing any mapper. Show the person the immediate checks, focused fixes, broad suites, repeated CI work, unresolved links and conditions for reuse. Recommend enforcement only when the in-scope definitions, plan and bindings are ready. Add `product.mode: "enforce"` to the reviewed draft on agreement. Commit the accepted definitions and plan with the config on the protected base. Keep the agent's proving command focused on immediate work.
+
 ## 1. Read everything first
 
 1. **The docs, in full.** Every file under the docs path, not excerpts. Note where each of these is described:
@@ -220,6 +231,7 @@ Re-run whenever the build has moved on: new apps or packages, folders that moved
 3. **Show the difference:**
 
    ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" init --dry-run --config .code-kit/config.draft.json
    node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" diff --config .code-kit/config.draft.json
    node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" unowned --config .code-kit/config.draft.json
    ```

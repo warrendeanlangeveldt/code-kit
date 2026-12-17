@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { citedIds, specCheckRows } from './plan.mjs';
 import { globsOverlap } from './teamfacts.mjs';
 import { projectWorktrees } from './rules.mjs';
+import { checkPhase } from './productconfig.mjs';
 
 const jsonLines = (file) => {
   try {
@@ -78,6 +79,7 @@ export function laneFacts(root, config, log) {
     const paths = l.paths ?? [];
     const a = readAgent(root, l.agent);
     const runs = (config.checks ?? [])
+      .filter((c) => checkPhase(config, c) === 'immediate')
       .filter((c) => (c.files ?? []).some((f) => paths.some((p) => globsOverlap(f, p))))
       .flatMap((c) => c.run ?? []);
     return {

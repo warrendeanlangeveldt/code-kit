@@ -71,7 +71,13 @@ import { tools, caller } from '../hooks/lib/adapters/agents.mjs';
 import { boardState, boardText } from '../hooks/lib/board.mjs';
 import { enforcing } from '../hooks/lib/productconfig.mjs';
 import { impact, productModel, changedPaths } from '../hooks/lib/product.mjs';
-import { reviewBase, epicScope, validateGroup } from '../hooks/lib/epics.mjs';
+import {
+  reviewBase,
+  epicScope,
+  validateGroup,
+  validationPlan,
+  validationPlanText,
+} from '../hooks/lib/epics.mjs';
 import {
   evidence,
   validationView,
@@ -86,6 +92,7 @@ import { skillNames, skillText, skillResource } from '../hooks/lib/skills.mjs';
 import { routeHook } from '../hooks/lib/adapters/route.mjs';
 import {
   LAYOUTS,
+  activateDraft,
   recordStatus,
   maintain,
   record,
@@ -5161,6 +5168,28 @@ async function cloudCommand() {
 function initialise() {
   if (resolve('.') !== location.root) die('Run code-kit init in the main checkout.');
   const paths = location.layout === 'old' ? LAYOUTS.old : LAYOUTS.new;
+  if (flag('--dry-run')) {
+    const selected = option('--config') ?? (existsSync(paths.draft) ? paths.draft : paths.config);
+    const config = option('--config') || existsSync(selected) ? load(selected).config : null;
+    const base =
+      config?.branches.protected[0] ??
+      (spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() ||
+        'main');
+    const files = existsSync('.git') ? tracked() : [];
+    const plan = validationPlan(location.root, config, files, base);
+    plan.file = config ? selected : null;
+    plan.baseMode = committedConfig('.', base, paths.config).config?.product?.mode ?? 'off';
+    return out(
+      flag('--json')
+        ? JSON.stringify(plan, null, 2)
+        : 'Preview of ' +
+            (plan.file ?? 'a new configuration') +
+            '. Protected base mode is ' +
+            plan.baseMode +
+            '.\n' +
+            validationPlanText(plan),
+    );
+  }
   if (paths === LAYOUTS.new) maintain(location.root);
   const draft = paths.draft;
   if (existsSync(draft)) {
@@ -5168,11 +5197,17 @@ function initialise() {
     const reviewed = load(draft);
     if (paths === LAYOUTS.new)
       instructionsState(location.root, reviewed.config, { restore: true, tools: true });
-    renameSync(draft, paths.config);
+    if (paths === LAYOUTS.new) activateDraft(location.root, callerSession);
+    else renameSync(draft, paths.config);
   } else if (!existsSync(paths.config)) die('Prepare ' + draft + ' with /code-kit:init first.');
   const { config } = load(paths.config);
   const changed = writeInstructions(location.root, config, { restore: true });
   out('Using ' + paths.config + '. Updated ' + (changed.join(', ') || 'no instructions') + '.');
+  out(
+    'Epic validation is ' +
+      (config.product?.mode ?? 'off') +
+      '. Run code-kit init --dry-run to inspect story checks, broad suites and proof gaps.',
+  );
 }
 
 function saveReport() {
@@ -5493,7 +5528,7 @@ const commands = {
 };
 function usage() {
   die(
-    'Usage: code-kit board [--json] [--watch] [--stream <name>] | skill [name] [--tool <tool>] | skill resource <path> | lead [step] [--json] | lead checkpoint [--story ST-n] -- text | run ST-n --tool <tool> [--dry-run] | init | migrate [--paused | --story ST-n] [--with <evidence-test>] [--apply] [--json] | save-report spec-check|report | check | who <path>... | unowned | diff | baseline [--write] | graph [--depth N]\n' +
+    'Usage: code-kit board [--json] [--watch] [--stream <name>] | skill [name] [--tool <tool>] | skill resource <path> | lead [step] [--json] | lead checkpoint [--story ST-n] -- text | run ST-n --tool <tool> [--dry-run] | init [--dry-run [--config <file>] [--json]] | migrate [--paused | --story ST-n] [--with <evidence-test>] [--apply] [--json] | save-report spec-check|report | check | who <path>... | unowned | diff | baseline [--write] | graph [--depth N]\n' +
       '              | verify [--base ref] [--branch name] [--no-checks] | status [--base ref] [--json]\n' +
       '              | security [--base ref] [--branch name] [--json]\n' +
       '              | next [--base ref] [--json] | adapters | trace <path>... [--json]\n' +
@@ -5587,7 +5622,10 @@ if (command !== 'hook' && command !== 'migrate') {
     )
       die(location.message);
   } else {
-    if (location.layout === 'new' || (location.layout === 'none' && file === LAYOUTS.new.draft))
+    if (
+      !(command === 'init' && flag('--dry-run')) &&
+      (location.layout === 'new' || (location.layout === 'none' && file === LAYOUTS.new.draft))
+    )
       maintain(location.root);
     if (command === 'check' && location.message && !flag('--json'))
       process.stderr.write(location.message + '\n');

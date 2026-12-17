@@ -15,6 +15,8 @@ The CLI is `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`, run from the project
 
 ## 1. See what's ready
 
+When the protected project enforces epic validation, give each lane only its immediate checks and the focused proof for any fix. Include the epic ID and list the outstanding shared proofs for the lead. Keep broad commands out of the lane's handoff checklist. In preview the usual story checks still run.
+
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" status
 ```

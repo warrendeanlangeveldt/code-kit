@@ -26,7 +26,15 @@ Keep execution records separate from definitions. Identify the epic, stories, cr
 
 Show the remaining development, missing binding, focused failure, combined validation, human decision or permitted merge together with the affected IDs. Count obligations, outstanding work, total execution time, elapsed time and time to first complete evidence. Compare equivalent workloads by counting executions. Never infer a wall-clock saving by summing overlapping runs.
 
+### EPIC-6 Show the trade-off at setup and keep broad suites out of lane instructions
+
+During spec design, propose one group per usable outcome. In init show immediate checks, focused fix checks, shared suites, conditions for reuse, open story links, missing bindings and repeated CI work. A draft is a proposal. A dry run must leave the repository untouched and must never run a mapper, fingerprint or check. Existing projects and projects in preview retain their current checks. In enforcing projects both interactive and managed lane instructions leave the broad suites to the queue.
+
+Compare the same three reviews and grouped landing under both policies. Check the resulting application trees, count actual executions and measure elapsed time independently. Keep short suites immediate when grouping costs more than the repeats it removes.
+
 ## Evidence
+
+`node test/epic-timing.mjs` compares three story reviews and one grouped merge. Add `--with-units` to include Code-Kit's unit and record-read suites in each broad execution. The test checks execution counts and identical application trees. Elapsed time depends on the host.
 
 `test/product.mjs` exercises the CLI in real Git repositories and is part of `test/hooks.test.mjs`. Existing projects keep their normal behaviour until adoption.
 

@@ -1,5 +1,7 @@
 ## Continuing the project as lead
 
+{{if epicChecks}}Use epic validation for broad suites. Give each lane its immediate checks and focused tests. Queue reviewed tips by epic. Use `code-kit queue validate` for the complete group and `code-kit epic <id> --json` to review coverage, failures and reused results. The queue also validates at merge. Keep all required approvals.{{end}}
+
 Run `code-kit lead --json` before continuing. Only the active lead drives the plan. A working session keeps its own task. The person can send `code-kit lead` or `code-kit lead <stream>` as a message to switch leads. Never elect yourself. Managed lanes follow their assignment.
 
 - When you accept a goal and after each meaningful change, save a short checkpoint with `code-kit lead checkpoint --story ST-n -- "Goal, verified progress, remaining step"`. Omit the story for project work. Keep it under 301 characters and leave out secrets.

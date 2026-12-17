@@ -7,7 +7,7 @@
 
 # code-kit
 
-A Claude Code plugin that keeps AI coding agents inside a project's engineering rules. You write the rules once, per project, in `.code-kit/config.json`. The plugin's hooks check them on every file edit, shell command and finish, for the main session and every subagent. A rule Claude would otherwise only be _asked_ to follow becomes one a hook refuses to let it break, or, for shell commands, reports straight after for the agent to undo. `code-kit verify` runs the same rules on a branch, in review and in CI.
+Code-Kit helps engineers using Claude Code and Codex work on the same project without losing track of what must keep working. The project records its rules, who owns each change and how to prove it works. Hooks check changes during development. The CLI checks a branch in review and CI. Either tool can lead, and a team can hand over work without starting the project again.
 
 It has two parts. The core is the rules and their checks: who may write where, layers, protected files with an audit log, approvals, and proof before finishing. On top of it sits an optional workflow that carries work from idea to merged code: spec an idea into requirements, hand stories to lanes, review each branch against its requirements, and track the build against the spec. You can use the core without the workflow.
 
@@ -25,7 +25,13 @@ It has two parts. The core is the rules and their checks: who may write where, l
 
 ## Quick start
 
-You need Claude Code, Node 22 or later, and git. Then, in Claude Code:
+Use Git, Node 22 or later and either Claude Code or Codex. For a development build, install the CLI and plugin from the same reviewed checkout. An unpinned marketplace install follows the default branch. Check the version before relying on a registry install.
+
+**Trying 1.0 from a checkout.** In the Code-Kit checkout, run `npm pack` and install the resulting archive with `npm install --global <path-to-archive.tgz>`. Keep `code-kit` on your PATH. Run the remaining commands in the project you want to work on.
+
+**Codex.** Ask Codex to read `code-kit skill next --tool codex` and follow the returned instructions. In a new project, review the proposed configuration before activation. In an existing Code-Kit project, see [Moving an existing project](#moving-an-existing-project). After setup, review the generated project hooks in `/hooks` and the installed skills under `.agents/skills/`.
+
+**Claude Code.** For a local build, use `/plugin marketplace add <path-to-code-kit-checkout>` in place of the first command below. For the default branch, run these commands in Claude Code.
 
 ```text
 /plugin marketplace add warrendeanlangeveldt/code-kit
@@ -33,7 +39,7 @@ You need Claude Code, Node 22 or later, and git. Then, in Claude Code:
 /code-kit:next
 ```
 
-`/code-kit:next` works out where your project stands and takes you through the next step. A blank folder starts with speccing an idea; an existing codebase starts with drafting its rules. Nothing is enforced until you approve the rules it drafts. In a project without `.code-kit/config.json`, the plugin does nothing.
+`/code-kit:next` works out where your project stands and takes you through the next step. A blank folder starts with speccing an idea; an existing codebase starts with drafting its rules. Nothing is enforced until you approve the rules it drafts. A project with neither `.code-kit/config.json` nor `.claude/code-kit.json` has no active rules.
 
 ## Why
 
@@ -121,6 +127,7 @@ Set it up at the start of a new build, straight from the architecture docs, or b
 
 ## Where it runs
 
+- **In Codex**, through the trusted project hooks installed by `code-kit init` in the new layout. Check the active commands in `/hooks` before handing off work.
 - **In Claude Code**, as a plugin. It's installed once per machine and governs only projects with a Code-Kit config.
 - **On every edit, shell command and finish** in those projects, through Claude Code hooks:
 
@@ -148,7 +155,7 @@ Set it up at the start of a new build, straight from the architecture docs, or b
 
 ## Install
 
-**Requirements:** Claude Code, Node 22 or later, and git. [gitleaks](https://github.com/gitleaks/gitleaks) is optional: when it's installed, every commit gets a secret scan, and `verify` scans every commit on the branch.
+**Requirements** include Git, Node 22 or later and the agent tool you plan to use. [gitleaks](https://github.com/gitleaks/gitleaks) is optional: when it's installed, every commit gets a secret scan, and `verify` scans every commit on the branch.
 
 **The plugin**, from this repository's marketplace:
 
@@ -168,10 +175,11 @@ To update later, run `/plugin marketplace update code-kit` and restart Claude Co
 }
 ```
 
-**The command line** is optional: the skills run it for you in a session. Use it for CI, or from a terminal:
+**The command line** is required on PATH for Codex project hooks and managed runs. Claude Code's plugin can run its own bundled CLI. For a published build, check the available version first, then run it directly or install it globally.
 
 ```sh
-npx @warren-dean/code-kit check          # no install
+npm view @warren-dean/code-kit version   # check the published version
+npx @warren-dean/code-kit check          # no global install
 npm i -g @warren-dean/code-kit           # or install it, then: code-kit check
 ```
 
@@ -264,7 +272,7 @@ Requirements are headings (`### BOOK-4 Cancel a booking`). Specs written before 
 
 ### Moving an existing project
 
-New projects use `.code-kit/config.json`. A project with `.claude/code-kit.json` continues to use its existing layout. Run `code-kit check --json` from any checkout to see the main checkout's `layout` and `record` paths. The CLI and hooks share the main checkout's state.
+New projects use `.code-kit/config.json`. Updating the plugin or CLI leaves a project with `.claude/code-kit.json` on its existing layout. Claude Code receives a migration notice once a session. `code-kit next` also flags the old layout. The project can keep working there through 1.x. Move the shared record when you are ready to use both tools. Run `code-kit check --json` from any checkout to see the main checkout's `layout` and `record` paths. The CLI and hooks share the main checkout's state.
 
 1. In the main checkout, run `code-kit migrate` or `code-kit migrate --json`. This preview lists the file moves, lanes, Git rules, instructions, commit and anything blocking the move.
 2. Finish the other sessions and lane work, drain the queue, commit or stash tracked changes, push outstanding commits and resolve any other branches changing the record.
@@ -520,6 +528,14 @@ Spec: `docs/specs/23-the-team.md`.
 
 ## Product contracts and epic validation
 
+**Spec design** captures who needs a capability, the outcome and the requirements. **Contract design** describes what must happen in each situation, including what must never happen. The manifest records that behaviour, its owner, the dependencies and the proof IDs. **Epic validation** runs the checks for the combined change and records the evidence.
+
+Spec design hands off to contract design before planning stories. For one capability in an existing project, use `/code-kit:contract-design` or the `code-kit-contract-design` project skill. For example, an access rule for a listing needs both a successful lookup and a check that an out-of-scope lookup discloses nothing.
+
+Run `code-kit init --dry-run` to see which checks run on each story and which would wait for a complete epic. It reads the draft if present, otherwise the live config. Use `--config <file>` to compare them and `--json` for automation. The preview reports linked stories, proof gaps and potential CI repeats without activating a draft or running a project command. A mapper needs a separate, explicit `impact` run.
+
+For a new build, plan related stories around one outcome. For an existing build, keep the current checks during adoption and start with the suites repeated across several stories. Short suites can cost less to run immediately than the time it takes to assemble a group. In an enforcing project the lane's instructions leave broad suites to the queue. The queue checks the full group even if the lead goes straight to merge. Run `queue validate` first when you want to inspect evidence before landing. A fresh-only suite runs again at merge.
+
 A feature describes what someone can do. An epic changes one or more features. Stories assign the work. The feature and its guarantees survive every delivery. This is opt-in. Begin with `product.mode` set to `preview`. Run `code-kit impact --all --json` to check the model before scheduling. Existing checks keep running normally in preview. Commit the agreed model, bindings, plan and `enforce` policy on the protected base before using provisional handoffs.
 
 A small project can start with one JSON feature in `spec/feature.json`.
@@ -676,7 +692,7 @@ A machine made this way doesn't mark your own clone, so don't start a lead in bo
 
 ## Enforce it in CI
 
-The hooks only see Claude Code sessions. For everything else, init offers `.github/workflows/code-kit.yml` (from `templates/github-workflow.yml`). It runs `verify --no-checks` on every pull request, through `npx @warren-dean/code-kit@<version>`, pinned so CI doesn't change under you: the rules, in seconds, with a 10-minute limit, and a new push cancels the run it replaces. The project's checks aren't run again there, because the merge queue ran them before each merge; the project's full CI runs on its release branches instead, once per release (`code-kit release <version>` cuts one). `code-kit ci check` says what in the project's own workflows still runs once per story, and first any step that writes a branch name, title or other text a contributor controls straight into a shell command (`injection`), and `code-kit ci usage` what the project spent. The workflow needs no secret and reads the repository only; it passes the branch names to the shell through `env:`, quoted, so a crafted name stays a name. A workflow from before 0.46.0 wrote them into the command: `ci check` names it, with the fix. Mark the `code-kit` check as required on the protected branches, and keep its install step: a fix story's test is run without its fix (REG-1). Add gitleaks to the workflow for the secret scan of commits' content.
+Hooks cover sessions where the relevant tool has loaded them. For changes made outside those sessions, init offers `.github/workflows/code-kit.yml` (from `templates/github-workflow.yml`). It runs `verify --no-checks` on every pull request, through `npx @warren-dean/code-kit@<version>`, pinned so CI doesn't change under you: the rules, in seconds, with a 10-minute limit, and a new push cancels the run it replaces. The project's checks aren't run again there, because the merge queue ran them before each merge; the project's full CI runs on its release branches instead, once per release (`code-kit release <version>` cuts one). `code-kit ci check` says what in the project's own workflows still runs once per story, and first any step that writes a branch name, title or other text a contributor controls straight into a shell command (`injection`), and `code-kit ci usage` what the project spent. The workflow needs no secret and reads the repository only; it passes the branch names to the shell through `env:`, quoted, so a crafted name stays a name. A workflow from before 0.46.0 wrote them into the command: `ci check` names it, with the fix. Mark the `code-kit` check as required on the protected branches, and keep its install step: a fix story's test is run without its fix (REG-1). Add gitleaks to the workflow for the secret scan of commits' content.
 
 `verify` can't see spec-check reports, because `.code-kit/state/` isn't committed. Review covers those.
 
@@ -701,6 +717,7 @@ Run from the project root, as `code-kit <command>` once installed (`npm i -g @wa
 
 ```bash
 code-kit init                # activate a reviewed draft or restore instructions and hooks
+code-kit init --dry-run [--config <file>] [--json]   # preview epic validation and repeated work
 code-kit lead [--json]       # read the current handover
 code-kit lead step [--tool claude|codex] [--json]
 code-kit board [--stream <name>] [--json] [--watch]

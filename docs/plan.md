@@ -672,3 +672,16 @@ Gate grouped merges on complete, attributable evidence. Reuse matching successfu
 **Status:** done
 
 Show the affected scenarios, coverage, remaining decisions and repeat reasons from the same record in the scheduler and terminal board.
+
+### ST-62 Plan epic validation during setup and compare repeated work
+
+**Lane:** lead
+**Requirements:** EPIC-2, EPIC-3, EPIC-6
+**Epic:** validation-setup
+**Scenarios:** integrated-delivery/focused, integrated-delivery/land
+**Depends on:** ST-61
+**Size:** medium
+**Slice:** Epic validation
+**Status:** done
+
+Show which checks run per story and per epic before activating new or existing projects. Keep lane instructions aligned with enforcement. Compare the same three reviews and grouped merge under both policies.

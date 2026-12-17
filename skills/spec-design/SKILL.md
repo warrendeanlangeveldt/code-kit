@@ -22,9 +22,11 @@ The output is what the rest of code-kit runs on:
 | `docs/standards.md`       | The engineering rules, each a named standard: graded, and how firmly code-kit applies it (spec 22)                               | `init` (enforced rules), lanes, reviews   |
 | `docs/plan.md`            | Milestones, stories that cite requirement IDs, the work split into lanes, sequencing                                             | `init` (lanes), the lead delegating work  |
 
-## Define durable features before stories
+## Hand the agreed spec to contract design before planning stories
 
-For a new product, propose a version 1 feature manifest before splitting work. Use the project’s current source through a mapping when available. Capture the actor and observable outcome, owner, requirements, dependencies and scenarios with stable proof IDs. Keep inferred behaviour unreviewed until the person confirms it. Use modules for shared surfaces and versioned contract guarantees. Keep execution results in the validation record.
+Plan epic validation from the first milestone. Group stories around a usable outcome and list the checks each story needs immediately. Identify any expensive suite the group shares and the exact scenario and guarantee IDs it proves. Keep fast suites immediate. When adding a feature to an existing project, reuse its vocabulary and leave completed history intact. Review the proposed timing with the person in init.
+
+After agreeing the capability and requirements, use the `contract-design` skill before splitting work. Spec design records what the person needs and why. Contract design defines observable behaviour, including failures and forbidden side effects, and identifies the owners, consumers and proof that keep it under contract. Revisit this step for new capabilities midway through a build.
 
 When the project uses `product`, run `code-kit impact --all --json`. Group changes by an independently usable outcome. Give the stories a stable `**Epic:**` and `**Scenarios:** feature/scenario` links. Preserve the IDs when the heading, lane or story changes. Plan focused regression assertions, integrated journeys, affected consumers and assigned human decisions before dispatch. Refer to the product contract section in the README for the runner protocol.
 

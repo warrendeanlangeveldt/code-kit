@@ -243,6 +243,7 @@ try {
   });
   await import('./phase-two.mjs');
   prove('product', 'product');
+  await import('./epic-timing.mjs');
   prove('lead', 'lead');
   await import('./runner-routing.mjs');
   if (spawnSync('claude', ['--version'], { encoding: 'utf8' }).status === 0)
@@ -18099,7 +18100,15 @@ sys.exit(os.WEXITSTATUS(status))
       ),
       0,
     );
-    cCli(['cloud', 'down']);
+    const afterRetry = cCli(['cloud', 'down']);
+    expect(
+      'CLOUD-9 removing the recovered machine leaves no marker or machine before unattended setup',
+      truth(
+        afterRetry.status === 0 && machines().length === 0 && marker() === null,
+        both(afterRetry),
+      ),
+      0,
+    );
 
     // CLOUD-13 to CLOUD-15: a machine made with nobody at a computer, by the workflow a repository commits.
     {

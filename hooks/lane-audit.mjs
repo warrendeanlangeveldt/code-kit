@@ -2,7 +2,7 @@
 // PostToolUse (Bash) and part of Stop: shell commands can write files without going through the
 // path guard, so after each one every uncommitted change in the worktree is checked against the
 // same rules (lib/rules.mjs). Anything the actor may not write is reported for revert.
-import { record } from './lib/record.mjs';
+import { activatedConfig, record } from './lib/record.mjs';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -140,6 +140,7 @@ export function auditProblems(input, config) {
       // Mid-merge, the incoming branch's changes are its own, not this actor's writes.
       .filter((rel) => !arrivesWithMerge(root, rel))
       .filter((rel) => !keptInStep(root, rel, config))
+      .filter((rel) => !activatedConfig(root, actor, rel))
       .map((rel) => [rel, writeProblem(actor, rel, root, config)])
       .filter(([, problem]) => problem)
       .map(([rel, problem]) => `${rel}: ${problem.split('\n')[0]}`)

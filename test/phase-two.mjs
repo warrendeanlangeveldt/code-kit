@@ -72,6 +72,7 @@ try {
   assert.deepEqual(names, [
     'check',
     'conform',
+    'contract-design',
     'decide',
     'design',
     'dispatch',
@@ -130,6 +131,28 @@ try {
   git('commit', '-qm', 'Setup');
   event('SessionStart', { model: 'test', source: 'startup' });
   event('UserPromptSubmit', { prompt: 'Read the guide.' });
+  // The exact config activated by init survives subsequent tool audits until commit.
+  const live = '.code-kit/config.json';
+  const initial = read(live);
+  const audit = (status) =>
+    event(
+      'PostToolUse',
+      {
+        tool_name: 'Bash',
+        tool_input: { command: 'git status' },
+        tool_use_id: 'audit-init',
+        tool_response: { output: '' },
+      },
+      status,
+    );
+  put('.code-kit/config.draft.json', initial + '\n');
+  kit(['init', '--session', 'session-2']);
+  audit(0);
+  put(live, initial + '\n\n');
+  assert.match(audit(2), /project record/);
+  kit(['init', '--session', 'session-2']);
+  assert.match(audit(2), /project record/);
+  put(live, initial);
   assert.match(event('PreToolUse', '{', 2), /adapter couldn't read/);
   event('PostToolUse', '{');
   assert.match(read('.code-kit/state/events/lead.jsonl'), /unreadable/);

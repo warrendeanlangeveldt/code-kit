@@ -4448,7 +4448,15 @@ test('HAND-6 the loop hands over designs only in the design tool', async () => {
 test('ONB-8 the instructions version is raised whenever what they say changes', () => {
   const root = mkdtempSync(join(tmpdir(), 'code-kit-rendered-'));
   const config = withDefaults(clone());
-  const rendered = [leadSection(root, config), agentRules(root, config), processRules(root, config)]
+  const epic = { ...config, product: { mode: 'enforce' }, checks: [{ phase: 'epic' }] };
+  const rendered = [
+    leadSection(root, config),
+    agentRules(root, config),
+    processRules(root, config),
+    leadSection(root, epic),
+    agentRules(root, epic),
+    processRules(root, epic),
+  ]
     .join('\n')
     .replace(/code-kit:begin v\d+/g, 'code-kit:begin');
   rmSync(root, { recursive: true, force: true });
@@ -4457,7 +4465,7 @@ test('ONB-8 the instructions version is raised whenever what they say changes', 
       version: INSTRUCTIONS_VERSION,
       rendered: createHash('sha256').update(rendered).digest('hex'),
     },
-    { version: 22, rendered: '1f55b68511ea315d9d7ca382635252327864e25772eb4983c1a22cd7c995ee4d' },
+    { version: 23, rendered: '773bcd1f4bac6c1267d147d998ba89177961d5d582aa81206b0644da39062d4c' },
     'The instructions changed: raise INSTRUCTIONS_VERSION in hooks/lib/instructions.mjs, then set this version and hash.',
   );
 });

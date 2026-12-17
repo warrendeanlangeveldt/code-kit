@@ -18,9 +18,10 @@ import {
 } from './standards.mjs';
 import { registerFile } from './costs.mjs';
 import { platformOf, sharedLanes, streamsOf } from './streams.mjs';
+import { hasEpicChecks } from './productconfig.mjs';
 
 /** The version of code-kit's instructions: raised whenever the templates' rules change. */
-export const INSTRUCTIONS_VERSION = 22;
+export const INSTRUCTIONS_VERSION = 23;
 
 const TEMPLATES = fileURLToPath(new URL('../../templates/', import.meta.url));
 const BEGIN = (v) => `<!-- code-kit:begin v${v} -->`;
@@ -61,6 +62,8 @@ function factsOf(root, config, lane = null) {
   return {
     interactive: true,
     process: false,
+    epicChecks: hasEpicChecks(config),
+    storyChecks: !hasEpicChecks(config),
     'tool.check': 'Start every task with the spec-check skill',
     'tool.report': 'as the skill writes it',
     'tool.finish': 'before you commit',
@@ -127,13 +130,16 @@ function laneStandards(root, config, lane) {
 }
 
 // With a blank line inside each marker, as Prettier writes markdown, so a project's format check passes (#77).
-const continuity = () => readFileSync(join(TEMPLATES, 'lead.md'), 'utf8').trim() + '\n\n';
+const continuity = (config) =>
+  fill(readFileSync(join(TEMPLATES, 'lead.md'), 'utf8'), {
+    epicChecks: hasEpicChecks(config),
+  }).trim() + '\n\n';
 const marked = (body) => `${BEGIN(INSTRUCTIONS_VERSION)}\n\n${body.trim()}\n\n${END}`;
 
 /** The lead's section of CLAUDE.md, between its markers. */
 export function leadSection(root, config) {
   return marked(
-    (record(root) === LAYOUTS.new ? continuity() : '') +
+    (record(root) === LAYOUTS.new ? continuity(config) : '') +
       fill(readFileSync(join(TEMPLATES, 'claude-md.md'), 'utf8'), factsOf(root, config)),
   );
 }
@@ -168,7 +174,7 @@ export function processRules(root, config, lane = null, adapter = processTool) {
   const template = readFileSync(join(TEMPLATES, 'agent.md'), 'utf8');
   const section = template.slice(template.indexOf('Always:'));
   return marked(
-    (lane ? '' : continuity()) +
+    (lane ? '' : continuity(config)) +
       laneInstructions(
         fill(section, { ...factsOf(root, config, lane), ...managedFacts, ...adapter.processFacts }),
         config,

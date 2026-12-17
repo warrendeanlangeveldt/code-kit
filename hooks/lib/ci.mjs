@@ -183,6 +183,7 @@ function pushRunsOnBase(push, base) {
 }
 
 const TESTING = /\b(test|tests|e2e|playwright|cypress|integration|pytest|vitest|jest)\b/i;
+export const looksLikeTest = (command) => TESTING.test(command);
 // Text a contributor controls (a branch name, a title, a body, a comment, a dispatch's inputs), which
 // GitHub writes into a step's `run:` before the shell reads it: there it becomes shell code. Passed
 // through `env:` and quoted, it stays text.
@@ -233,7 +234,7 @@ export function workflowFindings(file, text, base) {
     onPr &&
     !ours &&
     !filtered &&
-    steps.some((s) => TESTING.test(`${s?.name ?? ''} ${s?.run ?? ''} ${s?.uses ?? ''}`))
+    steps.some((s) => looksLikeTest(`${s?.name ?? ''} ${s?.run ?? ''} ${s?.uses ?? ''}`))
   )
     add(
       'every-pr',

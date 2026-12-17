@@ -1,5 +1,10 @@
 // The portable parts of the manifest and proof vocabulary (specs 45 and 46).
 export const enforcing = (config) => config?.product?.mode === 'enforce';
+// The timing shown to a lane must match the timing used by the finish gate.
+export const checkPhase = (config, check) =>
+  enforcing(config) ? (check.phase ?? 'immediate') : 'immediate';
+export const hasEpicChecks = (config) =>
+  config.checks?.some((c) => checkPhase(config, c) === 'epic') ?? false;
 export const word = (s) => typeof s === 'string' && s.trim().length > 0;
 export const identifier = (s) => word(s) && /^[A-Za-z0-9][\w.:-]*(?:@[1-9]\d*)?$/.test(s);
 export const many = (a, test = identifier) =>
