@@ -2185,24 +2185,30 @@ function readCommand(forBoard = false) {
         : { stories: [], requirements: [], problems: [], drift: [] };
     const all = sessions(root, now);
     const byId = new Map(all.map((x) => [x.id, x]));
-    // READ-2: every session's decisions, not only the caller's: each question, and each approval that's
-    // the person's to give.
-    const decisions = openDecisions(root, { stories: status.stories }, now)
-      .filter(
-        (d) =>
-          d.kind === 'answer' ||
-          decidedBy(
-            d.source.names,
-            config,
-            d.source.lane ? { kind: 'lane', lane: d.source.lane } : { kind: 'lead' },
-          ) === 'person',
-      )
-      .map(({ source, ...d }) => ({
+    // READ-2: keep the personal list and its count safe for older readers.
+    const decisions = [];
+    const leadRequests = [];
+    for (const { source, ...d } of openDecisions(
+      root,
+      { stories: status.stories },
+      now,
+    ).reverse()) {
+      const by =
+        d.kind === 'answer'
+          ? 'person'
+          : decidedBy(
+              source.names,
+              config,
+              source.lane ? { kind: 'lane', lane: source.lane } : { kind: 'lead' },
+            );
+      const target = by === 'lead' ? leadRequests : decisions;
+      target.push({
         ...d,
+        by,
         stream: (d.session && byId.get(d.session)?.stream) ?? null,
         names: source.names ?? null,
-      }))
-      .reverse();
+      });
+    }
     const stepOf = (stream, projectWide = stream === null) => {
       if (location.blocked)
         return { step: 'wait', why: location.message, args: null, attention: [location.message] };
@@ -2249,6 +2255,7 @@ function readCommand(forBoard = false) {
       })),
       waiting: decisions.length,
       decisions,
+      leadRequests,
       sessions: all.map((x) => ({
         id: x.id,
         member: memberOf(x),

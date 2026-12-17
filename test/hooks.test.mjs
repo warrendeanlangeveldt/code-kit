@@ -11224,6 +11224,50 @@ else process.exit(1);
       0,
     );
     const config = readFileSync(join(t.dir, '.claude/code-kit.json'), 'utf8');
+    // A change in delegation moves an actual request without changing its stable id.
+    const personRequest = r.decisions.find((d) => d.what === 'design/approved-screens.json');
+    const withIos = JSON.parse(config);
+    withIos.approvals.delegate = { protected: ['design'] };
+    withIos.preview.ios = {
+      deviceType: 'iPhone 16',
+      build: 'npm run build-ios',
+      app: 'apps/field/build/Field.app',
+      bundleId: 'com.example.field',
+    };
+    const iosFields = { ...withIos.preview.ios };
+    withIos.preview.ios.unrelated = 'local setting';
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), JSON.stringify(withIos));
+    const updated = JSON.parse(readOf().stdout);
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), config);
+    expect(
+      'READ-2 delegated requests reach the lead separately and stay out of the personal count',
+      truth(
+        personRequest?.by === 'person' &&
+          updated.leadRequests?.some(
+            (d) =>
+              d.id === personRequest.id &&
+              d.by === 'lead' &&
+              d.session === C &&
+              d.kind === 'approve' &&
+              d.names.includes('design'),
+          ) &&
+          !updated.decisions.some((d) => d.id === personRequest.id) &&
+          updated.waiting === updated.decisions.length &&
+          updated.waiting === r.waiting - 1,
+        JSON.stringify(updated.leadRequests),
+      ),
+      0,
+    );
+    expect(
+      'PREV-7 the iOS development build is optional and separate from the production build',
+      truth(
+        r.preview.ios === null &&
+          JSON.stringify(updated.preview?.ios) === JSON.stringify(iosFields) &&
+          updated.preview.build.output === r.preview.build.output,
+        JSON.stringify(updated.preview),
+      ),
+      0,
+    );
     writeFileSync(join(t.dir, '.claude/code-kit.json'), '{ "lanes": ');
     const broken = readOf();
     writeFileSync(join(t.dir, '.claude/code-kit.json'), config);

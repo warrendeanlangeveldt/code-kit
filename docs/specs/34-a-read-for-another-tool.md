@@ -37,25 +37,26 @@ A tool showing the record today has to call `next`, `decisions`, `sessions`, `st
 
 The read, one JSON object:
 
-| Field                   | Holds                                                                                                                                                                                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`                | 1                                                                                                                                                                                         |
-| `codekit`               | code-kit's version                                                                                                                                                                        |
-| `root`, `at`            | the folder read, and when                                                                                                                                                                 |
-| `error`                 | only when the read failed (READ-4): code-kit's message, and no other field but the four above                                                                                             |
-| `stream`, `base`        | the stream asked for (or null), and the base the stories are read against                                                                                                                 |
-| `next`, `lead`          | the next step (`step`, `why`, `args`, `attention`) for that stream or the project, and the session leading it                                                                             |
-| `streams`               | each stream's `name`, `label`, `lanes`, `platform`, `lead` and `next` (`next` only for the stream asked for, or all with none asked)                                                      |
-| `waiting`, `decisions`  | how many decisions wait on the person, and each, newest first: `id`, `kind`, `session`, `member`, `stream`, `subject`, `what`, `context`, `options`, `blocks`, `count`, `opened`, `names` |
-| `sessions`              | each session's `id`, `member`, `role`, `stream`, `live`, `task`, `started`, `turn` (READ-5: `{ state: "working" \| "idle" \| "ended", since }`, or null before its hooks have noted one)  |
-| `specs`, `requirements` | the specs (`readSpecs`) and each requirement's state, as `status --json` gives them                                                                                                       |
-| `stories`, `slices`     | as `status --json` gives them, each story with `since` (READ-6): an ISO time or null, when it entered its state, and `specCheck` (READ-10)                                                |
-| `planProblems`, `drift` | `status --json`'s `problems` and `drift`                                                                                                                                                  |
-| `lanes`                 | each lane's `name`, `agent`, `label`, `paths`, `exclude`, and (READ-7) `line`, `layers`, `skills`, `proves`, `rules`, `approval`                                                          |
-| `reviewer`              | READ-8: `{ agent, line }` for the security reviewer, or null                                                                                                                              |
-| `designs`               | the register's path, its read error, and each entry with its `problems`, and (READ-11) its `approval` and `feedback`                                                                      |
-| `reviews`               | the merge queue, whether it's paused, the branches sent back, and (READ-9) `evidence`: the screenshots the reviews recorded                                                               |
-| `preview`               | null without the config's `preview`; otherwise its fields, each register screen's preview entries, and each lane building screens in its worktree (spec 35, PREV-7)                       |
+| Field                   | Holds                                                                                                                                                                                                    |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                | 1                                                                                                                                                                                                        |
+| `codekit`               | code-kit's version                                                                                                                                                                                       |
+| `root`, `at`            | the folder read, and when                                                                                                                                                                                |
+| `error`                 | only when the read failed (READ-4): code-kit's message, and no other field but the four above                                                                                                            |
+| `stream`, `base`        | the stream asked for (or null), and the base the stories are read against                                                                                                                                |
+| `next`, `lead`          | the next step (`step`, `why`, `args`, `attention`) for that stream or the project, and the session leading it                                                                                            |
+| `streams`               | each stream's `name`, `label`, `lanes`, `platform`, `lead` and `next` (`next` only for the stream asked for, or all with none asked)                                                                     |
+| `waiting`, `decisions`  | how many decisions wait on the person, and each, newest first: `id`, `kind`, `session`, `member`, `stream`, `subject`, `what`, `context`, `options`, `blocks`, `count`, `opened`, `names`, `by` (person) |
+| `leadRequests`          | delegated approval requests in the same order and shape, with `by` set to `lead`                                                                                                                         |
+| `sessions`              | each session's `id`, `member`, `role`, `stream`, `live`, `task`, `started`, `turn` (READ-5: `{ state: "working" \| "idle" \| "ended", since }`, or null before its hooks have noted one)                 |
+| `specs`, `requirements` | the specs (`readSpecs`) and each requirement's state, as `status --json` gives them                                                                                                                      |
+| `stories`, `slices`     | as `status --json` gives them, each story with `since` (READ-6): an ISO time or null, when it entered its state, and `specCheck` (READ-10)                                                               |
+| `planProblems`, `drift` | `status --json`'s `problems` and `drift`                                                                                                                                                                 |
+| `lanes`                 | each lane's `name`, `agent`, `label`, `paths`, `exclude`, and (READ-7) `line`, `layers`, `skills`, `proves`, `rules`, `approval`                                                                         |
+| `reviewer`              | READ-8: `{ agent, line }` for the security reviewer, or null                                                                                                                                             |
+| `designs`               | the register's path, its read error, and each entry with its `problems`, and (READ-11) its `approval` and `feedback`                                                                                     |
+| `reviews`               | the merge queue, whether it's paused, the branches sent back, and (READ-9) `evidence`: the screenshots the reviews recorded                                                                              |
+| `preview`               | null without the config's `preview`; otherwise its fields, each register screen's preview entries, and each lane building screens in its worktree (spec 35, PREV-7)                                      |
 
 ## Requirements
 
@@ -75,6 +76,7 @@ The read, one JSON object:
 
 - Given a question asked in session C and the same words asked in session D, which has ended, when the tool reads, then both are listed, each with its session.
 - Given a lane's refusal in C asking for the person's `design` approval, then it's listed as an `approve` decision of C's, and `waiting` counts it.
+- Given the same request delegated to the lead, its id and session stay the same. It appears only in `leadRequests` and is excluded from `waiting`. Questions always stay with the person.
 
 ### READ-3 Git is asked once
 
