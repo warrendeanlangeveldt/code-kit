@@ -1,7 +1,9 @@
 # 40. Instructions for every tool
 
-**Status:** built and tested on 14 December 2026  
-**Outcome:** The same project record supplies Claude Code and Codex with current rules. A managed lane cannot start when Codex would skip its hooks.  
+**Status:** built and tested on 14 December 2026
+
+**Outcome:** The same project record supplies Claude Code and Codex with current rules. A managed lane cannot start when Codex would skip its hooks.
+
 **Depends on:** 17, 36 and 38.
 
 ## Requirements

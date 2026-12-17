@@ -1,6 +1,7 @@
 # 44. Terminal board
 
-**Status:** Implemented on the multi-agent branch, 14 December 2026  
+**Status:** Implemented on the multi-agent branch, 14 December 2026
+
 **Depends on:** 27, 31, 34 and 42.
 
 ## Requirements

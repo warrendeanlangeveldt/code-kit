@@ -1,7 +1,9 @@
 # 39. Codex lanes
 
-**Status:** built and tested on 14 December 2026  
-**Outcome:** A lead can assign a ready story to Codex and review the resulting local branch through the existing Code-Kit workflow.  
+**Status:** built and tested on 14 December 2026
+
+**Outcome:** A lead can assign a ready story to Codex and review the resulting local branch through the existing Code-Kit workflow.
+
 **Depends on:** 05, 20, 23, 26, 36, 38 and the wiring in 40.
 
 ## CLI investigation

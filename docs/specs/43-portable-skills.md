@@ -1,6 +1,7 @@
 # 43. Portable skills
 
-**Status:** Implemented on the multi-agent branch, 14 December 2026  
+**Status:** Implemented on the multi-agent branch, 14 December 2026
+
 **Depends on:** 17, 38 and 40.
 
 ## Requirements

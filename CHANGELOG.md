@@ -2,6 +2,15 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 1.0.0-rc.1 (2026-12-17)
+
+- Claude Code and Codex can take turns leading a project or stream. Hand over active work, pending decisions and checkpoints, then follow each lane on the live terminal board.
+- New projects keep their shared record in `.code-kit/`. Existing projects can keep using `.claude/` through 1.x. Run `code-kit migrate` to preview the move, then `code-kit migrate --apply` when ready. Run `code-kit init` to install both tools’ instructions and hooks.
+- Use contract design to connect each feature’s expected behaviour to its requirements, owners, dependencies and tests. `code-kit impact` shows which features a change can affect.
+- Preview the split between story checks and epic validation with `code-kit init --dry-run`. Once you enable enforcement, lanes keep focused checks and the merge queue runs shared suites on the combined change. Passing results can be reused when all required inputs match.
+- Managed lanes run project checks before staging, so long checks can finish after the agent stops. The merge queue counts installed files without following dependency links.
+- Studio can show delegated approvals separately from personal decisions and read iOS development build settings.
+
 ## 1.0.0-dev.2 (2026-12-14, local development build)
 
 - `migrate --paused` carries a stopped project's pending reviews, uncommitted work and latest lane reports into the shared record. It installs both tools' instructions in the migration commit. The queue checks old branches for conflicting record changes and moves identical evidence to the new location.

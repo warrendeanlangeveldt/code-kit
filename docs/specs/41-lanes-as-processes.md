@@ -1,6 +1,7 @@
 # 41. Lanes as processes
 
-**Status:** Implemented on the multi-agent branch, 14 December 2026  
+**Status:** Implemented on the multi-agent branch, 14 December 2026
+
 **Depends on:** 05, 20, 23, 26 and 38 to 40.
 
 A person or an active lead can use `code-kit run ST-n --tool claude` or `code-kit run ST-n --tool codex` from the main checkout. The lead and worker can use different tools. Native Claude dispatch remains available.

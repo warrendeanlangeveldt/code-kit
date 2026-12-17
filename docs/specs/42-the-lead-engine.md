@@ -1,7 +1,9 @@
 # 42. The lead engine and project continuity
 
-**Status:** Continuity and turn scheduling implemented on the multi-agent branch, 14 December 2026  
-**Decision:** The project can change its lead tool or model throughout its lifetime. The incoming lead resumes from the project record.  
+**Status:** Continuity and turn scheduling implemented on the multi-agent branch, 14 December 2026
+
+**Decision:** The project can change its lead tool or model throughout its lifetime. The incoming lead resumes from the project record.
+
 **Depends on:** 05, 15, 20, 23, 26, 31, 36, 38 and 40.
 
 The person can start in Claude Code, continue in Codex after a usage limit and return to Claude Code. Both use the same local checkout and its linked worktrees. The CLI and hooks identify sessions through the tool adapters. The model name is descriptive only. The choice of lead does not select the model for a lane.
