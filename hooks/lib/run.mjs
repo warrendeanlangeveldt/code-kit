@@ -180,17 +180,15 @@ function validate(job, act) {
         { ...act, event: 'after', call: { kind: 'write', paths: [join(job.cwd, rel)] } },
         'post-edit-check',
       );
-    const { failure } = runChecks(config, paths, job.cwd, {
-      kind: 'lane',
-      lane: job.lane,
-      label: job.type,
-    });
-    if (failure) throw Error(failure.title + '\n' + failure.output);
   }
   if (fingerprint(job, changed(job)) !== digest)
-    throw Error('A check changed files. Review them and run the checks again.');
-  return { paths, digest };
+    throw Error('The files changed during validation. Inspect the lane before finishing.');
+  return { paths, digest, checks: checksDigest(config) };
 }
+const checksDigest = (config) =>
+  createHash('sha256')
+    .update(JSON.stringify([config.checks, config.product]))
+    .digest('hex');
 export function prepareFinish(job, act) {
   collect(job);
   const proof = validate(job, act);
@@ -236,8 +234,23 @@ function finish(job) {
   };
   owned(job);
   if (fingerprint(job, changed(job)) !== digest)
-    throw Error('The files changed after the checks. Inspect the lane.');
+    throw Error('The files changed after the worker stopped. Inspect the lane.');
   if (paths.length) {
+    // Project checks can outlast the tool's Stop hook. Keep the claim while
+    // the runner executes them under their own timeouts, before staging.
+    const { config, error } = loadConfig(job.root);
+    if (!config) throw Error(error || 'Restore the project config.');
+    if (checksDigest(config) !== job.proof.checks)
+      throw Error('The project checks changed. Review the configuration and rerun the lane.');
+    const { failure } = runChecks(config, paths, job.cwd, {
+      kind: 'lane',
+      lane: job.lane,
+      label: job.type,
+    });
+    if (failure) throw Error(failure.title + '\n' + failure.output);
+    owned(job);
+    if (fingerprint(job, changed(job)) !== digest)
+      throw Error('A check changed files. Review them and run the checks again.');
     const before = (command, id) => {
       const a = {
         ...act,

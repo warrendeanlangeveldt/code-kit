@@ -117,6 +117,29 @@ try {
   git('init', '-q', '-b', 'main');
   git('commit', '--allow-empty', '-qm', 'start');
   put('apps/office/b.txt', 'Before\n');
+  // PROC-2. Project checks can outlast the Stop hook. Observe when the real
+  // runner invokes them without a ten-minute sleep.
+  const fixture = JSON.parse(readFileSync(join(here, 'fixture.json')));
+  const checkLog = join(home, 'checked');
+  const probe = join(home, 'probe.cjs');
+  writeFileSync(
+    probe,
+    `const fs = require('node:fs');
+    const dir = '../../../.code-kit/state/runs';
+    const file = fs.readdirSync(dir).find((name) => name.endsWith('.json'));
+    const job = JSON.parse(fs.readFileSync(dir + '/' + file));
+    fs.appendFileSync(${JSON.stringify(checkLog)}, job.ended ? 'after\\n' : 'during\\n');
+    if (fs.existsSync('apps/office/reject.txt')) {
+      console.error('Configured project check refused this edit');
+      process.exit(1);
+    }`,
+  );
+  fixture.checks.push({
+    name: 'managed check',
+    files: ['apps/office/**'],
+    run: ['node "' + probe + '"'],
+    timeoutSeconds: 1800,
+  });
   put('docs/spec/office.md', '### TEST-1 Office files\n\nWrite Hello and World to two files.\n');
   put(
     'docs/spec/plan.md',
@@ -125,7 +148,7 @@ try {
   put(
     '.code-kit/config.draft.json',
     JSON.stringify({
-      ...JSON.parse(readFileSync(join(here, 'fixture.json'))),
+      ...fixture,
       approvals: { delegate: { merge: true } },
     }),
   );
@@ -232,6 +255,7 @@ try {
     return expected ? err : JSON.parse(out);
   }
   const result = await launch('ST-1', 0);
+  assert.equal(readFileSync(checkLog, 'utf8'), 'after\n');
   assert.equal(input.length, 6);
   assert.equal(JSON.parse(input[0]).model, 'local-test');
   assert.match(input[2], /blocked by PreToolUse/i);
@@ -289,6 +313,21 @@ try {
     'ok   ENGINE-1 installed Codex moves from review to merge and stops without progress',
   );
   // The same lane may be reused, but a stopped process must never finish or lose work.
+  replies.push(
+    replies[0],
+    ['patch', '*** Begin Patch\n*** Add File: apps/office/reject.txt\n+Refused\n*** End Patch'],
+    replies[4],
+    ['message', 'ST-2 web/st-2 ready for checks.'],
+  );
+  const failed = await launch('ST-2', 1);
+  assert.match(failed, /Configured project check refused this edit/);
+  assert.equal(git('rev-parse', 'web/st-2'), base);
+  const lane = join(cwd, '.code-kit/worktrees/lane-web');
+  assert.equal(git('-C', lane, 'diff', '--cached', '--name-only'), '');
+  assert.equal(readFileSync(join(lane, 'apps/office/reject.txt'), 'utf8'), 'Refused\n');
+  assert.ok(!readEvents(cwd, 'ST-2').some((e) => e.kind === 'handback'));
+  assert.deepEqual(laneClaims(cwd), []);
+  rmSync(join(lane, 'apps/office/reject.txt'));
   replies.push(replies[0], [
     'patch',
     '*** Begin Patch\n*** Add File: apps/office/c.txt\n+Unfinished\n*** End Patch',
