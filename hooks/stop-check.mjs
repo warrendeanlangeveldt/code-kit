@@ -3,7 +3,9 @@
 // asking it to. Read-only agents are skipped. Order: ownership audit, layer rules on changed files,
 // then each of the project's checks whose files changed; a lane finishes with its work committed.
 import { record, statePath } from './lib/record.mjs';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { headOf } from './lib/events.mjs';
 import { join } from 'node:path';
 import { loadBaseline, newProblems } from './lib/baseline.mjs';
 import { runChecks } from './lib/checks.mjs';
@@ -83,9 +85,9 @@ const passed = () => {
   rmSync(memory, { force: true });
   process.exit(0);
 };
-const blockCounted = (message) => {
+const blockCounted = (message, checkInput) => {
   const last = lastBlock();
-  const count = last.message === message ? last.count + 1 : 1;
+  const count = last.message === message && last.checkInput === checkInput ? last.count + 1 : 1;
   if (count > MAX_REPEATS) passed();
   mkdirSync(join(memory, '..'), { recursive: true });
   // Also what `code-kit stops` shows the person: whose finish was refused, when, and why.
@@ -93,6 +95,7 @@ const blockCounted = (message) => {
     memory,
     JSON.stringify({
       message,
+      checkInput,
       count,
       session: input.session ?? null,
       agent: input.agent?.id ?? null,
@@ -114,8 +117,8 @@ if (!root) passed();
 const actor = actorFor(input, root, config);
 if (actor.kind === 'readonly') passed();
 
-const fail = (title, out = '') =>
-  blockCounted(`${title}\n\n${String(out).split('\n').slice(-60).join('\n')}`.trim());
+const fail = (title, out = '', checkInput) =>
+  blockCounted(`${title}\n\n${String(out).split('\n').slice(-60).join('\n')}`.trim(), checkInput);
 
 const audit = auditProblems({ ...input, cwd: root }, config);
 if (audit.length)
@@ -123,26 +126,40 @@ if (audit.length)
 
 const changed = changedFiles(root);
 const baseline = loadBaseline(project);
-const layers = changed
-  .filter((f) => existsSync(join(root, f)))
-  .flatMap((f) =>
-    newProblems(
-      f,
-      layerProblems(f, readFileSync(join(root, f), 'utf8'), config, { root }),
-      baseline,
-    ),
-  );
+const hash = createHash('sha256');
+const layers = changed.flatMap((f) => {
+  const path = join(root, f);
+  const mode = lstatSync(path, { throwIfNoEntry: false })?.mode;
+  const bytes = existsSync(path) ? readFileSync(path) : null;
+  hash.update(JSON.stringify([f, mode, bytes?.length ?? null]));
+  if (!bytes) return [];
+  hash.update(bytes);
+  return newProblems(f, layerProblems(f, bytes.toString('utf8'), config, { root }), baseline);
+});
 if (layers.length)
   fail(
     `Imports break the layer rules (${record(root).config} › layers):${noteFor(root, config, layers.map(brokenLayerRule))}`,
     layers.join('\n'),
   );
 
+// Only repeat our own refusal during a Stop continuation. A fresh turn,
+// another checkout or a changed input must run its checks independently.
+const head = changed.length && input.session && headOf(root);
+const checkInput = head
+  ? hash
+      .update(JSON.stringify([root, head, input.session, input.agent?.id, actor, config]))
+      .digest('hex')
+  : undefined;
+if (input.stopRetry && checkInput) {
+  const last = lastBlock();
+  if (last.checkInput === checkInput && last.message) blockCounted(last.message, checkInput);
+}
 const { failure } = runChecks(config, changed, root, actor);
 if (failure)
   fail(
     `${failure.title}${noteFor(root, config, { kind: 'check', name: failure.check })}`,
     failure.output,
+    checkInput,
   );
 
 // A lane hands back committed work on its own branch; the lead reviews and merges it.
@@ -150,6 +167,7 @@ if (actor.kind === 'lane' && changed.length) {
   fail(
     "Commit your work on your branch (stage only your lane's files; the message names the task, what changed and the proof), then finish:",
     changed.join('\n'),
+    checkInput,
   );
 }
 

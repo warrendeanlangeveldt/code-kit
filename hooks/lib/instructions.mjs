@@ -21,7 +21,7 @@ import { platformOf, sharedLanes, streamsOf } from './streams.mjs';
 import { hasEpicChecks } from './productconfig.mjs';
 
 /** The version of code-kit's instructions: raised whenever the templates' rules change. */
-export const INSTRUCTIONS_VERSION = 23;
+export const INSTRUCTIONS_VERSION = 24;
 
 const TEMPLATES = fileURLToPath(new URL('../../templates/', import.meta.url));
 const BEGIN = (v) => `<!-- code-kit:begin v${v} -->`;
@@ -66,7 +66,7 @@ function factsOf(root, config, lane = null) {
     storyChecks: !hasEpicChecks(config),
     'tool.check': 'Start every task with the spec-check skill',
     'tool.report': 'as the skill writes it',
-    'tool.finish': 'before you commit',
+    'tool.suite': 'Then run the full suite once, before you commit.',
     'tool.stage': 'commit, ',
     'record.config': record(root).config,
     'record.log': record(root).approvalLog,
@@ -150,7 +150,8 @@ const managedFacts = {
   process: true,
   'tool.check': 'Check each requirement against its spec',
   'tool.report': 'using code-kit save-report spec-check',
-  'tool.finish': 'before handing back',
+  'tool.suite':
+    'If the full suite is a configured project check, the runner will run the full suite once after you finish. Leave it to the runner. Otherwise run it once before handing back.',
   'tool.stage': '',
   'record.write':
     'Run code-kit save-report spec-check and code-kit save-report report with Markdown on stdin. The runner collects both reports in the main checkout.',

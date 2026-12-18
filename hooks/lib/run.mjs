@@ -151,7 +151,8 @@ function validate(job, act) {
   const status = String(act.message ?? '').trim();
   if (!status || status.length > 1200 || status.split('\n').filter((l) => l.trim()).length > 10)
     throw Error('Return a hand-back of one to ten short lines, at most 1200 characters.');
-  if (!paths.length && !/^Not finished:/i.test(status))
+  const unfinished = /^Not finished:/i.test(status);
+  if (!paths.length && !unfinished)
     throw Error('No changes to hand back. Explain unfinished work with "Not finished:".');
   const required = files(job);
   if (!paths.length) required.shift();
@@ -183,7 +184,7 @@ function validate(job, act) {
   }
   if (fingerprint(job, changed(job)) !== digest)
     throw Error('The files changed during validation. Inspect the lane before finishing.');
-  return { paths, digest, checks: checksDigest(config) };
+  return unfinished ? null : { paths, digest, checks: checksDigest(config) };
 }
 const checksDigest = (config) =>
   createHash('sha256')
@@ -192,6 +193,12 @@ const checksDigest = (config) =>
 export function prepareFinish(job, act) {
   collect(job);
   const proof = validate(job, act);
+  if (!proof) {
+    // Let the worker exit. The runner records the stop and releases its claim
+    // without running project checks, staging partial work or handing it back.
+    refusedFinish(job, act.message.trim());
+    return;
+  }
   delete job.refusal;
   job.proof = { ...proof, message: act.message };
   save(job);

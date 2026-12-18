@@ -98,6 +98,7 @@ export function actOf(data, expected) {
     transcript: data.transcript_path,
     response: data.tool_response,
     message: data.last_assistant_message,
+    stopRetry: data.stop_hook_active === true,
     stoppedOn: null,
   };
 }
