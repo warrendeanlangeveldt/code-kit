@@ -5,10 +5,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
-const config = JSON.parse(readFileSync(new URL('../.code-kit/config.json', import.meta.url)));
+// This checkout's own config: from a worktree, the CLI would otherwise read the main checkout's.
+const configFile = fileURLToPath(new URL('../.code-kit/config.json', import.meta.url));
+const config = JSON.parse(readFileSync(configFile));
 const run = (...args) =>
   JSON.parse(execFileSync(process.execPath, args, { cwd, encoding: 'utf8' }));
-const impact = (...args) => run('bin/code-kit.mjs', 'impact', '--json', '--for', ...args);
+const impact = (...args) =>
+  run('bin/code-kit.mjs', 'impact', '--json', '--config', configFile, '--for', ...args);
 const all = impact('--all');
 assert.ok(all.features.length);
 assert.deepEqual(

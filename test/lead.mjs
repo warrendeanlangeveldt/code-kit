@@ -125,6 +125,20 @@ try {
   assert.equal(JSON.parse(kit(B, 'lead', 'step', '--json')).automatic, false);
   assert.equal(brief(A).lead.id, A);
   proof.pass('stop', 'ENGINE-2 a new human turn or change of lead cancels automatic work');
+  // A brief slower than the prompt hook's budget becomes a note, delivered once, and --auto starts
+  // the loop when the turn ends, where the Stop hook has the time.
+  env.CODE_KIT_PROMPT_BUDGET_MS = '1';
+  const slow = prompt(B, auto);
+  delete env.CODE_KIT_PROMPT_BUDGET_MS;
+  assert.match(slow, /This session \(codex-b\) leads the project now/);
+  assert.match(slow, /handover brief takes longer to build here[\s\S]*code-kit lead --json/);
+  assert.match(slow, /loop starts when this turn ends/);
+  assert.equal(readSession(root, B).handover.pending, false);
+  assert.equal(readSession(root, B).cycle.key, null);
+  assert.match(event(B, 'Stop', { last_assistant_message: 'Read it.' }), /code-kit run ST-1/);
+  assert.equal(prompt(B, 'Explain the plan'), '');
+  prompt(A, 'code-kit lead');
+  proof.pass('budget', 'CONT-2 a slow handover brief keeps the prompt hook inside its limit');
   event(A, 'SessionStart', { model: 'opus' });
   save(A, 'Verify visibility on narrow screens');
   event(A, 'Stop', { last_assistant_message: 'Checked layout. token=never-save-this' });

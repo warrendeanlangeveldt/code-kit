@@ -2,6 +2,10 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## Unreleased
+
+- On a large project, the lead's prompt hook no longer times out while a handover is pending. When the handover brief takes longer to build than a prompt may wait, the lead gets a note to run `code-kit lead --json` instead, and the brief isn't rebuilt on every later prompt. With `/code-kit:lead --auto`, the loop then starts when that turn ends.
+
 ## 1.0.0-rc.2 (2026-12-18)
 
 - Run `code-kit migrate` to find scripts, CI checks and file triggers that still depend on the old project record. The preview also shows where Git would ignore generated instructions and which paths the project’s placement rules would reject.

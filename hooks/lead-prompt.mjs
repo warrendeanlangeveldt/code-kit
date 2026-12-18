@@ -4,11 +4,13 @@
 // arrives. The agent can't run `sessions lead` itself (guard-bash refuses it); the skill only confirms.
 import { hookAct, answer } from './lib/hook.mjs';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { toolOf } from './lib/adapters/agents.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { notePrompt } from './lib/cloud.mjs';
 import { loadConfig } from './lib/config.mjs';
-import { startCycle } from './lib/lead-engine.mjs';
+import { leadStep, startCycle } from './lib/lead-engine.mjs';
 import { leadBrief, leadText } from './lib/lead.mjs';
 import { LAYOUTS, record } from './lib/record.mjs';
 import {
@@ -20,6 +22,48 @@ import {
   seeSession,
 } from './lib/sessions.mjs';
 import { hasStreams } from './lib/streams.mjs';
+
+// The prompt hook must answer inside its limit (10 seconds in hooks.json) on a project of any size.
+// The handover brief can take longer: it reads every lane's worktree and branch. So the hook builds
+// it in a child it stops at BUDGET_MS, and a brief that isn't ready in time becomes a short note to
+// read it with the CLI. Either way the handover is delivered once, so a slow brief never repeats.
+const BUDGET_MS = Number(process.env.CODE_KIT_PROMPT_BUDGET_MS) || 7000;
+const started = Date.now();
+const self = fileURLToPath(import.meta.url);
+if (process.argv[2] === '--brief') {
+  // The child: the brief, and the loop's first step when the person asked for --auto.
+  const [root, id, worker, auto] = process.argv.slice(3);
+  const brief = leadBrief(root, id);
+  const action =
+    auto === 'auto' && brief.role === 'lead'
+      ? leadStep(root, id, worker === '-' ? null : worker, brief)
+      : null;
+  process.stdout.write(JSON.stringify({ brief, action }));
+  process.exit(0);
+}
+const left = () => BUDGET_MS - (Date.now() - started);
+function briefInTime(root, id, worker, auto) {
+  if (left() < 1) return null;
+  const run = spawnSync(
+    process.execPath,
+    [self, '--brief', root, id, worker ?? '-', auto ? 'auto' : 'once'],
+    { cwd: root, encoding: 'utf8', timeout: left(), killSignal: 'SIGKILL', maxBuffer: 64 << 20 },
+  );
+  if (run.error?.code === 'ETIMEDOUT' || run.signal) return null;
+  if (run.status !== 0) throw Error((run.stderr || 'The brief stopped.').trim().split('\n').pop());
+  return JSON.parse(run.stdout);
+}
+
+// --auto without the brief: the loop's first step is read when this turn ends, by the Stop hook,
+// which has the time (lead-engine.mjs, advanceCycle).
+function startLater(worker) {
+  if (!toolOf(input.tool)?.capabilities.stopContinuation)
+    return 'Use the native lead loop in this session. Its project settings still apply.';
+  const cycle = { token: randomUUID(), tool: worker ?? null, key: null };
+  return rememberLead(project, session, { cycle })
+    ? 'The loop starts when this turn ends: read the handover, then finish your turn.'
+    : 'Leadership moved. Stop here.';
+}
 
 const input = hookAct('prompt');
 const asked = String(input.prompt ?? '').match(
@@ -50,7 +94,7 @@ if (asked) {
   const run = spawnSync(
     process.execPath,
     [cli, 'sessions', 'lead', ...(asked[1] ? [asked[1]] : []), '--session', session],
-    { cwd: project, encoding: 'utf8' },
+    { cwd: project, encoding: 'utf8', timeout: Math.max(1000, left()), killSignal: 'SIGKILL' },
   );
   const said = (run.status === 0 ? run.stdout : run.stderr).trim();
   ready = run.status === 0;
@@ -67,9 +111,13 @@ if (shared && (!asked || ready)) {
   const me = readSession(project, session);
   if (me?.role === 'lead' && (ready || me.handover?.pending)) {
     try {
-      const brief = leadBrief(project, session);
+      const built = briefInTime(project, session, asked?.[3], ready && asked[2]);
+      const brief = built?.brief ?? { role: 'lead' };
       if (brief.role === 'lead') {
-        const text = leadText(brief);
+        const text = built
+          ? leadText(brief)
+          : 'code-kit: the handover brief takes longer to build here than a prompt may wait, so it is not included. Run code-kit lead --json and read it before continuing.' +
+            (ready && asked[2] ? ' ' + startLater(asked[3]) : '');
         const delivered =
           !me.handover?.pending ||
           rememberLead(
@@ -80,7 +128,8 @@ if (shared && (!asked || ready)) {
           );
         if (delivered) {
           note += (note ? '\n' : '') + text;
-          if (ready && asked[2]) note += '\n' + startCycle(project, session, asked[3], brief);
+          if (built && ready && asked[2])
+            note += '\n' + startCycle(project, session, asked[3], brief, built.action);
         }
       }
     } catch (e) {
