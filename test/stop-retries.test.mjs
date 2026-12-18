@@ -11,6 +11,25 @@ import { prepareFinish } from '../hooks/lib/run.mjs';
 import { claimLane } from '../hooks/lib/laneclaims.mjs';
 import { headOf } from '../hooks/lib/events.mjs';
 import { reportFile } from '../hooks/lib/record.mjs';
+import { runCommand } from '../hooks/lib/checks.mjs';
+
+test('a timed-out suite cannot keep working behind the next check', async (t) => {
+  if (process.platform === 'win32') return t.skip('requires POSIX process groups');
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-timeout-')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  // Both shells finish on their own even when testing the broken runner.
+  const result = runCommand(
+    "(trap '' TERM; echo started; sleep 3; echo late >> events) & wait",
+    cwd,
+    1000,
+  );
+  assert.equal(result.error?.code, 'ETIMEDOUT');
+  assert.match(result.output, /started/);
+  const next = runCommand('echo next >> events', cwd, 5000);
+  assert.equal(next.status, 0, next.output);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  assert.equal(readFileSync(join(cwd, 'events'), 'utf8'), 'next\n');
+});
 
 test('Stop retries preserve a refusal without rerunning unchanged checks', (t) => {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-stop-')));

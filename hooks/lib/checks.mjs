@@ -5,10 +5,12 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { globToRegExp, matchesAny } from './glob.mjs';
 
 /** How much of a check's output is kept to show: its end, where test runners put the failures. */
 const OUTPUT_KEPT = 256 * 1024;
+const supervisor = fileURLToPath(new URL('./check-process.mjs', import.meta.url));
 
 /**
  * Runs a check's command with its output going to a file rather than a buffer, so a long run's output
@@ -20,7 +22,13 @@ export function runCommand(command, cwd, timeout) {
   const file = join(dir, 'output');
   const fd = openSync(file, 'w+');
   try {
-    const res = spawnSync(command, { cwd, shell: true, timeout, stdio: ['ignore', fd, fd] });
+    const options = { cwd, timeout, stdio: ['ignore', fd, fd] };
+    // spawnSync signals only its direct child on timeout. On POSIX let that
+    // child own the group so it can also stop the shell's test workers.
+    const res =
+      process.platform === 'win32'
+        ? spawnSync(command, { ...options, shell: true })
+        : spawnSync(process.execPath, [supervisor, String(process.pid), command], options);
     const size = fstatSync(fd).size;
     const length = Math.min(size, OUTPUT_KEPT);
     const tail = Buffer.alloc(length);
