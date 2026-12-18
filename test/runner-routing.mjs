@@ -208,6 +208,24 @@ try {
   assert.ok(events.some((e) => e.kind === 'stopped' && e.tool === 'codex'));
   assert.ok(!events.some((e) => e.kind === 'handback'));
   console.log('ok   PROC-3 the model reaches codex exec, and the brief stays the brief');
+
+  // A lane which picked up the lead's wiring can be level with the lead
+  // while its reviewed head is still ahead of the protected base.
+  git('switch', '-qc', 'lead/setup');
+  put('docs/setup.md', 'Updated project instructions.\n');
+  git('add', 'docs/setup.md');
+  git('commit', '-qm', 'Refresh the project instructions');
+  git('-C', lane, 'merge', '--ff-only', 'lead/setup');
+  const back = kit('sent-back', 'web/st-1', '--reason', 'Restore the incomplete work');
+  assert.equal(back.status, 0, back.stderr);
+  const replay = dry('--model', 'gpt-5.5');
+  assert.equal(replay.status, 0, replay.stderr);
+  assert.equal(JSON.parse(replay.stdout).branch, 'web/st-1');
+  git('switch', '-q', 'main');
+  git('merge', '--ff-only', 'lead/setup');
+  assert.equal(dry('--model', 'gpt-5.5').status, 1, 'the head has now landed on main');
+  assert.deepEqual(laneClaims(cwd), []);
+  console.log('ok   PROC-1 sent-back lanes use the same protected base as status');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

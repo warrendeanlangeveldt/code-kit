@@ -21,6 +21,7 @@ import { loadConfig } from './config.mjs';
 import { readAgent } from './recordreads.mjs';
 import { allRequirements, traceProblems, readStories, storyStates } from './plan.mjs';
 import { activeDeferrals } from './deferrals.mjs';
+import { baseRefs } from './worktrees.mjs';
 import { instructionsState, processRules } from './instructions.mjs';
 import { laneTree, laneTreePath } from './lanetrees.mjs';
 import { laneClaim, releaseLane } from './laneclaims.mjs';
@@ -254,7 +255,7 @@ function finish(job) {
       lane: job.lane,
       label: job.type,
     });
-    if (failure) throw Error(failure.title + '\n' + failure.output);
+    if (failure) throw Error([failure.title, failure.output].filter(Boolean).join('\n'));
     owned(job);
     if (fingerprint(job, changed(job)) !== digest)
       throw Error('A check changed files. Review them and run the checks again.');
@@ -386,7 +387,8 @@ export async function runLane({ root, session, story, tool, brief, dryRun, route
   if ((session && (member?.role !== 'lead' || member.ended)) || process.env.CODE_KIT_RUN)
     throw Error('Only the lead or person starts a lane.');
   const planned = readStories(root, config.docs.plan);
-  const states = storyStates(root, planned, 'HEAD');
+  // A lane can contain the lead's setup commit without having landed on the project base.
+  const states = storyStates(root, planned, baseRefs(root, config)[0] ?? 'HEAD');
   const s = states.find((s) => s.id === story);
   if (
     !s ||
