@@ -97,6 +97,11 @@
         "id": "stop",
         "expect": "A human turn or a lead change stops automatic continuation.",
         "proof": ["lead.stop"]
+      },
+      {
+        "id": "budget",
+        "expect": "A handover brief too slow for the prompt hook is replaced by a note, delivered once, and an automatic loop starts when the turn ends.",
+        "proof": ["lead.budget"]
       }
     ]
   },

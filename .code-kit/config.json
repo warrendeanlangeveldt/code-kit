@@ -61,6 +61,7 @@
       ],
       "proofs": [
         "lead.stop",
+        "lead.budget",
         "lead.board",
         "lead.transfer",
         "lead.recover",

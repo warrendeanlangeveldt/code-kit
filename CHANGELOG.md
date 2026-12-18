@@ -6,6 +6,7 @@ What changed in each release of code-kit, newest first. Versions follow the plug
 
 - `code-kit migrate` now carries each lane worktree's own old `.claude/state/` (its reports, spec checks and screenshots) into the shared record. Before, those files were left behind, and once the old ignore rule went, the lane audit refused every command in those lanes. A file the record lacks moves in, an identical copy is removed, and anything else is kept in `.code-kit/state/before-migration/lane-<lane>/`, so nothing is lost or replaced.
 - A project that already moved to `.code-kit/` can run `code-kit migrate` to preview this carry, then `code-kit migrate --apply` to make it. It makes no commit, and a lane still at work keeps its files until its story finishes.
+- On a large project, the lead's prompt hook no longer times out while a handover is pending. When the handover brief takes longer to build than a prompt may wait, the lead gets a note to run `code-kit lead --json` instead, and the brief isn't rebuilt on every later prompt. With `/code-kit:lead --auto`, the loop then starts when that turn ends.
 
 ## 1.0.0-rc.2 (2026-12-18)
 

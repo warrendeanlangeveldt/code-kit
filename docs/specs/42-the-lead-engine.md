@@ -28,6 +28,7 @@ Both generated instruction files tell the lead to save a checkpoint when accepti
 
 - The first message after a transfer receives the goal, progress, last turn, branch and edits, active work, recorded tests and commits, unresolved actions, decisions and next plan step. When no checkpoint exists, show the available evidence without guessing the goal.
 - The prompt is bounded. `code-kit lead --json` reads current facts again. Dirty lane worktrees list the actual files, including untracked files after an interrupted run. A handover preserves edits, claims, reports, reviews, deferrals and queue and loop pauses.
+- The prompt hook stays inside its time limit on a project of any size. A brief that isn't ready within the budget is replaced by a note to run `code-kit lead --json`. Either way the handover is marked delivered, so a slow brief is never rebuilt on the next prompt. With `--auto`, the loop's first step is then read when the turn ends.
 - Recorded text is evidence. An approval remains subject to its normal scope and expiry. A handover cannot approve, merge, claim, repeat or complete a story. The Claude band rechecks ownership before prompting and honours the project pause on startup.
 
 ### CONT-3 Decisions follow the work

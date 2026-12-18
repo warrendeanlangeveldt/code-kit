@@ -74,10 +74,12 @@ export function leadStep(root, id, worker = null, brief = leadBrief(root, id)) {
   return { step, args, why, automatic, tool: lane, key: stepKey(action), prompt };
 }
 
-export function startCycle(root, id, worker, brief) {
+// `action` is the step, when it was already read with the brief (lead-prompt.mjs builds both in a
+// process it can stop).
+export function startCycle(root, id, worker, brief, action = null) {
   if (!toolOf(brief.lead.tool)?.capabilities.stopContinuation)
     return 'Use the native lead loop in this session. Its project settings still apply.';
-  const action = leadStep(root, id, worker, brief);
+  action ??= leadStep(root, id, worker, brief);
   if (!action.automatic)
     return 'Automatic work is on hold. ' + (action.prompt ? 'Check harness.autonomy.' : action.why);
   const cycle = { token: randomUUID(), tool: action.tool, key: action.key };
