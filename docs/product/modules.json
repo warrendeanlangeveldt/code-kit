@@ -29,6 +29,7 @@
         "kind": "action",
         "files": [
           "hooks/lib/migrate.mjs",
+          "hooks/lib/lanestate.mjs",
           "hooks/lib/migration-checks.mjs",
           "hooks/lib/paused.mjs"
         ],

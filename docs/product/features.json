@@ -17,7 +17,8 @@
       "MIG-5",
       "MIG-6",
       "MIG-9",
-      "MIG-10"
+      "MIG-10",
+      "MIG-11"
     ],
     "through": ["record.move"],
     "files": ["test/phase-one.mjs", "docs/specs/36-*.md", "docs/specs/37-*.md"],
@@ -41,6 +42,11 @@
         "id": "paused",
         "expect": "Preserve in-flight branches and resume their reviewed queue.",
         "proof": ["record.resume"]
+      },
+      {
+        "id": "lane-state",
+        "expect": "Carry each lane worktree's leftover state into the shared record, without losing a file or touching a lane at work.",
+        "proof": ["record.lane-state"]
       }
     ]
   },

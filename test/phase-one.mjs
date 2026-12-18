@@ -862,6 +862,89 @@ try {
     'layout',
     'DIR, ADPT and MIG: new, old, interrupted migration, linked checkout and teammate clone',
   );
+  {
+    // MIG-11. Each lane checkout's own old state is carried into the shared record, file by file,
+    // both by a full migration and on a project an earlier version had already moved.
+    const { file, put, git, kit, invoke } = project('lane-state');
+    put('.claude/code-kit.json', fixture);
+    put('.gitignore', '.claude/state/\n.claude/worktrees/\n');
+    kit('instructions', '--write');
+    git('add', '-A');
+    git('commit', '-qm', 'Old record');
+    const before = file('.claude/worktrees/lane-web');
+    git('worktree', 'add', '-q', '-b', 'web/st-4', before);
+    const tracked = '.claude/state/reports/web_st-4.md';
+    put('.claude/worktrees/lane-web/' + tracked, 'committed with the branch');
+    git('-C', before, 'add', '-f', tracked);
+    git('-C', before, 'commit', '-qm', 'ST-4 report');
+    const leave = (dir) => {
+      const put2 = (rel, body) => put(join(dir, '.claude/state', rel), body);
+      put2('reports/web_st-1.md', 'only the lane has this');
+      put2('spec-check/web_st-2.md', 'the same everywhere');
+      put2('reports/web_st-3.md', 'the lane wrote this');
+      put2('evidence/st-1/shot.png', 'png');
+    };
+    put('.claude/state/spec-check/web_st-2.md', 'the same everywhere');
+    put('.claude/state/reports/web_st-3.md', 'the record wrote this');
+    leave('.claude/worktrees/lane-web');
+    const lane = '.code-kit/worktrees/lane-web';
+    const archive = '.code-kit/state/before-migration/lane-web/';
+    const carried = () => {
+      const read = (p) => readFileSync(file(p), 'utf8');
+      assert.equal(read('.code-kit/state/reports/web_st-1.md'), 'only the lane has this');
+      assert.equal(read('.code-kit/state/spec-check/web_st-2.md'), 'the same everywhere');
+      assert.equal(read('.code-kit/state/reports/web_st-3.md'), 'the record wrote this');
+      assert.equal(read(archive + 'reports/web_st-3.md'), 'the lane wrote this');
+      assert.equal(read(archive + 'evidence/st-1/shot.png'), 'png');
+      assert.ok(!existsSync(file(archive + 'spec-check')), 'an identical copy was kept twice');
+      assert.equal(read(join(lane, tracked)), 'committed with the branch');
+      assert.equal(git('-C', file(lane), 'status', '--porcelain'), '');
+    };
+    assert.match(
+      kit('migrate'),
+      /lane-web\. Carry \.claude\/worktrees\/lane-web\/\.claude\/state  1 file/,
+    );
+    kit('migrate', '--apply');
+    carried();
+    assert.match(kit('migrate', '--apply'), /already in/);
+
+    // A project moved before lanes' state was carried: migrate offers the carry, makes no commit,
+    // and leaves a lane at work to finish its story first.
+    leave(lane);
+    unlinkSync(file('.code-kit/state/reports/web_st-1.md'));
+    rmSync(file(archive), { recursive: true });
+    const head = git('rev-parse', 'HEAD');
+    claimLane(file(''), { lane: 'web', story: 'ST-4', session: 'busy' });
+    assert.match(kit('migrate'), /lane-web waits\. Finish ST-4/);
+    assert.match(kit('migrate', '--apply'), /lane-web waits/);
+    assert.ok(existsSync(file(join(lane, '.claude/state/reports/web_st-1.md'))));
+    releaseLane(file(''), 'web');
+    const preview = JSON.parse(kit('migrate', '--json'));
+    assert.match(preview.message, /No commit is made/);
+    assert.match(
+      preview.steps[0].description,
+      /1 file to \.code-kit\/state, 1 copy the record already holds removed, 2 files kept in/,
+    );
+    assert.equal(preview.left[0].tracked, 1);
+    assert.match(invoke([cli, 'migrate', '--apply'], '', file(lane), 1), /Only the lead/);
+    assert.match(kit('migrate', '--apply'), /Done  Carry/);
+    carried();
+    assert.deepEqual(laneClaims(file('')), []);
+    assert.equal(git('rev-parse', 'HEAD'), head);
+    assert.match(kit('migrate'), /already in/);
+
+    // A lane's copy that differs from one saved earlier is never overwritten.
+    put(join(lane, '.claude/state/evidence/st-1/shot.png'), 'another png');
+    assert.match(
+      invoke([cli, 'migrate', '--apply'], '', file(''), 1),
+      /Resolve the earlier saved copy/,
+    );
+    assert.equal(readFileSync(file(archive + 'evidence/st-1/shot.png'), 'utf8'), 'png');
+    results.pass(
+      'lane-state',
+      "MIG-11 each lane checkout's old state is carried into the record, with no file lost",
+    );
+  }
   results.finish();
 } finally {
   rmSync(root, { recursive: true, force: true });

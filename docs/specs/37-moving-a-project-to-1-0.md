@@ -162,6 +162,16 @@ Both regular and paused previews inspect the committed scripts, workflows, check
 - For a structure or placement manifest with a support list of globs, list the uncovered destinations. Identify each ignore rule hiding new shared files and the paths it hides. Existing tracked files stay tracked.
 - A new `--apply` recomputes the findings. A blocking finding stops it before the journal opens. A machine-readable preview distinguishes blockers from advice. Resumption, local catch-up and report repair retain their recovery rules.
 
+### MIG-11 Each lane's own state comes too
+
+In the old layout each lane checkout kept its own reports, spec checks and screenshots in its own `.claude/state/`, hidden by an ignore rule. The move carries them into the shared record, file by file, so the lane audit doesn't read them as writes to the other record once the ignore rule goes.
+
+**Acceptance**
+
+- A report or spec check the shared record lacks moves into `.code-kit/state/`. A copy the record already holds, byte for byte, is removed. Anything else goes to `.code-kit/state/before-migration/lane-<lane>/`, so no file is lost or replaced, and a lane's file never becomes the queue, a claim or a review.
+- Files the lane's branch commits stay with the branch. A lane copy that differs from one saved earlier stops the carry, naming both files.
+- On a project an earlier version already moved, `code-kit migrate` previews the carry and `--apply` makes it, with no commit and no change to tracked files. Only the lead or the person applies it, from the main checkout. A lane whose claim is live waits until its story finishes or the lane is released.
+
 ## Open questions
 
 | Question | Owner | Blocks |

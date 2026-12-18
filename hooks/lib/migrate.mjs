@@ -30,6 +30,7 @@ import { migrationChecks } from './migration-checks.mjs';
 import { isNamedTest } from './testfiles.mjs';
 import { loadConfig } from './config.mjs';
 import { queueProblems, restoreQueue, laneReports } from './paused.mjs';
+import { carryLaneState, describeLaneState, laneState, laneStateCount } from './lanestate.mjs';
 import { claimLane, laneClaims, releaseLane } from './laneclaims.mjs';
 import { readSession, sessions } from './sessions.mjs';
 import { readQueue, running, waiting } from './queue.mjs';
@@ -82,6 +83,16 @@ function cleanLines(root, file) {
 }
 const inventory = (root) => laneInventory(root, git(root, 'worktree', 'list', '--porcelain', '-z'));
 const trees = (root) => inventory(root).lanes;
+// MIG-11: the old state each lane's checkout still holds, wherever the worktree is now.
+const leftState = (root, paused = false, only = null) =>
+  laneState(
+    root,
+    trees(root)
+      .filter((w) => !only || w.lane === only)
+      .map((w) => ({ lane: w.lane, dir: w.from, branch: w.branch })),
+    safePaths,
+    paused,
+  );
 
 // Some projects have already committed reports inside otherwise private
 // state. Only paths from the original commit may enter the migration commit.
@@ -231,6 +242,7 @@ function plan(root, local, config, version, evidence, paused, writers, reviews) 
   const moves = (keys) => keys.filter((k) => present(join(root, old[k])));
   const names = (keys) => keys.map((k) => old[k] + ' → ' + current[k]).join(', ');
   const lanes = trees(root).filter((w) => w.from !== w.to);
+  const left = leftState(root, paused).lanes.map(describeLaneState);
   const committed = moves(tracked);
   const ignored = moves(personal);
   if (!local) {
@@ -251,11 +263,14 @@ function plan(root, local, config, version, evidence, paused, writers, reviews) 
   );
   add(
     5,
-    lanes.length
-      ? lanes
-          .map((w) => 'Move ' + w.lane + ' (' + w.branch + ') ' + w.from + ' → ' + w.to)
-          .join(', ')
-      : 'No lane worktrees to move.',
+    [
+      lanes.length
+        ? lanes
+            .map((w) => 'Move ' + w.lane + ' (' + w.branch + ') ' + w.from + ' → ' + w.to)
+            .join(', ')
+        : 'No lane worktrees to move',
+      ...left,
+    ].join('. '),
   );
   if (!local) {
     const lines = [];
@@ -439,6 +454,7 @@ function blockers(root, session, job, resuming, config, { evidence, unexpected }
   }
   const { lanes: list, unregistered } = inventory(root);
   if (job.paused) issues.push(...laneReports(root, list, evidence, safePaths, carry));
+  issues.push(...leftState(root, job.paused).problems);
   for (const tree of list) {
     if (!existsSync(join(root, tree.from, '.git')))
       issues.push('Restore the missing worktree ' + tree.from + ' first.');
@@ -602,6 +618,12 @@ function runStep(root, job, step, evidence, save) {
           mkdirSync(join(root, current.worktrees), { recursive: true });
           git(root, 'worktree', 'move', w.from, w.to);
         }
+      {
+        // After the paused copy above, so the active branch's report is in the record first.
+        const left = leftState(root);
+        if (left.problems.length) throw Error(left.problems.join(' '));
+        for (const lane of left.lanes) carryLaneState(root, lane);
+      }
       break;
     case 6:
       for (const file of Object.keys(legacyLines)) {
@@ -788,6 +810,98 @@ function migrateStoryReports(root, story, session, apply) {
   }
 }
 
+// One migration or carry at a time in this checkout. The lock survives worktree moves and can be
+// reclaimed after its owning process ends.
+function takeLock(root) {
+  const lock = git(
+    root,
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'code-kit-migration.lock',
+  );
+  try {
+    writeFileSync(lock, String(process.pid), { flag: 'wx' });
+  } catch (e) {
+    if (e.code !== 'EEXIST' || !lstatSync(lock).isFile()) throw e;
+    const owner = Number(text(lock));
+    if (!owner || running(owner))
+      throw Error('Another migration holds the lock. Wait for it to finish.');
+    unlinkSync(lock);
+    writeFileSync(lock, String(process.pid), { flag: 'wx' });
+  }
+  return lock;
+}
+const onlyLead = (root) => {
+  if (resolve('.') !== root || existsSync(join(root, LANE_FILE)) || process.env.CODE_KIT_RUN)
+    throw Error(
+      'Only the lead or person can migrate. Run code-kit migrate --apply in the main checkout.',
+    );
+};
+
+// MIG-11 on a project that moved before lane state was carried. It makes no commit and changes no
+// tracked file or live record, so the rest of the project keeps working. A lane at work keeps its
+// turn: its state waits for the next run.
+function carryLeftState(root, apply) {
+  const { lanes, problems } = leftState(root);
+  if (!lanes.length && !problems.length) return null;
+  if (apply) onlyLead(root);
+  const waits = (lane, claim) =>
+    'lane-' +
+    lane +
+    ' waits. Finish ' +
+    (claim?.story ?? 'the story') +
+    ' or run code-kit lanes release ' +
+    lane +
+    ', then run code-kit migrate --apply again.';
+  const claims = new Map(
+    laneClaims(root)
+      .filter((c) => !c.stale)
+      .map((c) => [c.lane, c]),
+  );
+  const steps = lanes.map((plan) => ({
+    lane: plan.lane,
+    files: laneStateCount(plan),
+    waiting: claims.has(plan.lane),
+    description: claims.has(plan.lane)
+      ? waits(plan.lane, claims.get(plan.lane))
+      : describeLaneState(plan) + '.',
+    done: false,
+  }));
+  const result = {
+    message: 'Carry the old state left in lane worktrees. No commit is made.',
+    steps,
+    problems,
+    left: lanes,
+  };
+  if (!apply || problems.length) return result;
+  const lock = takeLock(root);
+  try {
+    for (const step of steps) {
+      if (step.waiting) continue;
+      const session = 'migration-' + randomUUID();
+      const claim = claimLane(root, { lane: step.lane, session });
+      if (!claim.ok) {
+        step.waiting = true;
+        step.description = waits(step.lane, claim.claim);
+        continue;
+      }
+      try {
+        // Read the lane again under its claim. Nothing may have changed since the preview.
+        const now = leftState(root, false, step.lane);
+        if (now.problems.length) throw Error(now.problems.join(' '));
+        for (const plan of now.lanes) carryLaneState(root, plan);
+        step.done = true;
+      } finally {
+        releaseLane(root, step.lane, { session });
+      }
+    }
+  } finally {
+    unlinkSync(lock);
+  }
+  return result;
+}
+
 export function migrate({
   root,
   session,
@@ -811,7 +925,7 @@ export function migrate({
     ? null
     : reviewLinks(root, state.layout === 'old' || state.local ? old.state : current.state);
   if (!state.moving && alreadyMoved && !reviews)
-    return idle('The record is already in ' + current.dir + '/.');
+    return carryLeftState(root, apply) ?? idle('The record is already in ' + current.dir + '/.');
   if (apply && (resolve('.') !== root || existsSync(join(root, LANE_FILE))))
     throw Error(
       'Only the lead or person can migrate. Run code-kit migrate --apply in the main checkout.',
@@ -911,25 +1025,8 @@ export function migrate({
         : 'Move the project record.',
   };
   if (!apply || problems.length) return result;
-  // Keep concurrent invocations from running the same journal step. The lock belongs to this
-  // checkout, survives worktree moves, and can be reclaimed after its owning process ends.
-  const lock = git(
-    root,
-    'rev-parse',
-    '--path-format=absolute',
-    '--git-path',
-    'code-kit-migration.lock',
-  );
-  try {
-    writeFileSync(lock, String(process.pid), { flag: 'wx' });
-  } catch (e) {
-    if (e.code !== 'EEXIST' || !lstatSync(lock).isFile()) throw e;
-    const owner = Number(text(lock));
-    if (!owner || running(owner))
-      throw Error('Another migration holds the lock. Wait for it to finish.');
-    unlinkSync(lock);
-    writeFileSync(lock, String(process.pid), { flag: 'wx' });
-  }
+  // Keep concurrent invocations from running the same journal step.
+  const lock = takeLock(root);
   try {
     if (state.moving !== present(journal) || git(root, 'rev-parse', 'HEAD') !== head)
       throw Error('The migration changed. Run code-kit migrate again.');
