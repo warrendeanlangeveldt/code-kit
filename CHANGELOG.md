@@ -2,7 +2,7 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
-## Unreleased
+## 1.0.0-rc.3 (2026-12-18)
 
 - `code-kit migrate` now carries each lane worktree's own old `.claude/state/` (its reports, spec checks and screenshots) into the shared record. Before, those files were left behind, and once the old ignore rule went, the lane audit refused every command in those lanes. A file the record lacks moves in, an identical copy is removed, and anything else is kept in `.code-kit/state/before-migration/lane-<lane>/`, so nothing is lost or replaced.
 - A project that already moved to `.code-kit/` can run `code-kit migrate` to preview this carry, then `code-kit migrate --apply` to make it. It makes no commit, and a lane still at work keeps its files until its story finishes.
