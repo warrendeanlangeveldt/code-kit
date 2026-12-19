@@ -28,15 +28,22 @@ export function runCommand(command, cwd, timeout) {
     const res =
       process.platform === 'win32'
         ? spawnSync(command, { ...options, shell: true })
-        : spawnSync(process.execPath, [supervisor, String(process.pid), command], options);
-    const size = fstatSync(fd).size;
+        : spawnSync(process.execPath, [supervisor, String(process.pid), command], {
+            ...options,
+            stdio: [...options.stdio, 'pipe'],
+          });
+    // Only the supervisor inherits fd 3. A shell that finished before the
+    // timeout can report its output length before workers log their shutdown.
+    // spawnSync closes the pipe on timeout, even if cleanup is still running.
+    const finished = res.output?.[3]?.toString();
+    const size = finished ? Number(finished) : fstatSync(fd).size;
     const length = Math.min(size, OUTPUT_KEPT);
     const tail = Buffer.alloc(length);
     readSync(fd, tail, 0, length, size - length);
     return {
       status: res.status,
       signal: res.signal,
-      error: res.error,
+      error: finished && res.error?.code === 'ETIMEDOUT' ? undefined : res.error,
       output: `${size > length ? '…\n' : ''}${tail.toString('utf8')}`,
     };
   } finally {

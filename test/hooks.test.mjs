@@ -242,6 +242,7 @@ try {
     stdio: 'inherit',
   });
   await import('./phase-two.mjs');
+  await import('./check-process.mjs');
   prove('product', 'product');
   await import('./epic-timing.mjs');
   prove('lead', 'lead');
