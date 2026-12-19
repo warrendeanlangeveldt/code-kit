@@ -1242,7 +1242,12 @@ function mergeOne(branch, config, byPerson, commit = null, partners = [], valida
         'installs',
       );
     const lane = members.length ? null : laneOfBranch(branch, config);
-    const { changed, found, skipped, unrun } = verifyBranch({
+    const {
+      changed,
+      found,
+      skipped,
+      unrun: initialUnrun,
+    } = verifyBranch({
       root: verifyIn,
       base: pinned ?? into,
       config,
@@ -1252,7 +1257,8 @@ function mergeOne(branch, config, byPerson, commit = null, partners = [], valida
       branch,
     });
     // MQ-7: what the merged tree's checks found is the group's; what a member's own changes break is its.
-    const groupWide = Object.values(found).some((list) => list.length);
+    let unrun = initialUnrun;
+    const groupWide = Object.values(found).flat().length > unrun;
     const faulty = new Set();
     // MQ-7: each member is still held to its own lane's paths, for its own changes alone: measured against
     // the base merged with its partners, so a lane's branch built on its lead partner's (as dispatch has
@@ -1287,10 +1293,13 @@ function mergeOne(branch, config, byPerson, commit = null, partners = [], valida
         fixes: true,
         ownersOnly: true,
         branch: b.branch,
+        // The ownership checkout has no dependencies. Supply them directly to the proof.
+        installsFrom,
       });
+      unrun += held.unrun;
+      if (Object.values(held.found).flat().length > held.unrun) faulty.add(b.branch);
       for (const key of Object.keys(found)) {
         found[key].push(...held.found[key].map((p) => `${b.branch}: ${p}`));
-        if (held.found[key].length) faulty.add(b.branch);
       }
     }
     const problems = [

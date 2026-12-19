@@ -260,6 +260,7 @@ export function verifyBranch({
   fixes = checks,
   ownersOnly = false,
   branch = null,
+  installsFrom = root,
 }) {
   // Where the branch left the base: the base may have moved on since (new log entries, a smaller baseline).
   const from = git(root, 'merge-base', base, 'HEAD').trim();
@@ -668,7 +669,7 @@ export function verifyBranch({
   // check out of time): counted, so a merge keeps the branch in its place when that's all there is.
   let unrun = 0;
   if (fix) {
-    const proved = proveFix({ root, from, base, changed, config, fix });
+    const proved = proveFix({ root, from, base, changed, config, fix, installsFrom });
     found.regression.push(...proved);
     if (proved.unrun) unrun += proved.length;
   }
