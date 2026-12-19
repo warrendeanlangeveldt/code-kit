@@ -346,7 +346,7 @@ function proofChecks(root, from, checks, tests) {
  * failed, a tool that isn't installed, a run out of time), the list is marked `unrun`: that says nothing
  * against the branch, so the queue keeps it in its place.
  */
-export function proveFix({ root, from, base, changed, config, fix }) {
+export function proveFix({ root, from, base, changed, config, fix, installsFrom = root }) {
   const what = `This branch fixes ${fix.what}${fix.story ? ` (${fix.story})` : ''}`;
   // A test file, named as one or in a test folder (a smoke folder's scripts), brings the fix a test.
   const brought = changed.filter(
@@ -399,7 +399,7 @@ export function proveFix({ root, from, base, changed, config, fix }) {
   });
   const actor = { kind: 'lead', label: 'lead' };
   const unrun = (text) => Object.assign([text], { unrun: true });
-  const { dir, remove } = freshCheckout(root, 'HEAD', { prefix: 'code-kit-fix-' });
+  const { dir, remove } = freshCheckout(root, 'HEAD', { prefix: 'code-kit-fix-', installsFrom });
   try {
     const prepare = config.regression?.prepare;
     if (prepare) {
@@ -411,7 +411,7 @@ export function proveFix({ root, from, base, changed, config, fix }) {
     } else {
       // As the queue's merged tree does (MQ-1): the installs copied in match this tree, or the
       // project's install runs here first.
-      const installs = matchInstalls(dir, root);
+      const installs = matchInstalls(dir, installsFrom);
       if (installs.failed)
         return unrun(
           `The fix's tests couldn't run: the fresh checkout's ${installs.differ.join(', ')} differ from the installs copied in, and \`${installs.command}\` ${installs.failed.missing ? "isn't installed here" : 'failed'} there${installs.failed.output ? `:\n${installs.failed.output}` : '.'}`,

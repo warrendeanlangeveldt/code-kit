@@ -14,6 +14,70 @@ import { reportFile } from '../hooks/lib/record.mjs';
 import { runChecks, runCommand } from '../hooks/lib/checks.mjs';
 import { proveFix } from '../hooks/lib/regression.mjs';
 
+for (const missing of [false, true]) {
+  test(
+    'MQ-7 grouped fix ' + (missing ? 'stays queued without its tool' : 'uses the project install'),
+    (t) => {
+      const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-partners-')));
+      t.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const git = (...args) => execFileSync('git', args, { cwd });
+      const put = (name, text) => writeFileSync(join(cwd, name), text);
+      const commit = () => {
+        git('add', '-A');
+        git('commit', '-qm', 'test');
+      };
+      const cli = (...args) =>
+        spawnSync(
+          process.execPath,
+          [fileURLToPath(new URL('../bin/code-kit.mjs', import.meta.url)), ...args],
+          {
+            cwd,
+            env: { PATH: process.env.PATH, HOME: cwd },
+            encoding: 'utf8',
+          },
+        );
+      git('init', '-q', '-b', 'main');
+      git('config', 'user.name', 'Test');
+      git('config', 'user.email', 'fixture@localhost');
+      for (const dir of ['.claude', 'node_modules', 'apps/office'])
+        mkdirSync(join(cwd, dir), { recursive: true });
+      put('.gitignore', 'node_modules/\n.claude/state/\n.claude/approvals/\n');
+      put('node_modules/installed.cjs', 'module.exports = 1;');
+      const fixture = JSON.parse(readFileSync(new URL('fixture.json', import.meta.url)));
+      fixture.approvals = { delegate: { merge: true } };
+      const command = missing
+        ? 'test -f apps/office/partner || code-kit-unavailable-check'
+        : 'test -f node_modules/installed.cjs || exit 127; node apps/office/value.test.cjs';
+      fixture.checks = [{ name: 'unit', files: ['apps/office/**'], run: [command] }];
+      put('.claude/code-kit.json', JSON.stringify(fixture));
+      put('apps/office/value.cjs', 'module.exports = 0;');
+      commit();
+      git('checkout', '-qb', 'web/fix-value');
+      put('apps/office/value.cjs', 'module.exports = 1;');
+      put(
+        'apps/office/value.test.cjs',
+        "require('node:assert/strict').equal(require('./value.cjs'), require('installed.cjs'));",
+      );
+      commit();
+      git('checkout', '-qb', 'web/st-2', 'main');
+      put('apps/office/partner', 'ready');
+      commit();
+      git('checkout', '-q', 'main');
+      assert.equal(cli('queue', 'add', 'web/fix-value', '--with', 'web/st-2').status, 0);
+      assert.equal(cli('queue', 'add', 'web/st-2').status, 0);
+      const merged = cli('queue', 'merge', '--delegated');
+      const report = merged.stdout + merged.stderr;
+      const entries = JSON.parse(cli('queue', '--json').stdout);
+      assert.equal(merged.status, missing ? 1 : 0, report);
+      assert.deepEqual(
+        entries.map((e) => e.state),
+        Array(2).fill(missing ? 'waiting' : 'merged'),
+        report,
+      );
+    },
+  );
+}
+
 test('REG-1 npm runs the whole suite once and only the changed test for both proofs', (t) => {
   // A nested Node test runner detects recursion and silently declines to run.
   const context = process.env.NODE_TEST_CONTEXT;
