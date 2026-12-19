@@ -4097,8 +4097,9 @@ test("a check's long output never stops it: its exit code decides, and its end i
     assert.match(failure.title, /fails\. Fix it:$/);
     assert.match(failure.output, /not ok: the last test\s*$/);
     assert.ok(failure.output.length <= 256 * 1024 + 2);
-    const slow = check('timeout', 'echo last-started-test >&2 && exec sleep 10');
-    const result = runChecks({ checks: [{ ...slow, timeoutSeconds: 1 }] }, ['a.ts'], dir, actor);
+    // Long enough for the shell to start on a busy machine; the sleep still outlasts it.
+    const slow = check('timeout', 'echo last-started-test >&2 && exec sleep 30');
+    const result = runChecks({ checks: [{ ...slow, timeoutSeconds: 5 }] }, ['a.ts'], dir, actor);
     assert.equal(result.failure.timedOut, true);
     assert.match(result.failure.output, /last-started-test/);
   } finally {

@@ -8,6 +8,10 @@ What changed in each release of code-kit, newest first. Versions follow the plug
 - A project that already moved to `.code-kit/` can run `code-kit migrate` to preview this carry, then `code-kit migrate --apply` to make it. It makes no commit, and a lane still at work keeps its files until its story finishes.
 - On a large project, the lead's prompt hook no longer times out while a handover is pending. When the handover brief takes longer to build than a prompt may wait, the lead gets a note to run `code-kit lead --json` instead, and the brief isn't rebuilt on every later prompt. With `/code-kit:lead --auto`, the loop then starts when that turn ends.
 
+- When an agent's Stop is refused and it stops again with nothing changed, the refusal is repeated without running the project's checks again. A new turn, another checkout or a changed file still runs them.
+- A managed lane that hands back "Not finished:" now just stops: the runner records it and frees the lane without running checks, staging partial work or handing it back.
+- A story sent back to its lane is judged against the project's protected base, like `code-kit status` does, so a lane that picked up the lead's setup commit can still run it. A check that times out now keeps its output.
+
 ## 1.0.0-rc.2 (2026-12-18)
 
 - Run `code-kit migrate` to find scripts, CI checks and file triggers that still depend on the old project record. The preview also shows where Git would ignore generated instructions and which paths the project’s placement rules would reject.
