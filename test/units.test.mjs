@@ -16,6 +16,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { globToRegExp, matchesAny } from '../hooks/lib/glob.mjs';
 import { limitOf } from '../hooks/lib/hook.mjs';
+import {
+  etimeSeconds,
+  groupProcesses,
+  leftovers,
+  oldTempFolders,
+  strainOf,
+} from '../hooks/lib/health.mjs';
 import { loadConfig, validate, withDefaults } from '../hooks/lib/config.mjs';
 import { importsOf, layerProblems } from '../hooks/lib/layers.mjs';
 import { diffConfigs, ownershipMoves } from '../hooks/lib/diff.mjs';
@@ -6027,4 +6034,121 @@ test('an approval in force is a plain file: a link to one is not', async () => {
   writeFileSync(join(dir, '.claude', 'approvals', 'spec'), 'a reason\n');
   assert.equal(approval(dir, 'spec', { kind: 'lead' })?.reason, 'a reason');
   rmSync(dir, { recursive: true, force: true });
+});
+
+// --- spec 39: the computer's health ------------------------------------------------------------
+
+test('HLTH-2 strain needs both load averages high, memory pressure, or swap growing', () => {
+  const now = 1_000_000_000;
+  const calm = strainOf({ cores: 8, load: [20, 4, 2], pressure: 'normal', now });
+  assert.equal(calm.strained, false, 'a minute’s spike is not strain');
+  const loaded = strainOf({ cores: 8, load: [13, 12.5, 6], pressure: 'normal', now });
+  assert.equal(loaded.strained, true);
+  assert.match(loaded.reasons[0].text, /^load 13\.0 on 8 cores \(1\.6 a core\)$/);
+  assert.deepEqual(
+    strainOf({ cores: 8, load: [0, 0, 0], pressure: 'warn', now }).reasons.map((r) => r.kind),
+    ['pressure'],
+  );
+  const MIB = 1024 * 1024;
+  const swap = (ago, used) => ({ at: now - ago * 60_000, swapUsed: used * MIB });
+  const growing = strainOf({
+    cores: 8,
+    load: [0, 0, 0],
+    samples: [swap(14, 0), swap(8, 1000), swap(0, 1600)],
+    now,
+  });
+  assert.equal(growing.strained, true, 'up 600 MB within the last 10 minutes');
+  assert.match(growing.reasons[0].text, /^swap up 0\.6 GB in 8 minutes$/);
+  const old = strainOf({ cores: 8, load: [0, 0, 0], samples: [swap(14, 0), swap(0, 600)], now });
+  assert.equal(old.strained, false, 'growth older than 10 minutes is not counted');
+});
+
+test('HLTH-3 processes are grouped: sessions, their helpers, code-kit, browsers, the rest', () => {
+  const p = (pid, ppid, command, cpu = 1) => ({ pid, ppid, cpu, memory: 1024, age: 60, command });
+  const groups = groupProcesses(
+    [
+      p(10, 1, '/usr/local/bin/claude --resume'),
+      p(11, 10, 'node /x/mcp-server.js'),
+      p(12, 11, 'python3 tool.py'),
+      p(13, 10, 'node /p/code-kit/hooks/lead-prompt.mjs'),
+      p(14, 1, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+      p(15, 1, 'node vite'),
+      p(99, 1, 'node self'),
+    ],
+    99,
+  );
+  assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([k, g]) => [k, g.count])), {
+    sessions: 1,
+    helpers: 2,
+    'code-kit': 1,
+    browsers: 1,
+    other: 1,
+  });
+});
+
+test('HLTH-4 leftovers: a hub link whose project or session is gone is code-kit’s; an orphaned interpreter a day old is named', () => {
+  const DAY = 86_400;
+  const hub = '/k/hooks/lib/adapters/hub/client.mjs';
+  const p = (pid, ppid, command, age = 2 * DAY) => ({ pid, ppid, cpu: 0, memory: 0, age, command });
+  const { ours, theirs } = leftovers(
+    [
+      p(1, 1, `node ${hub} daemon --root /gone`),
+      p(2, 1, `node ${hub} daemon --root /here --watch 77`),
+      p(3, 1, `node ${hub} daemon --root /here --watch 55`),
+      p(4, 1, 'node /x/dev-server.js'),
+      p(5, 1, 'node /x/new.js', 60),
+      p(6, 300, 'node /x/child.js'),
+      p(7, 1, '/usr/libexec/node-helper'),
+    ],
+    { exists: (f) => f !== '/gone', isAlive: (pid) => pid === 55 },
+  );
+  assert.deepEqual(
+    ours.map((o) => [o.pid, o.why]),
+    [
+      [1, 'its project is gone'],
+      [2, 'the session it served ended'],
+    ],
+  );
+  assert.deepEqual(
+    theirs.map((t) => t.pid),
+    [4],
+  );
+});
+
+test('HLTH-5 only code-kit’s own temporary folders a day old are old folders', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ck-health-'));
+  for (const n of ['code-kit-check-a', 'code-kit-moves-b', 'code-kit-checkouts.noindex', 'h-other'])
+    mkdirSync(join(dir, n));
+  const later = Date.now() + 25 * 3600_000;
+  assert.deepEqual(
+    oldTempFolders({ dir, now: later })
+      .map((f) => f.slice(dir.length + 1))
+      .sort(),
+    ['code-kit-check-a', 'code-kit-moves-b'],
+  );
+  assert.deepEqual(oldTempFolders({ dir }), [], 'nothing is a day old yet');
+});
+
+test('HLTH-1 ps elapsed times read as seconds', () => {
+  assert.equal(etimeSeconds('05:07'), 307);
+  assert.equal(etimeSeconds('02:05:07'), 7507);
+  assert.equal(etimeSeconds('3-02:05:07'), 3 * 86_400 + 7507);
+  assert.equal(etimeSeconds('junk'), 0);
+});
+
+test('HLTH-6 the band says when the computer is under strain, right after a usage limit', () => {
+  const check = { exists: true, valid: true, problems: [], lanes: {} };
+  const state = projectState(check, { problems: [], stories: [] }, null, new Set());
+  const base = { state, requests: { open: [] }, stops: [], loop: { state: 'running' } };
+  assert.equal(
+    bandLines({ ...base, nextStep: { health: null } }).some((l) => l.kind === 'health'),
+    false,
+  );
+  const line = bandLines({ ...base, nextStep: { health: 'memory pressure warn' } }).find(
+    (l) => l.kind === 'health',
+  );
+  assert.equal(
+    line.text,
+    "This computer is under strain (memory pressure warn): no new lane starts until it eases. code-kit health shows what's using it.",
+  );
 });
