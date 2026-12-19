@@ -393,10 +393,21 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
       `${what}, but no check runs its tests (${tests.join(', ')}), so code-kit can't show they fail without it. Add a check whose files match them.`,
     ];
   const strict = { ...config, checks: covering.map((c) => ({ ...c, ifMissing: 'fail' })) };
-  const checkTests = (files) => ({
-    ...strict,
-    checks: proofChecks(root, from, strict.checks, files),
-  });
+  const checkTests = (files, withoutFix = false) => {
+    const checks = proofChecks(root, from, strict.checks, files);
+    // All covering checks must pass with the fix. The old implementation can
+    // have a different type signature. Only a test failure proves the bug.
+    if (withoutFix) {
+      const selected = checks.filter((c, i) => c !== strict.checks[i]);
+      if (
+        files.every((f) =>
+          selected.some((c) => matchesAny(f, c.files) && !matchesAny(f, c.exclude)),
+        )
+      )
+        return { ...strict, checks: selected };
+    }
+    return { ...strict, checks };
+  };
   const actor = { kind: 'lead', label: 'lead' };
   const unrun = (text) => Object.assign([text], { unrun: true });
   const { dir, remove } = freshCheckout(root, 'HEAD', { prefix: 'code-kit-fix-', installsFrom });
@@ -469,7 +480,8 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
         `${what}, but its tests don't pass in a fresh checkout of the branch (${withFix.title.replace(/ Fix it:$/, '')}), so code-kit can't tell whether they fail without it. If they need an install or a build first, set regression.prepare.${withFix.output ? `\n${String(withFix.output).trim().split('\n').slice(-20).join('\n')}` : ''}`,
       ];
     undo();
-    const { failure: without } = runChecks(proof, tests, dir, actor);
+    const comparison = checkTests(tests, true);
+    const { failure: without } = runChecks(comparison, tests, dir, actor);
     if (without?.timedOut || without?.missing)
       return unrun(
         what + '. The regression check could not finish without the fix. ' + without.title,
@@ -486,7 +498,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
     );
     if (!without && added.length) {
       for (const f of added) rmSync(join(dir, f), { force: true });
-      const { failure: unloaded } = runChecks(proof, tests, dir, actor);
+      const { failure: unloaded } = runChecks(comparison, tests, dir, actor);
       if (unloaded)
         return [
           `${what}, but its tests (${tests.join(', ')}) pass without the fix's other changes, and fail without it only because they load test code the fix adds (${added.join(', ')}), which the base never had. A test that goes through the code the fix changed fails on an assertion when the bug is there: write that one. If the fix is only in the tests and their helpers, keep the branch to test files.`,
@@ -496,7 +508,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
       // A check can pass without running a test at all (its runner's config leaves the file out). Broken
       // on purpose, a test it runs fails: one that still passes was never run, so it shows nothing.
       for (const f of tests) writeFileSync(join(dir, f), UNPARSEABLE);
-      const { failure: broken } = runChecks(proof, tests, dir, actor);
+      const { failure: broken } = runChecks(comparison, tests, dir, actor);
       if (!broken)
         return [
           `${what}, but the checks covering its tests (${covering.map((c) => c.name).join(', ')}) pass even with them broken, so they don't run them (${tests.join(', ')}), and code-kit can't tell whether they fail without the fix. Give the tests a check that runs them: where the test runner's default config leaves them out, a check that runs them with the config that includes them.`,
@@ -518,7 +530,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
       const rest = tests.filter((f) => !aside.includes(f));
       if (aside.length && rest.length) {
         for (const f of aside) rmSync(join(dir, f), { force: true });
-        const { failure: again } = runChecks(checkTests(rest), rest, dir, actor);
+        const { failure: again } = runChecks(checkTests(rest, true), rest, dir, actor);
         if (again?.timedOut || again?.missing)
           return unrun(what + '. The remaining tests could not finish. ' + again.title);
         if (again) output = `${again.title}\n${again.output ?? ''}`;

@@ -123,6 +123,18 @@ test('REG-1 npm runs the whole suite once and only the changed test for both pro
   assert.equal(runs.replaceAll('other', ''), '110');
   assert.equal(runs.match(/other/g)?.length, 1, runs);
   assert.deepEqual(config.checks[0].run, ['npm test']);
+  // The current tests use the corrected signature. On the old implementation a
+  // static check would fail before the runtime assertion could be observed.
+  config.checks.unshift({
+    name: 'typecheck',
+    files: ['**'],
+    run: ["grep -q 'default 1' value.mjs || (echo 'error TS2345' && exit 1)"],
+  });
+  assert.deepEqual(prove(), []);
+  assert.equal(readFileSync(join(parent, 'runs'), 'utf8'), runs + '10');
+  config.checks[0].run = ['echo broken-candidate && exit 1'];
+  assert.match(prove().join(' '), /broken-candidate/);
+  config.checks.shift();
   writeFileSync(
     join(root, 'value.test.mjs'),
     "import value from './value.mjs'; if (!value) throw Error('setup did not complete');",
