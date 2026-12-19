@@ -3,7 +3,7 @@
 // checkout, beside the requests and reviews, so every worktree and a restarted session see the same.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { GIT, commandsOf } from './shell.mjs';
 import { storyOfBranch } from './teamfacts.mjs';
 
@@ -11,7 +11,7 @@ export const QUEUE_FILE = '.claude/state/merge-queue.json';
 /** Merged and sent-back entries kept for the pane, newest last. */
 const DONE_KEPT = 20;
 
-const queueFile = (root) => join(projectWorktrees(root)[0] ?? root, QUEUE_FILE);
+const queueFile = (root) => join(mainWorktree(root), QUEUE_FILE);
 
 /**
  * The queue's entries: [{ branch, commit, passed, state, at?, reason? }], waiting ones in merge order.
@@ -109,7 +109,7 @@ export function markMerging(root, branch, pid, now = Date.now()) {
 }
 
 const LOCK_FILE = '.claude/state/merge-queue.lock';
-const lockFile = (root) => join(projectWorktrees(root)[0] ?? root, LOCK_FILE);
+const lockFile = (root) => join(mainWorktree(root), LOCK_FILE);
 const running = (pid) => {
   try {
     process.kill(pid, 0);
@@ -219,7 +219,7 @@ export function nextToMerge(entries, drift = new Map(), deferredBy = new Map()) 
 
 export const PAUSE_FILE = '.claude/state/merge-queue-paused.json';
 
-const pauseFile = (root) => join(projectWorktrees(root)[0] ?? root, PAUSE_FILE);
+const pauseFile = (root) => join(mainWorktree(root), PAUSE_FILE);
 
 /**
  * MQ-8: the lead's deliberate pause of the whole queue, { reason, at, session } or null: while it's

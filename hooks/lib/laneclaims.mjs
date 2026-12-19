@@ -6,13 +6,13 @@
 // and two agents started in the same moment can't both take a lane: the file is created exclusively.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 export const LANE_CLAIMS_DIR = '.claude/state/lanes';
 /** A claim this old is taken to be left over from an agent nobody saw stop. */
 export const LANE_CLAIM_STALE_MS = 12 * 3600_000;
 
-const dirOf = (root) => join(projectWorktrees(root)[0] ?? root, LANE_CLAIMS_DIR);
+const dirOf = (root) => join(mainWorktree(root), LANE_CLAIMS_DIR);
 const fileOf = (root, lane) => join(dirOf(root), `${lane.replace(/[^\w.-]/g, '_')}.json`);
 
 /** A session's id as people read it: its first 8 characters. */

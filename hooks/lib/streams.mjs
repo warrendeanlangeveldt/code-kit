@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join } from 'node:path';
 import { matchesAny } from './glob.mjs';
 import { layerOf } from './layers.mjs';
-import { laneOf, projectWorktrees } from './rules.mjs';
+import { laneOf, mainWorktree } from './rules.mjs';
 import { CORE } from './streamconfig.mjs';
 
 export { CORE, streamProblems } from './streamconfig.mjs';
@@ -17,7 +17,7 @@ export { CORE, streamProblems } from './streamconfig.mjs';
 export const TURNS_FILE = '.claude/state/lane-turns.json';
 export const CORE_REQUESTS_FILE = '.claude/state/core-requests.jsonl';
 
-const mainOf = (root) => projectWorktrees(root)[0] ?? root;
+const mainOf = (root) => mainWorktree(root);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** STRM-1: the project's streams, in the config's order: [{ name, label, lanes, plan, specs, platform }]. */

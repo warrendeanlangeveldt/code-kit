@@ -27,7 +27,12 @@ import { refusalCard } from '../hooks/mod/view.mjs';
 import { holdable } from '../hooks/mod/hold.mjs';
 import { claimLane, releaseLane } from '../hooks/lib/laneclaims.mjs';
 import { markMerging } from '../hooks/lib/queue.mjs';
-import { openRequests, recordRequest } from '../hooks/lib/rules.mjs';
+import {
+  mainWorktree,
+  openRequests,
+  projectWorktrees,
+  recordRequest,
+} from '../hooks/lib/rules.mjs';
 import { keptCheckoutOf } from '../hooks/lib/checkout.mjs';
 
 // SESS-1: the CLI reads the calling session from Claude Code's environment; these tests say it themselves.
@@ -2415,9 +2420,34 @@ try {
       2,
       'Only their own tool',
     );
+    // The prompt hooks find the main checkout from one git call, not by listing every worktree, and
+    // a session working in a worktree reaches the same record as one in the main checkout.
+    const wtBase = mkdtempSync(join(tmpdir(), 'code-kit-wt-'));
+    cleanups.push(wtBase);
+    const wts = [1, 2, 3].map((n) => join(wtBase, `wt-${n}`));
+    for (const [n, wt] of wts.entries())
+      execFileSync('git', ['-C', p.dir, 'worktree', 'add', '-q', '-b', `wt-${n}`, wt]);
+    pKit('point', 'set', 'story:ST-1601', '--session', S);
+    const fromTree = spawnSync('node', [join(hooks, 'point-prompt.mjs')], {
+      input: JSON.stringify({ cwd: wts[1], session_id: S, prompt: 'x' }),
+      env: { ...process.env, CLAUDE_PROJECT_DIR: wts[1] },
+      encoding: 'utf8',
+    });
+    expect(
+      'the prompt hooks find the main checkout without listing the worktrees, from a worktree too',
+      truth(
+        said(fromTree).includes('story ST-1601') &&
+          !existsSync(join(p.dir, `.claude/state/pointing/${S}.json`)) &&
+          wts.every((wt) => mainWorktree(wt) === projectWorktrees(wt)[0]) &&
+          mainWorktree(p.dir) === projectWorktrees(p.dir)[0],
+        fromTree.stdout + fromTree.stderr,
+      ),
+      0,
+    );
+    for (const wt of wts) execFileSync('git', ['-C', p.dir, 'worktree', 'remove', '--force', wt]);
   }
 
-  // --- bug reports for code-kit (REPORT-1 to REPORT-3) --------------------------------------------
+  // --- bug reports for code-kit (REPORT-1 to REPORT-3)--------------------------------------------
   {
     const r = newRepo();
     cleanups.push(r.dir);
@@ -6895,12 +6925,19 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
       0,
     );
     // #62: a check that runs out of time keeps the branch in the queue; #57: a failure is named
-    // through the runtime's warnings, and recorded with it.
+    // through the runtime's warnings, and recorded with it. What the slow check started (a test
+    // runner's browser, here a process of its own) ends with it.
     q.git('checkout', '-q', 'main');
     const withChecks = JSON.parse(readFileSync(join(q.dir, '.claude/code-kit.json'), 'utf8'));
+    const slowChild = join(q.dir, '..', `${basename(q.dir)}-slow-child.pid`);
     withChecks.checks = [
       ...(withChecks.checks ?? []),
-      { name: 'slow suite', files: ['runbooks/slow/**'], run: ['sleep 3'], timeoutSeconds: 1 },
+      {
+        name: 'slow suite',
+        files: ['runbooks/slow/**'],
+        run: [`sh -c 'echo $$ > ${slowChild}; exec sleep 30' & sleep 3`],
+        timeoutSeconds: 1,
+      },
       { name: 'noisy suite', files: ['runbooks/noisy/**'], run: ['node runbooks/noisy.mjs'] },
     ];
     writeFileSync(join(q.dir, '.claude/code-kit.json'), JSON.stringify(withChecks, null, 2));
@@ -6922,6 +6959,23 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
     }
     qKit('queue', 'add', 'platform/st-g');
     const slow = qKit('queue', 'merge', '--delegated');
+    const slowPid = Number(readFileSync(slowChild, 'utf8'));
+    let slowLeft = true;
+    for (const until = Date.now() + 5000; slowLeft && Date.now() < until;) {
+      try {
+        process.kill(slowPid, 0);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      } catch {
+        slowLeft = false;
+      }
+    }
+    if (slowLeft) process.kill(slowPid, 'SIGKILL');
+    rmSync(slowChild, { force: true });
+    expect(
+      'a check that runs out of time is ended with everything it started, so nothing it ran keeps running',
+      truth(slowPid > 0 && !slowLeft, `process ${slowPid} still running`),
+      0,
+    );
     expect(
       "#62 a check that didn't finish leaves the branch at the head of the queue, not sent back",
       truth(
@@ -15730,6 +15784,39 @@ else process.exit(1);
     expect(
       'HUBR-8 nothing code-kit prints names the hub when the config names none',
       truth(!/hub/i.test(plain.replace(/github/gi, '')), plain),
+      0,
+    );
+    // A daemon with no session process to watch ends when its project is taken away, and makes none
+    // of the project's folders again: test runs and removed worktrees left them running for days.
+    const clientJs = join(here, '..', 'hooks', 'lib', 'adapters', 'hub', 'client.mjs');
+    const orphanPid = Number(
+      execFileSync(
+        'sh',
+        [
+          '-c',
+          `"${process.execPath}" "${clientJs}" --url ${hubUrl} daemon --root "${repo}" --session gone >/dev/null 2>&1 & echo $!`,
+        ],
+        { encoding: 'utf8', env },
+      ).trim(),
+    );
+    const orphanAlive = () => {
+      try {
+        process.kill(orphanPid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const linked = waitUntil(() => existsSync(join(repo, '.claude/state/hub-daemon-gone.json')));
+    const moved = `${repo}-moved`;
+    renameSync(repo, moved);
+    const ended = waitUntil(() => !orphanAlive(), 15000);
+    if (!ended) process.kill(orphanPid, 'SIGKILL');
+    const remade = existsSync(repo);
+    renameSync(moved, repo);
+    expect(
+      'a hub daemon whose project is taken away ends, and leaves no folders behind it',
+      truth(linked && ended && !remade, JSON.stringify({ linked, ended, remade })),
       0,
     );
   }

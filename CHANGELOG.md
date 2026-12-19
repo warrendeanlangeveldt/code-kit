@@ -2,6 +2,12 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 0.47.1 (2026-12-20)
+
+- **Prompt hooks no longer time out in projects with many worktrees.** Every hook that keeps its record in the main checkout found it by listing all of the project's worktrees and resolving each one's path. With dozens of worktrees on a busy machine, that took seconds, and the four hooks that run on each message (`turn-prompt`, `lead-prompt`, `point-prompt`, `answer-prompt`) went past their 10 second limit, so Claude Code discarded what they said. They now find the main checkout with a single git call and finish in well under a second. Nothing changes in what they record or say.
+- **Nothing a check starts keeps running after it.** When a project check, an install, a fix's `regression.prepare`, a `preview.build` or a post-edit check ran out of time, code-kit ended only the shell it started, so what the shell had started (pnpm, a test runner, Playwright's browsers, a dev server) kept running and kept using the machine. Each of these commands now runs in a process group of its own, which is ended when the command finishes, runs out of time, or when whatever ran it (a hook its tool timed out) goes away.
+- **The hub's background link ends with its project.** A session's link to a hosted team provider kept running when its project folder was removed, made the folder's `.claude/state` again, and retried the hub forever. It now ends when the folder is gone, and, for a session whose process it can't watch, after two hours without reaching the hub; the next session starts a new one.
+
 ## 0.47.0 (2026-12-12)
 
 - **Point at a design state in a build.** A design state's id may end in `@<build>`: `design:<screen file>#<n>@ST-1601` names the lane build the state was drawn from, `@base` the base branch's build. `point --json` gives the id as set and a title ending ` · ST-1601` (or ` · base`), and the session is told which build is meant. Without the suffix nothing changes.

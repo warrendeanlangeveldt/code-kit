@@ -7,7 +7,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { markdownFiles, readStories, storyBranch } from './plan.mjs';
 import { sendBacks } from './reviews.mjs';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { agentFileModel, storyModel } from './schedule.mjs';
 import { securityRequirementIds } from './security.mjs';
 
@@ -15,7 +15,7 @@ import { securityRequirementIds } from './security.mjs';
 const LEAD_LANES = ['lead', 'design'];
 
 export const DISPATCHES_FILE = '.claude/state/dispatches.jsonl';
-const dispatchesFile = (root) => join(projectWorktrees(root)[0] ?? root, DISPATCHES_FILE);
+const dispatchesFile = (root) => join(mainWorktree(root), DISPATCHES_FILE);
 
 const readText = (path) => {
   try {

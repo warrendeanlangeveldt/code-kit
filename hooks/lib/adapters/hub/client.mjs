@@ -47,6 +47,9 @@ const OPS = [
 const SIGN_IN = 'code-kit team provider signin';
 const DOWN_AFTER_MS = 60_000;
 const PRESENCE_MS = 30_000;
+// A daemon with no session process to watch (a tool code-kit can't find the process of) ends once the
+// hub has been out of reach this long: nothing else would end it, and the next session starts another.
+const UNWATCHED_DOWN_MS = 2 * 60 * 60_000;
 const EVENTS_KEPT = 500;
 
 // --- where things are kept ---------------------------------------------------------------------
@@ -631,6 +634,7 @@ async function daemon({ root, session, watch }) {
   writeJson(join(dir, `hub-daemon-${session}.json`), { pid: process.pid, started: Date.now() });
   let lastId = readJson(streamFile, {}).lastId ?? 0;
   let refreshing = null;
+  let downSince = null;
   const refresh = () => {
     refreshing ??= (async () => {
       await new Promise((r) => setTimeout(r, 300));
@@ -659,7 +663,11 @@ async function daemon({ root, session, watch }) {
     }
   };
   const tick = setInterval(() => {
-    if (watch && !alive(watch)) stop();
+    // Its session ended, its project was taken away, or, watching nothing, it can't reach the hub.
+    const orphaned = watch
+      ? !alive(watch)
+      : downSince !== null && Date.now() - downSince > UNWATCHED_DOWN_MS;
+    if (orphaned || !existsSync(root)) stop();
     else presence();
   }, PRESENCE_MS);
   let stopping = false;
@@ -689,6 +697,7 @@ async function daemon({ root, session, watch }) {
         },
       });
       if (res.status === 401 || res.status === 403 || res.status === 404) {
+        downSince ??= Date.now();
         writeJson(streamFile, {
           lastId,
           connected: false,
@@ -701,6 +710,7 @@ async function daemon({ root, session, watch }) {
       markUp(root);
       writeJson(streamFile, { lastId, connected: true, at: Date.now() });
       backoff = 1000;
+      downSince = null;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -723,11 +733,18 @@ async function daemon({ root, session, watch }) {
         }
       }
     } catch {
+      downSince ??= Date.now();
+      // Writing now would make the folders of a project taken away again.
+      if (stopping || !existsSync(root)) return stop();
       markDown(root);
       writeJson(streamFile, { lastId, connected: false, at: Date.now() });
     }
     trim(eventsFile);
-    await new Promise((r) => setTimeout(r, backoff));
+    // Waits out the backoff a second at a time, so a project taken away meanwhile ends it at once.
+    for (const until = Date.now() + backoff; Date.now() < until;) {
+      if (stopping || !existsSync(root)) return stop();
+      await new Promise((r) => setTimeout(r, Math.min(1000, until - Date.now())));
+    }
     backoff = Math.min(backoff * 2, 30_000);
   }
 }

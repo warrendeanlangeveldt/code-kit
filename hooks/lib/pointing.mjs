@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { readRegister } from './designs.mjs';
 import { readRequirements, readStories } from './plan.mjs';
 import { readQuestions } from './questions.mjs';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 export const POINTING_DIR = '.claude/state/pointing';
 export const POINTING_MOST = 5;
@@ -36,8 +36,7 @@ export const isPointingItem = (item) =>
   typeof item.id === 'string' &&
   ID_OF[item.kind].test(item.id);
 
-const fileOf = (root, session) =>
-  join(projectWorktrees(root)[0] ?? root, POINTING_DIR, `${session}.json`);
+const fileOf = (root, session) => join(mainWorktree(root), POINTING_DIR, `${session}.json`);
 
 /**
  * POINT-1: sets what the person points at in `session` (an empty list clears it). Refuses an item that

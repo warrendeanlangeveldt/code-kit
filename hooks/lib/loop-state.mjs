@@ -4,14 +4,14 @@
 // lead too. The mod records both through the CLI.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { leadSession, makeLead, readSession } from './sessions.mjs';
 
 export const LOOP_FILE = '.claude/state/loop.json';
 /** LOOP-10: a lead session renews its lease well within this; one not renewed for this long has ended. */
 export const LEAD_LEASE_MS = 90000;
 
-const loopFile = (root) => join(projectWorktrees(root)[0] ?? root, LOOP_FILE);
+const loopFile = (root) => join(mainWorktree(root), LOOP_FILE);
 
 function readRaw(root) {
   try {

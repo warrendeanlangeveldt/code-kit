@@ -2,14 +2,14 @@
 // PostToolUse (Edit|MultiEdit|Write): the layer rules for the edited file, then the project's own
 // per-file checks (lint, format); failures are fed back to Claude.
 import { existsSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { runTree } from './lib/processtree.mjs';
 import { join } from 'node:path';
 import { matchesAny } from './lib/glob.mjs';
 import { loadBaseline, newProblems } from './lib/baseline.mjs';
 import { block, start } from './lib/hook.mjs';
 import { brokenLayerRule, layerProblems } from './lib/layers.mjs';
 import { noteFor } from './lib/standards.mjs';
-import { projectWorktrees, relativeTo, worktreeRoot } from './lib/rules.mjs';
+import { mainWorktree, projectWorktrees, relativeTo, worktreeRoot } from './lib/rules.mjs';
 import { noteEditing, noteWrite } from './lib/sessions.mjs';
 
 const { input, project, config, error } = start();
@@ -22,7 +22,7 @@ if (!root) process.exit(0); // another repository, or Claude's memory: not this 
 const rel = relativeTo(root, target);
 if (!existsSync(join(root, rel))) process.exit(0);
 // SESS-5: in the checkout every session shares, which session wrote the file, for a blocked git to name.
-if (root === projectWorktrees(project)[0]) noteWrite(project, input.session_id, rel);
+if (root === mainWorktree(project)) noteWrite(project, input.session_id, rel);
 // The file the session is editing, in whichever checkout: for the team provider's presence and report.
 noteEditing(project, input.session_id, rel);
 
@@ -35,9 +35,8 @@ if (note) problems.push(note.trim());
 const quoted = `'${rel.replace(/'/g, `'\\''`)}'`;
 for (const check of config.postEdit) {
   if (!matchesAny(rel, check.files) || matchesAny(rel, check.exclude)) continue;
-  const res = spawnSync(check.run.replaceAll('{file}', quoted), {
+  const res = runTree(check.run.replaceAll('{file}', quoted), {
     cwd: root,
-    shell: true,
     encoding: 'utf8',
     timeout: 80_000,
   });
