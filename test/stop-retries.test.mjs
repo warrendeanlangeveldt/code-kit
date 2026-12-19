@@ -11,7 +11,74 @@ import { prepareFinish } from '../hooks/lib/run.mjs';
 import { claimLane } from '../hooks/lib/laneclaims.mjs';
 import { headOf } from '../hooks/lib/events.mjs';
 import { reportFile } from '../hooks/lib/record.mjs';
-import { runCommand } from '../hooks/lib/checks.mjs';
+import { runChecks, runCommand } from '../hooks/lib/checks.mjs';
+import { proveFix } from '../hooks/lib/regression.mjs';
+
+test('REG-1 npm runs the whole suite once and only the changed test for both proofs', (t) => {
+  // A nested Node test runner detects recursion and silently declines to run.
+  const context = process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_TEST_CONTEXT;
+  if (context !== undefined) t.after(() => (process.env.NODE_TEST_CONTEXT = context));
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-regression-')));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const root = join(parent, 'project');
+  mkdirSync(root);
+  const git = (...args) => execFileSync('git', args, { cwd: root });
+  const save = () => {
+    git('add', '-A');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'test');
+  };
+  const log = (text) =>
+    "import {appendFileSync} from 'node:fs'; appendFileSync(" +
+    JSON.stringify(join(parent, 'runs')) +
+    ', ' +
+    text +
+    ');\n';
+  git('init', '-q', '-b', 'main');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }));
+  writeFileSync(join(root, 'value.mjs'), 'export default 0;');
+  writeFileSync(join(root, 'unrelated.test.mjs'), log("'other'"));
+  save();
+  const from = headOf(root);
+  writeFileSync(join(root, 'value.mjs'), 'export default 1;');
+  writeFileSync(
+    join(root, 'value.test.mjs'),
+    "import value from './value.mjs'; import assert from 'node:assert/strict';\n" +
+      log('String(value)') +
+      'assert.equal(value, 1);',
+  );
+  save();
+  const config = { anyActor: [], checks: [{ name: 'unit', files: ['**'], run: ['npm test'] }] };
+  const changed = ['value.mjs', 'value.test.mjs'];
+  const checks = runChecks(config, changed, root, { kind: 'lead' });
+  assert.equal(checks.failure, null, checks.failure?.output);
+  const prove = () =>
+    proveFix({ root, from, base: 'main', changed, config, fix: { what: 'value' } });
+  assert.deepEqual(prove(), []);
+  const runs = readFileSync(join(parent, 'runs'), 'utf8');
+  assert.equal(runs.replaceAll('other', ''), '110');
+  assert.equal(runs.match(/other/g)?.length, 1, runs);
+  assert.deepEqual(config.checks[0].run, ['npm test']);
+  writeFileSync(
+    join(root, 'value.test.mjs'),
+    "import value from './value.mjs'; if (!value) throw Error('setup did not complete');",
+  );
+  save();
+  assert.match(prove().join(' '), /without showing an assertion/);
+  // A changed command must use the original suite on both sides of the proof.
+  writeFileSync(
+    join(root, 'package.json'),
+    JSON.stringify({ scripts: { test: 'node --test --test-reporter=spec' } }),
+  );
+  writeFileSync(
+    join(root, 'value.test.mjs'),
+    "import value from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value, 1);",
+  );
+  save();
+  changed.push('package.json');
+  assert.deepEqual(prove(), []);
+  assert.equal(readFileSync(join(parent, 'runs'), 'utf8').match(/other/g)?.length, 3);
+});
 
 test('a timed-out suite cannot keep working behind the next check', async (t) => {
   if (process.platform === 'win32') return t.skip('requires POSIX process groups');
