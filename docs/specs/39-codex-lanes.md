@@ -36,11 +36,13 @@ Decode additions, updates, moves and deletions. Check the source and destination
 
 ### CODEX-3 A checked hand-back
 
-A lane uses `save-report` for the requirement table and report. The runner collects the branch reports in the main checkout. The Stop event checks the hand-back, ownership, each changed file and project checks. A refusal returns the reason to the CLI. A repeated refusal without progress ends the run as stopped.
+A lane uses `save-report` for the requirement table and report. The runner collects the branch reports in the main checkout. The Stop event checks the hand-back, ownership and each changed file. A refusal returns the reason to the CLI. A repeated refusal without progress ends the run as stopped.
 
 **Acceptance**
 
 - A missing report prompts another turn. The final message is at most ten lines and 1,200 characters.
+- A hand-back starting with `Not finished:` ends the run as stopped. Preserve the reason, reports and local edits. Only a completed hand-back runs project checks, once after the worker exits and before staging.
+- On a Stop retry outside a managed run, repeat the prior check refusal only when the session, actor, checkout, revision, configuration and changed files still match. Fresh turns and independent verification run their own checks.
 - Require the complete hook sequence, successful exit and unchanged checked files. Stage the named paths, run the existing commit guard and commit locally on the story branch. Run the regular Stop check on the clean checkout and record one hand-back. The review, queue and merge remain separate.
 - A failed or interrupted process records a stop, releases its own claim and preserves the branch and worktree. A subsequent launch leaves dirty work for recovery.
 

@@ -4097,6 +4097,10 @@ test("a check's long output never stops it: its exit code decides, and its end i
     assert.match(failure.title, /fails\. Fix it:$/);
     assert.match(failure.output, /not ok: the last test\s*$/);
     assert.ok(failure.output.length <= 256 * 1024 + 2);
+    const slow = check('timeout', 'echo last-started-test >&2 && exec sleep 10');
+    const result = runChecks({ checks: [{ ...slow, timeoutSeconds: 1 }] }, ['a.ts'], dir, actor);
+    assert.equal(result.failure.timedOut, true);
+    assert.match(result.failure.output, /last-started-test/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -4444,6 +4448,19 @@ test('HAND-6 the loop hands over designs only in the design tool', async () => {
   assert.notEqual(stepKey(step), stepKey({ step: 'design', args: 'ST-1' }));
 });
 
+test('PROC-2 managed workers leave configured full checks to the runner', () => {
+  const root = mkdtempSync(join(tmpdir(), 'code-kit-managed-'));
+  try {
+    const config = withDefaults(clone());
+    const managed = processRules(root, config);
+    assert.match(managed, /runner will run the full suite once/);
+    assert.doesNotMatch(managed, /run the full suite once, before handing back/);
+    assert.match(agentRules(root, config), /run the full suite once, before you commit/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // A session on an older code-kit tells a newer one's instructions from out-of-date ones by this number.
 test('ONB-8 the instructions version is raised whenever what they say changes', () => {
   const root = mkdtempSync(join(tmpdir(), 'code-kit-rendered-'));
@@ -4465,7 +4482,7 @@ test('ONB-8 the instructions version is raised whenever what they say changes', 
       version: INSTRUCTIONS_VERSION,
       rendered: createHash('sha256').update(rendered).digest('hex'),
     },
-    { version: 23, rendered: '773bcd1f4bac6c1267d147d998ba89177961d5d582aa81206b0644da39062d4c' },
+    { version: 24, rendered: 'cf0878f0d6b367c4bea993191d683f253d59c88ab041ba2f9f4d5c4228a9a150' },
     'The instructions changed: raise INSTRUCTIONS_VERSION in hooks/lib/instructions.mjs, then set this version and hash.',
   );
 });

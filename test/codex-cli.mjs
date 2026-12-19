@@ -321,6 +321,7 @@ try {
   );
   const failed = await launch('ST-2', 1);
   assert.match(failed, /Configured project check refused this edit/);
+  assert.equal(readFileSync(checkLog, 'utf8'), 'after\nafter\n');
   assert.equal(git('rev-parse', 'web/st-2'), base);
   const lane = join(cwd, '.code-kit/worktrees/lane-web');
   assert.equal(git('-C', lane, 'diff', '--cached', '--name-only'), '');
@@ -328,6 +329,24 @@ try {
   assert.ok(!readEvents(cwd, 'ST-2').some((e) => e.kind === 'handback'));
   assert.deepEqual(laneClaims(cwd), []);
   rmSync(join(lane, 'apps/office/reject.txt'));
+  // PROC-2. A worker explicitly stopping with reports and valid edits must
+  // leave those edits for recovery without another project check or commit.
+  const reason = 'Not finished: ST-2 needs another pass.';
+  replies.push(
+    replies[0],
+    ['patch', '*** Begin Patch\n*** Add File: apps/office/draft.txt\n+Draft\n*** End Patch'],
+    replies[4],
+    ['message', reason],
+  );
+  const unfinished = await launch('ST-2', 1);
+  assert.ok(unfinished.includes(reason), unfinished);
+  assert.equal(readFileSync(checkLog, 'utf8'), 'after\nafter\n');
+  assert.equal(git('rev-parse', 'web/st-2'), base);
+  assert.equal(git('-C', lane, 'diff', '--cached', '--name-only'), '');
+  assert.equal(readFileSync(join(lane, 'apps/office/draft.txt'), 'utf8'), 'Draft\n');
+  assert.ok(!readEvents(cwd, 'ST-2').some((e) => e.kind === 'handback'));
+  assert.deepEqual(laneClaims(cwd), []);
+  rmSync(join(lane, 'apps/office/draft.txt'));
   replies.push(replies[0], [
     'patch',
     '*** Begin Patch\n*** Add File: apps/office/c.txt\n+Unfinished\n*** End Patch',

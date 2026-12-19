@@ -97,6 +97,7 @@ function runCheck(check, files, root, actor, skipped, skipExecution, strict) {
         return {
           check: check.name,
           timedOut: res.error?.code === 'ETIMEDOUT' || res.signal === 'SIGTERM',
+          output: res.output,
           title: `${check.name}: \`${command}\` did not finish${where} (${res.error?.code ?? res.signal}) within ${check.timeoutSeconds ?? 240} seconds; \`timeoutSeconds\` on the check gives it longer.`,
         };
       if (res.status !== 0)

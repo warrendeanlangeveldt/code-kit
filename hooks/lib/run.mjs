@@ -21,6 +21,7 @@ import { loadConfig } from './config.mjs';
 import { readAgent } from './recordreads.mjs';
 import { allRequirements, traceProblems, readStories, storyStates } from './plan.mjs';
 import { activeDeferrals } from './deferrals.mjs';
+import { baseRefs } from './worktrees.mjs';
 import { instructionsState, processRules } from './instructions.mjs';
 import { laneTree, laneTreePath } from './lanetrees.mjs';
 import { laneClaim, releaseLane } from './laneclaims.mjs';
@@ -151,7 +152,8 @@ function validate(job, act) {
   const status = String(act.message ?? '').trim();
   if (!status || status.length > 1200 || status.split('\n').filter((l) => l.trim()).length > 10)
     throw Error('Return a hand-back of one to ten short lines, at most 1200 characters.');
-  if (!paths.length && !/^Not finished:/i.test(status))
+  const unfinished = /^Not finished:/i.test(status);
+  if (!paths.length && !unfinished)
     throw Error('No changes to hand back. Explain unfinished work with "Not finished:".');
   const required = files(job);
   if (!paths.length) required.shift();
@@ -183,7 +185,7 @@ function validate(job, act) {
   }
   if (fingerprint(job, changed(job)) !== digest)
     throw Error('The files changed during validation. Inspect the lane before finishing.');
-  return { paths, digest, checks: checksDigest(config) };
+  return unfinished ? null : { paths, digest, checks: checksDigest(config) };
 }
 const checksDigest = (config) =>
   createHash('sha256')
@@ -192,6 +194,12 @@ const checksDigest = (config) =>
 export function prepareFinish(job, act) {
   collect(job);
   const proof = validate(job, act);
+  if (!proof) {
+    // Let the worker exit. The runner records the stop and releases its claim
+    // without running project checks, staging partial work or handing it back.
+    refusedFinish(job, act.message.trim());
+    return;
+  }
   delete job.refusal;
   job.proof = { ...proof, message: act.message };
   save(job);
@@ -247,7 +255,7 @@ function finish(job) {
       lane: job.lane,
       label: job.type,
     });
-    if (failure) throw Error(failure.title + '\n' + failure.output);
+    if (failure) throw Error([failure.title, failure.output].filter(Boolean).join('\n'));
     owned(job);
     if (fingerprint(job, changed(job)) !== digest)
       throw Error('A check changed files. Review them and run the checks again.');
@@ -379,7 +387,8 @@ export async function runLane({ root, session, story, tool, brief, dryRun, route
   if ((session && (member?.role !== 'lead' || member.ended)) || process.env.CODE_KIT_RUN)
     throw Error('Only the lead or person starts a lane.');
   const planned = readStories(root, config.docs.plan);
-  const states = storyStates(root, planned, 'HEAD');
+  // A lane can contain the lead's setup commit without having landed on the project base.
+  const states = storyStates(root, planned, baseRefs(root, config)[0] ?? 'HEAD');
   const s = states.find((s) => s.id === story);
   if (
     !s ||

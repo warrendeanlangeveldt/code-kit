@@ -42,6 +42,6 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/units.test.mjs test/recordreads.test.mjs test/checkout-installed-files.test.mjs && node test/hooks.test.mjs && node test/mod.mjs"
+    "test": "node --test test/units.test.mjs test/recordreads.test.mjs test/checkout-installed-files.test.mjs test/stop-retries.test.mjs && node test/hooks.test.mjs && node test/mod.mjs"
   }
 }

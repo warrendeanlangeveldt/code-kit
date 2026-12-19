@@ -116,6 +116,7 @@ export function actOf(data, expected, hint) {
     response: data.tool_response,
     error: data.error,
     message: data.last_assistant_message,
+    stopRetry: data.stop_hook_active === true,
     name: data.name,
   };
 }
