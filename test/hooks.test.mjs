@@ -8416,6 +8416,11 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
     truth(res.status === 1 && (res.stdout + res.stderr).includes(text), res.stdout + res.stderr);
   // These checks are of branches and their rules, not of previews (spec 35 has its own block): none here.
   const { preview: _v35, ...vRules } = JSON.parse(fixture);
+  vRules.checks.push({
+    name: 'count verification runs',
+    files: ['apps/office/lib/a.ts'],
+    run: ['echo ran >> .git/verify-count'],
+  });
   vPut('.claude/code-kit.json', JSON.stringify(vRules));
   vPut('design/approved-screens.json', JSON.stringify({ screens: [] }));
   vPut('packages/schemas/src/s.ts', 'export const S = 1;\n');
@@ -8424,6 +8429,30 @@ const op = process.argv[2]; let input = ''; process.stdin.on('data', (d) => (inp
   v.git('checkout', '-q', '-b', 'web/st-1');
   vPut('apps/office/lib/a.ts', 'export const a = 1;\n');
   vCommit('web work');
+  const verifyCount = join(v.dir, '.git/verify-count');
+  for (const word of ['--help', '-h', 'help']) {
+    const usage = verify(word);
+    expect(
+      `verify ${word} prints usage without running project checks`,
+      truth(
+        usage.status === 0 &&
+          usage.stdout.includes('Usage: code-kit verify') &&
+          !existsSync(verifyCount),
+        usage.stdout + usage.stderr,
+      ),
+      0,
+    );
+  }
+  for (const args of [['--no-check'], ['--', '--help']]) {
+    const invalid = verify(...args);
+    expect(
+      `verify refuses ${args.join(' ')} without running project checks`,
+      truth(invalid.status === 1 && !existsSync(verifyCount), invalid.stdout + invalid.stderr),
+      0,
+    );
+  }
+  expect('ordinary verify runs the matching check once', verify(), 0);
+  expect('one verification run recorded', truth(readFileSync(verifyCount, 'utf8') === 'ran\n'), 0);
   expect('verify passes a lane branch that stays in its paths', verify('--no-checks'), 0);
   const asJson = verify('--no-checks', '--json');
   expect(

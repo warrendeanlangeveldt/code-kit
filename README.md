@@ -748,6 +748,7 @@ code-kit diff --config .code-kit/config.draft.json  # what a draft changes
 code-kit baseline [--write] # layer violations in the code as it is
 code-kit graph [--depth N]  # which folders import which
 code-kit verify [--base ref] [--branch name] [--no-checks] [--json]  # a branch's changes, for CI and review
+code-kit verify --help                                           # show usage without running any checks
 code-kit security [--base ref] [--branch name] [--json]  # whether a branch needs the security review, and why: sign-in, permissions, outside input, personal data, payments, secrets, dependencies
 code-kit status [--base ref] [--json]  # stories and requirements against the spec
 code-kit next [--base ref] [--json]    # the step to take now, from the project's state
