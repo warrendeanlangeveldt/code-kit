@@ -62,8 +62,7 @@ export function readAgent(root, agent) {
 }
 
 /** The approval log's entries, oldest first (the main checkout's: what's merged). Read once per read. */
-export const approvalLog = (root) =>
-  jsonLines(join(mainWorktree(root), record(root).approvalLog));
+export const approvalLog = (root) => jsonLines(join(mainWorktree(root), record(root).approvalLog));
 
 const said = (e) => ({ words: e.reason ?? '', at: e.grantedAt ?? e.at });
 

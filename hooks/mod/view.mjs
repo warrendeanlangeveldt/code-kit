@@ -545,6 +545,13 @@ export function bandLines({
       text: limitText(loop.limited),
       actions: [{ id: 'tryNow', label: 'Try now' }],
     });
+  // HLTH-6: the computer is under strain, so no new lane starts until it eases.
+  if (nextStep?.health)
+    lines.push({
+      kind: 'health',
+      text: `This computer is under strain (${nextStep.health}): no new lane starts until it eases. code-kit health shows what's using it.`,
+      actions: [],
+    });
   // LOOP-7: the milestone is done; SESS-2: where the loop is led from, when it isn't this session.
   if (loop?.state === 'done')
     lines.push({

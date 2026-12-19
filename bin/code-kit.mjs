@@ -383,6 +383,16 @@ import { decisionsFor, openDecisions } from '../hooks/lib/decisionstore.mjs';
 import { WORKFLOWS_DIR, ciFindings, ciUsage, releaseBranch } from '../hooks/lib/ci.mjs';
 import { COST_APPROVAL, costReport, infraFiles, money } from '../hooks/lib/costs.mjs';
 import {
+  clean as cleanLeftovers,
+  gb,
+  groupProcesses,
+  leftovers,
+  listProcesses,
+  oldTempFolders,
+  readHealth,
+  strainWords,
+} from '../hooks/lib/health.mjs';
+import {
   Stop,
   WORKFLOW_FILE,
   carryProblem,
@@ -2532,6 +2542,81 @@ function settings() {
     out(
       `${r.key.padEnd(44)} ${JSON.stringify(r.value).padEnd(14)} ${r.value === r.default ? '' : `(default ${JSON.stringify(r.default)}) `}${r.about}`,
     );
+}
+
+/**
+ * HLTH-1 to HLTH-5: this computer's load, memory pressure and swap, whether it's under strain, where the
+ * load comes from, and what's left running. --clean ends code-kit's own leftovers and removes its old
+ * temporary folders; what something else left is only named, for the person. Needs no config: it's the
+ * computer's, not the project's.
+ */
+function healthCommand() {
+  const health = readHealth();
+  const processes = listProcesses();
+  const groups = groupProcesses(processes);
+  const left = leftovers(processes);
+  const temp = oldTempFolders();
+  const done = flag('--clean') ? cleanLeftovers({ processes }) : null;
+  if (flag('--json'))
+    return out(
+      JSON.stringify(
+        {
+          ...health,
+          groups,
+          busiest: [...processes]
+            .filter((p) => p.pid !== process.pid)
+            .sort((a, b) => b.cpu - a.cpu)
+            .slice(0, 5),
+          leftovers: { ours: left.ours, theirs: left.theirs, tempFolders: temp.length },
+          cleaned: done && {
+            ended: done.ended.map((p) => p.pid),
+            removed: done.removed.length,
+          },
+        },
+        null,
+        2,
+      ),
+    );
+  const { cores, load, memory, swap, pressure } = health;
+  out(
+    `This computer: load ${load[0].toFixed(1)} on ${cores} cores (${(load[0] / cores).toFixed(1)} a core); memory ${gb(memory.total - memory.free)} of ${gb(memory.total)} in use${pressure ? `, pressure ${pressure}` : ''}${swap ? `; swap ${gb(swap.used)} of ${gb(swap.total)}${health.swapGrowth > 0 ? `, up ${gb(health.swapGrowth)} in the last 10 minutes` : ''}` : ''}.`,
+  );
+  out(
+    health.strained
+      ? `Under strain: ${strainWords(health)}. code-kit starts no new lane until it eases.`
+      : 'Not under strain: lanes start as usual.',
+  );
+  const NAMES = {
+    sessions: 'Claude and Codex sessions',
+    helpers: 'their helpers (MCP servers, tools)',
+    browsers: 'browsers',
+    'code-kit': 'code-kit',
+    other: 'everything else',
+  };
+  const rows = Object.entries(NAMES).filter(([k]) => groups[k]);
+  if (rows.length) {
+    out('Where it goes:');
+    for (const [k, name] of rows)
+      out(
+        `  ${name.padEnd(36)} ${String(groups[k].count).padStart(4)}  cpu ${`${Math.round(groups[k].cpu)}%`.padStart(5)}  memory ${gb(groups[k].memory)}`,
+      );
+  }
+  const age = (s) => (s >= 86400 ? `${Math.floor(s / 86400)}d` : `${Math.floor(s / 3600)}h`);
+  const short = (c) => (c.length > 100 ? `${c.slice(0, 97)}…` : c);
+  if (done) {
+    out(
+      `Cleaned: ended ${done.ended.length} of code-kit's leftover process${done.ended.length === 1 ? '' : 'es'}, removed ${done.removed.length} old temporary folder${done.removed.length === 1 ? '' : 's'}.`,
+    );
+  } else if (left.ours.length || temp.length) {
+    out("code-kit's own leftovers (code-kit health --clean ends them):");
+    for (const p of left.ours) out(`  ${p.pid}  ${p.kind}, ${p.why}, running ${age(p.age)}`);
+    if (temp.length)
+      out(`  ${temp.length} temporary folder${temp.length === 1 ? '' : 's'} a day old or more`);
+  } else out('code-kit has left nothing running.');
+  if (left.theirs.length) {
+    out("Left running by something that has ended (not code-kit's: stop them yourself if unused):");
+    for (const p of left.theirs) out(`  ${p.pid}  ${age(p.age).padStart(4)}  ${short(p.command)}`);
+  }
 }
 
 /**
@@ -5533,6 +5618,7 @@ const commands = {
   'sent-back': () => (rest.length === 1 ? sentBackCommand(rest[0]) : usage()),
   ci: ciCommand,
   cost: () => (rest.length === 0 ? costCommand() : usage()),
+  health: () => (rest.length === 0 ? healthCommand() : usage()),
   cloud: cloudCommand,
   release: () => (rest.length === 1 ? releaseCommand(rest[0]) : usage()),
   replay: () => (rest.length === 1 ? replayCommand(rest[0]) : usage()),
@@ -5581,7 +5667,7 @@ function usage() {
       '              | who | task "<what>" --touches globs | task done | task take <session>\n' +
       '              | decisions [--json] [--all] | read --json [--stream <name>]\n' +
       '              | ci check [--json] | ci usage [--days N] [--json] | release <version>\n' +
-      '              | cost [--json]\n' +
+      '              | cost [--json] | health [--json] [--clean]\n' +
       '              | cloud [--json] | cloud up | cloud signin | cloud open | cloud console | cloud stop | cloud down [--discard] | cloud workflow [--write]\n' +
       '              | hold <id> [--minutes N] | hold <id> --answer approved|refused\n' +
       '              | impact [--story <id>] [--for <paths>...] [--json] | epic <id> [--json]\n' +
