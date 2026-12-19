@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { readRegister } from './designs.mjs';
 import { readRequirements, readStories } from './plan.mjs';
 import { readQuestions } from './questions.mjs';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 export const POINTING_MOST = 5;
 
@@ -37,7 +37,7 @@ export const isPointingItem = (item) =>
   ID_OF[item.kind].test(item.id);
 
 const fileOf = (root, session) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'pointing'), `${session}.json`);
+  join(mainWorktree(root), statePath(root, 'pointing'), `${session}.json`);
 
 /**
  * POINT-1: sets what the person points at in `session` (an empty list clears it). Refuses an item that

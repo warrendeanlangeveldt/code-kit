@@ -5,13 +5,13 @@
 import { statePath, record, LAYOUTS } from './record.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { leadSession, makeLead, readSession } from './sessions.mjs';
 
 /** LOOP-10: a lead session renews its lease well within this; one not renewed for this long has ended. */
 export const LEAD_LEASE_MS = 90000;
 
-const loopFile = (root) => join(projectWorktrees(root)[0] ?? root, statePath(root, 'loop.json'));
+const loopFile = (root) => join(mainWorktree(root), statePath(root, 'loop.json'));
 
 function readRaw(root) {
   try {

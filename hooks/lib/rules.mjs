@@ -252,7 +252,7 @@ export function grantApprovals(root, names, lane, reason, marks = {}, tool = 'cl
 }
 
 const givenFile = (root) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'approvals-given.jsonl'));
+  join(mainWorktree(root), statePath(root, 'approvals-given.jsonl'));
 
 function noteGiven(root, entries) {
   try {
@@ -355,6 +355,28 @@ export function projectWorktrees(project = projectDir()) {
   ];
 }
 
+/**
+ * The project's main checkout: what `mainWorktree(project)` names, from one git call. Listing every
+ * worktree and resolving each one's path took seconds in a project with dozens of them, on every hook that
+ * only wanted the main checkout's record. A git folder that isn't the main checkout's own `.git` (a
+ * separate git dir, a submodule) is asked the long way, so the answer is always the same.
+ */
+export function mainWorktree(project = projectDir()) {
+  return remembered(`main worktree ${resolve(project)}`, () => {
+    try {
+      const common = execFileSync(
+        'git',
+        ['-C', project, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+      ).trim();
+      if (basename(common) === '.git' && existsSync(common)) return realPath(dirname(common));
+    } catch {
+      // Not a repository: the long way says what it always said.
+    }
+    return projectWorktrees(project)[0] ?? project;
+  });
+}
+
 /** The worktree of this project that the session's cwd is in, or null when it is elsewhere. */
 export function sessionRoot(input, project = projectDir()) {
   const root = worktreeRoot(input.cwd || project);
@@ -431,7 +453,7 @@ function roleOf(input, root, config) {
 const approvalDirs = new Map();
 export function approvalsDir(root) {
   if (!approvalDirs.has(root))
-    approvalDirs.set(root, join(projectWorktrees(root)[0] ?? root, record(root).approvals));
+    approvalDirs.set(root, join(mainWorktree(root), record(root).approvals));
   return approvalDirs.get(root);
 }
 
@@ -501,7 +523,7 @@ export function useApproval(root, name, actor) {
 /** A request's stable id: when it was asked, as the decisions list gives it. Unlike its number in the list, it doesn't move. */
 export const requestId = (r) => `R:${r.at}`;
 const requestsFile = (root) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'requests.jsonl'));
+  join(mainWorktree(root), statePath(root, 'requests.jsonl'));
 const sameRequest = (a, b) =>
   a.actor === b.actor &&
   (Object.hasOwn(a, 'leadStream') || Object.hasOwn(b, 'leadStream')
@@ -1147,7 +1169,7 @@ function specCheckProblem(rel, root) {
     untabled = true;
     return false;
   };
-  if ((record(root) === LAYOUTS.old && read(root)) || read(projectWorktrees(root)[0] ?? root))
+  if ((record(root) === LAYOUTS.old && read(root)) || read(mainWorktree(root)))
     return null;
   if (untabled)
     return `${report} has no requirement table: the gate looks for the table's header row, which starts \`| Requirement |\` (that word, not an abbreviation), as the spec-check skill writes it. Rewrite the table with that header, one row per requirement, then continue.`;

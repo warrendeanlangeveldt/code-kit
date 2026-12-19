@@ -5,10 +5,10 @@
 import { statePath } from './record.mjs';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 const reviewsFile = (root) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'reviews.jsonl'));
+  join(mainWorktree(root), statePath(root, 'reviews.jsonl'));
 
 /** Records that the review of `branch` at commit `sha` sent it back, and why. */
 export function recordSentBack(root, branch, sha, reason, now = Date.now()) {
@@ -60,7 +60,7 @@ export function sendBacks(root) {
 
 /** HAND-7: where the review keeps the screenshots it compared, in the main checkout. */
 export const evidenceDir = (root) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'reviews'));
+  join(mainWorktree(root), statePath(root, 'reviews'));
 
 /**
  * HAND-7: records that the review of `branch` at commit `sha` took a screenshot of a screen's approved

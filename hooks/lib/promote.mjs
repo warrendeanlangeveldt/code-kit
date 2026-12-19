@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { CORE, hasStreams, ownerStreamOf, platformOf, streamsOf } from './streams.mjs';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { isTestFile } from './testfiles.mjs';
 import { commandsOf, wordsOf } from './shell.mjs';
 
@@ -33,7 +33,7 @@ const JS_KEYWORDS = new Set(
   ),
 );
 
-const mainOf = (root) => projectWorktrees(root)[0] ?? root;
+const mainOf = (root) => mainWorktree(root);
 
 /**
  * The code's tokens, each { t, line }: keywords and punctuation as written, every other name `I`, every
