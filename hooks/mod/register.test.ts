@@ -159,6 +159,7 @@ function project() {
       },
     } as any,
     sent: [] as { to: any; text: string }[],
+    sharedLead: false,
     loopPaused: false, // the pause recorded by `code-kit loop`
     leadSession: null as string | null, // LOOP-10: the session holding the lead lease
     leadClaims: 0,
@@ -324,6 +325,7 @@ function stub(on: any, w: World) {
       return ran(
         0,
         JSON.stringify({
+          ...(w.sharedLead ? { sharedLead: true } : {}),
           paused: w.loopPaused,
           at: null,
           lead: w.leadSession ? { session: w.leadSession, at: '2026-10-16T00:00:00.000Z' } : null,
@@ -2439,6 +2441,41 @@ test('LOOP-6 Pause stops new steps until Resume', async ($, on) => {
     'Review ST-4: run /code-kit:review ST-4.',
     'Dispatch ST-9: run /code-kit:dispatch ST-9.',
   ]);
+});
+
+test('CONT-2 switching back to Claude preserves a project pause until the person resumes it', async ($, on) => {
+  const w = project();
+  w.sharedLead = true;
+  w.loopPaused = true;
+  w.role = 'lead';
+  w.leadSession = 's1';
+  const clock = await start($, on, w);
+  await leadTurn($);
+  await settle(clock);
+  expect(w.acts).not.toContainEqual(['loop', 'resume']);
+  expect(w.prompts).toEqual([]);
+  const ui = await bandUi($);
+  await press($, 'band-resume');
+  await ui.unmount();
+  expect(w.loopPaused).toBe(false);
+  expect(w.prompts).toEqual(['Dispatch ST-9: run /code-kit:dispatch ST-9.']);
+});
+
+test('CONT-1 another tool can take over during the cached lease', async ($, on) => {
+  const w = project();
+  w.sharedLead = true;
+  w.role = 'lead';
+  const clock = await start($, on, w);
+  await leadTurn($);
+  await settle(clock);
+  expect(w.prompts).toHaveLength(1);
+  w.leadSession = 'new-tool';
+  w.role = 'working';
+  w.next = { step: 'review', args: 'ST-4', then: [] };
+  await leadTurn($, 't-2');
+  await settle(clock);
+  expect(w.prompts).toHaveLength(1);
+  expect(w.leadSession).toBe('new-tool');
 });
 
 test('LOOP-6 the pause is recorded for other tools, and a new session starts with the loop running', async ($, on) => {

@@ -6,6 +6,7 @@
 // and what it held is kept as a patch. code-kit's own leftovers go too: a temporary merge checkout an
 // interrupted merge left, a worktree whose folder is gone, and folders under .claude/worktrees git no
 // longer knows.
+import { LAYOUTS, agentTrees, record, reportFile, specCheckFile, statePath } from './record.mjs';
 import { remembered } from './readcache.mjs';
 import { spawnSync } from 'node:child_process';
 import {
@@ -20,6 +21,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { automaticBranches, pruneBranches } from './branches.mjs';
 import { pruneLogs, readEvents, stopped } from './events.mjs';
 import { sessions } from './sessions.mjs';
 import { laneClaims } from './laneclaims.mjs';
@@ -27,8 +29,6 @@ import { storyOfBranch } from './teamfacts.mjs';
 import { CHECKOUTS_DIR } from './checkout.mjs';
 import { matchesAny } from './glob.mjs';
 
-export const WORKTREES_DIR = '.claude/worktrees';
-export const DISCARDED_DIR = '.claude/state/discarded';
 /** A temporary merge checkout this old belongs to a merge that didn't finish. */
 export const TEMP_MERGE_MS = 30 * 60_000;
 const TEMP_MERGE = /^code-kit-merge-/;
@@ -108,7 +108,8 @@ function walkWorktrees(root, config, now, cwd) {
   const mainPath = /^worktree (.+)$/m.exec(main)?.[1] ?? root;
   const from = baseRefs(root, config);
   const claims = laneClaims(mainPath, now).filter((c) => !c.stale);
-  const agents = real(join(mainPath, WORKTREES_DIR));
+  const agents = real(join(mainPath, agentTrees));
+  const lanes = real(join(mainPath, record(mainPath).worktrees));
   const temp = real(tmpdir());
   // The branches merged into any base ref, asked once rather than once per worktree and ref (git lists
   // the refs reachable from at least one of the --merged commits).
@@ -140,17 +141,20 @@ function walkWorktrees(root, config, now, cwd) {
       const missing = !existsSync(path);
       const where = real(path);
       const here = Boolean(cwd && (cwd === where || cwd.startsWith(`${where}/`)));
-      const kind = where.startsWith(`${agents}/`)
-        ? // LEAN-10: a lane's own worktree, reused by each of its stories (lanetrees.mjs).
-          /^lane-/.test(basename(path))
+      const kind =
+        where.startsWith(lanes + '/') && /^lane-/.test(basename(path))
           ? 'lane'
-          : 'agent'
-        : // MQ-9: code-kit's kept checkout, reused by each merge with its installs.
-          where.startsWith(`${real(CHECKOUTS_DIR)}/`) && !TEMP_CHECKOUT.test(basename(path))
-          ? 'kept'
-          : where.startsWith(`${temp}/`) && TEMP_MERGE.test(basename(path))
-            ? 'merge'
-            : 'other';
+          : where.startsWith(`${agents}/`)
+            ? // LEAN-10: a lane's own worktree, reused by each of its stories (lanetrees.mjs).
+              /^lane-/.test(basename(path))
+              ? 'lane'
+              : 'agent'
+            : // MQ-9: code-kit's kept checkout, reused by each merge with its installs.
+              where.startsWith(`${real(CHECKOUTS_DIR)}/`) && !TEMP_CHECKOUT.test(basename(path))
+              ? 'kept'
+              : where.startsWith(`${temp}/`) && TEMP_MERGE.test(basename(path))
+                ? 'merge'
+                : 'other';
       const story = branch ? storyOfBranch(branch) : null;
       const merged = Boolean(branch && mergedInto.has(branch) && hasOwnCommits(root, branch));
       // Read only where it decides anything: an unmerged worktree stays whatever it holds.
@@ -167,7 +171,7 @@ function walkWorktrees(root, config, now, cwd) {
       const changes = lines ? lines.filter((l) => !recordsOnly(l)).length : null;
       const records = lines ? lines.filter(recordsOnly).length : 0;
       const lane = branch?.includes('/') ? branch.split('/')[0] : null;
-      const report = branch ? `.claude/state/reports/${branch.replace(/[^\w.-]+/g, '_')}.md` : null;
+      const report = branch ? reportFile(root, branch) : null;
       // STRM-2: a stream's lead works from a worktree of its own, on lead/<stream>, for good.
       const streamLead =
         Object.keys(config?.streams ?? {}).find(
@@ -186,7 +190,12 @@ function walkWorktrees(root, config, now, cwd) {
         records,
         // What it holds, as git status words it: the first ten.
         files: status?.status === 0 ? status.stdout.split('\n').filter(Boolean).slice(0, 10) : [],
-        report: report && !missing && existsSync(join(path, report)) ? report : null,
+        report:
+          report &&
+          !missing &&
+          existsSync(join(record(root) === LAYOUTS.new ? mainPath : path, report))
+            ? report
+            : null,
         locked: lockLine
           ? { reason: lockLine[1] ?? null, pid, live: pid ? alive(pid) : true }
           : null,
@@ -265,7 +274,11 @@ export function keptBecause(w) {
 
 /** Folders under .claude/worktrees that no worktree is registered at: what a removal left behind. */
 export function strayFolders(root, list) {
-  const dir = join(root, WORKTREES_DIR);
+  return [...new Set([agentTrees, record(root).worktrees])].flatMap((folder) =>
+    strays(join(root, folder), list),
+  );
+}
+function strays(dir, list) {
   let names = [];
   try {
     names = readdirSync(dir, { withFileTypes: true })
@@ -285,13 +298,14 @@ export function strayFolders(root, list) {
  * spec-check report, so that agent can carry on writing code on the branch (#55).
  */
 function keepReport(root, w) {
+  if (record(root) === LAYOUTS.new) return;
   const keep = (rel) => {
     if (!rel || !existsSync(join(w.path, rel))) return;
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     copyFileSync(join(w.path, rel), join(root, rel));
   };
   keep(w.report);
-  if (w.branch) keep(`.claude/state/spec-check/${w.branch.replace(/[^\w.-]+/g, '_')}.md`);
+  if (w.branch) keep(specCheckFile(root, w.branch));
 }
 
 /**
@@ -379,6 +393,19 @@ export function pruneWorktrees(root, config, now = Date.now()) {
   // DUR-6: the event logs of stories merged more than 30 days ago go with them.
   for (const base of baseRefs(root, config))
     for (const story of pruneLogs(root, { base, now })) removed.push(`${story}'s event log`);
+  // Reuse the existing session-start and post-merge cleanup. A branch error must
+  // never report a successful merge as a failure.
+  try {
+    if (automaticBranches(root)) {
+      const result = pruneBranches(root, config, true);
+      if (result.removed.length)
+        removed.push(
+          result.removed.length + ' merged local branches (receipt: ' + result.receipt + ')',
+        );
+    }
+  } catch (e) {
+    kept.push({ label: 'Local branches', why: e.message });
+  }
   return { removed, kept };
 }
 
@@ -390,10 +417,10 @@ export function keepAsPatch(root, w, now) {
     maxBuffer: 256 * 1024 * 1024,
   });
   const patch = join(
-    DISCARDED_DIR,
+    statePath(root, 'discarded'),
     `${(w.branch ?? basename(w.path)).replace(/[^\w.-]+/g, '_')}-${new Date(now).toISOString().replace(/[:.]/g, '-')}.patch`,
   );
-  mkdirSync(join(root, DISCARDED_DIR), { recursive: true });
+  mkdirSync(join(root, statePath(root, 'discarded')), { recursive: true });
   writeFileSync(join(root, patch), diff.stdout ?? '');
   return patch;
 }

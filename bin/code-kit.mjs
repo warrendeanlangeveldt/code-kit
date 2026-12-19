@@ -28,7 +28,7 @@
 //   publish --delegated|--person      put what's merged into the base onto the remote's, as
 //                                    branches.publish says: pushed, or as a pull request
 //   replay <story> [--json|--brief]   a story's state rebuilt from its event log (spec 26), reading only
-//   reconcile [--json] | reconcile <story> --act <id> --found done|not-done --how "…"
+//   reconcile [--json] | reconcile <story>|lead --act <id> --found done|not-done --how "…"
 //                                    check acts a stopped agent left open against git; record a finding
 //   requests [--json]                 open approval requests and approvals in force
 //   requests drop <id>|<n>|all [--json] [--reason …] [--via pane|<tool>]   drop requests nobody needs answered any more
@@ -67,6 +67,39 @@
 //                                    workflow, with `--provider <name>=<address>` on up for who asked)
 //                                    the project's work on a cloud machine the person owns (spec 32)
 // --config <file> reads a draft (.claude/code-kit.draft.json) instead of .claude/code-kit.json.
+import { tools, caller } from '../hooks/lib/adapters/agents.mjs';
+import { boardState, boardText } from '../hooks/lib/board.mjs';
+import { enforcing } from '../hooks/lib/productconfig.mjs';
+import { impact, productModel, changedPaths } from '../hooks/lib/product.mjs';
+import {
+  reviewBase,
+  epicScope,
+  validateGroup,
+  validationPlan,
+  validationPlanText,
+} from '../hooks/lib/epics.mjs';
+import {
+  evidence,
+  validationView,
+  validateEpic,
+  acceptProof,
+  epicDecisions,
+} from '../hooks/lib/epicproof.mjs';
+import { leadStep } from '../hooks/lib/lead-engine.mjs';
+import { checkpoint, leadBrief, leadText } from '../hooks/lib/lead.mjs';
+import { runLane, liveRun } from '../hooks/lib/run.mjs';
+import { skillNames, skillText, skillResource } from '../hooks/lib/skills.mjs';
+import { routeHook } from '../hooks/lib/adapters/route.mjs';
+import {
+  LAYOUTS,
+  activateDraft,
+  recordStatus,
+  maintain,
+  record,
+  reportFile,
+  specCheckFile,
+  statePath,
+} from '../hooks/lib/record.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   closeSync,
@@ -74,6 +107,9 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  lstatSync,
+  renameSync,
+  realpathSync,
   readdirSync,
   readFileSync,
   readSync,
@@ -145,7 +181,6 @@ import {
 } from '../hooks/lib/adapters/index.mjs';
 import {
   EVENT_PARTS,
-  USAGE_DIR,
   buildSnapshot,
   mainCheckout,
   snapshotHash,
@@ -171,6 +206,7 @@ import {
   readRequirements,
   readSpecs,
   readStories,
+  storyBranch,
   specCheckRows,
 } from '../hooks/lib/plan.mjs';
 import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
@@ -296,6 +332,7 @@ import { laneClaim, laneClaims, releaseLane, shortSession } from '../hooks/lib/l
 import { slicesOf } from '../hooks/lib/schedule.mjs';
 import {
   joinStream,
+  mainCheckoutLead,
   leadSession,
   leadSessions,
   makeLead,
@@ -330,6 +367,8 @@ import {
   repeatedRequirements,
   scanForPromotions,
 } from '../hooks/lib/promote.mjs';
+import { evidenceMergeOptions } from '../hooks/lib/paused.mjs';
+import { pruneBranches } from '../hooks/lib/branches.mjs';
 import {
   BUSY_MS,
   agentBusy,
@@ -365,7 +404,7 @@ import {
 } from '../hooks/lib/cloud.mjs';
 import { cloudOf } from '../hooks/lib/cloudconfig.mjs';
 import { previewRead } from '../hooks/lib/preview.mjs';
-import { readArgs } from '../hooks/lib/args.mjs';
+import { OPTIONS, readArgs } from '../hooks/lib/args.mjs';
 import {
   approvalLog,
   designFacts,
@@ -399,7 +438,12 @@ const die = (s) => {
 // hooks/lib/args.mjs reads them, for the hooks too, so a hook reads a call as this will.
 const given = readArgs(process.argv.slice(2));
 const option = (name) => given.options[name];
-const file = option('--config') ?? CONFIG_FILE;
+const location = recordStatus('.');
+const toolName = option('--tool');
+const file = option('--config') ?? (location.layout === 'none' ? LAYOUTS.new.config : CONFIG_FILE);
+const sourcePath = (path) =>
+  path === CONFIG_FILE && location.layout !== 'none' ? join(location.root, path) : resolve(path);
+
 const depth = Number(option('--depth') ?? 2);
 const baseRef = option('--base');
 const branchName = option('--branch');
@@ -420,7 +464,7 @@ function viaPress() {
 }
 const sessionId = option('--session');
 // SESS-1: the session calling, as Claude Code tells every command an agent runs, unless --session says.
-const callerSession = sessionId ?? process.env.CLAUDE_CODE_SESSION_ID ?? null;
+const callerSession = sessionId ?? caller();
 // A provider's command hears which session is calling, for that session's own live link.
 if (callerSession) process.env.CODE_KIT_SESSION = callerSession;
 const minutesGiven = option('--minutes');
@@ -455,6 +499,7 @@ const linesGiven = option('--lines');
 const platformGiven = option('--platform');
 const stageGiven = option('--stage');
 const providerGiven = option('--provider');
+const modelGiven = option('--model');
 const streamGiven = option('--stream');
 const optionsGiven = option('--option') ?? [];
 const flag = given.flag;
@@ -463,7 +508,7 @@ const { command, rest } = given;
 
 const tracked = () =>
   execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-const read = (path) => readFileSync(resolve(path), 'utf8');
+const read = (path) => readFileSync(sourcePath(path), 'utf8');
 
 function load(path = file) {
   let raw;
@@ -479,7 +524,16 @@ function load(path = file) {
 
 /** The config as the mod reads it: whether it's there and valid, and the lead's and lanes' paths. */
 function checkJson() {
-  const report = { file, exists: existsSync(resolve(file)), valid: false, problems: [] };
+  const report = {
+    file,
+    exists: existsSync(sourcePath(file)),
+    valid: false,
+    problems: [],
+    // DIR-2: where the record is, for the mod.
+    record: location.layout === 'none' ? LAYOUTS.new : record('.'),
+    layout: location.layout,
+    migration: location.message || null,
+  };
   if (!report.exists) return (out(JSON.stringify(report, null, 2)), process.exit(1));
   let raw;
   try {
@@ -507,7 +561,7 @@ function checkJson() {
   const delegation = mergeDelegation('.', config, file);
   // TEAM-1: the team, with its defaults, and who the developer at this machine is.
   report.team = teamOf(raw);
-  report.me = report.team ? whoami(resolve('.')) : null;
+  report.me = report.team && !location.blocked ? whoami(resolve('.')) : null;
   report.delegatesMerge = delegation.delegated;
   report.firstMerge = delegation.first;
   out(JSON.stringify(report, null, 2));
@@ -534,7 +588,7 @@ function check() {
     );
   }
   const team = teamOf(raw);
-  if (team) {
+  if (team && !location.blocked) {
     const me = whoami(resolve('.'));
     out(
       `Team: ${team.techLead} is the tech lead; a claim is stale after ${team.staleDays} working day${team.staleDays === 1 ? '' : 's'} without a push; provider ${team.provider === 'github' ? 'GitHub' : (team.provider.name ?? team.provider.command)}.`,
@@ -586,7 +640,10 @@ function unowned() {
   const { config } = load();
   const files = tracked();
   const nobody = files.filter(
-    (p) => !ownerOf(p, config) && !p.startsWith('.claude/') && !matchesAny(p, config.anyActor),
+    (p) =>
+      !ownerOf(p, config) &&
+      !p.startsWith(`${record(resolve('.')).dir}/`) &&
+      !matchesAny(p, config.anyActor),
   );
   nobody.forEach(out);
   out(`${nobody.length} of ${files.length} tracked files have no owner.`);
@@ -594,7 +651,7 @@ function unowned() {
 
 function diff() {
   if (file === CONFIG_FILE)
-    die('Pass the draft to compare: diff --config .claude/code-kit.draft.json');
+    die(`Pass the draft to compare: diff --config ${record(resolve('.')).draft}`);
   const live = load(CONFIG_FILE);
   const draft = load(file);
   const lines = diffConfigs(live.raw, draft.raw);
@@ -766,6 +823,12 @@ const VERIFY_GROUPS = {
 // with no delegation needed. The hooks refuse --person from every agent.
 /** The config committed on `ref`, or null when it has none yet; an invalid one stops here. */
 function configAt(ref) {
+  // A custom CLI config cannot opt out of the protected project's acceptance policy.
+  if (file !== CONFIG_FILE) {
+    const protectedRules = committedConfig('.', ref, CONFIG_FILE);
+    if (protectedRules.error) die(protectedRules.error);
+    if (enforcing(protectedRules.config)) return protectedRules.config;
+  }
   const { config, error } = committedConfig('.', ref, file);
   if (error) die(error);
   return config ?? null;
@@ -966,15 +1029,25 @@ function merge(branch) {
  * commit, and refuses if the branch has moved on from it. Returns { into, message }; throws a
  * MergeStop when nothing was merged.
  */
-function mergeOne(branch, config, byPerson, commit = null, partners = []) {
+function mergeOne(branch, config, byPerson, commit = null, partners = [], validateOnly = false) {
   const refuse = (message) => {
     throw new MergeStop('refused', message);
   };
   const into = intoName ?? config.branches.protected[0];
   // Whether the lead may merge, and which branches are protected, are the target's rules.
   // A person may make the first merge, under the rules it brings; the lead may not.
-  const target = configAt(into) ?? (byPerson ? config : refuse(firstMerge(into, branch)));
-  if (!byPerson && !target.approvals.delegate?.merge)
+  const pinned = branchTip(into);
+  const target = configAt(pinned ?? into) ?? (byPerson ? config : refuse(firstMerge(into, branch)));
+  const governed = enforcing(target);
+  if (governed) {
+    if (!commit)
+      refuse(
+        'Review and queue every branch of this capability. Use code-kit queue validate and queue merge.',
+      );
+    config = target;
+  } else if (validateOnly)
+    refuse('Set product.mode to enforce on the protected base before queue validation.');
+  if (!validateOnly && !byPerson && !target.approvals.delegate?.merge)
     refuse(
       `${into} doesn't delegate merges to the lead ("approvals.delegate.merge" isn't true in its ${file}). A person merges after review.`,
     );
@@ -1016,6 +1089,14 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
   // MQ-1: only what the merge changes has to be committed in the base's checkout: git carries every other
   // change, which tools sharing the checkout (a log a tool appends to each turn) make at any time.
   const inTheWay = (dir, tips) => {
+    // A non-fast-forward merge needs a clean index, even for unrelated paths.
+    // Keep the review queued while its owner finishes staging their own work.
+    if (g(dir, 'diff', '--cached', '--name-only', '-z').length)
+      fail(
+        'Nothing was merged: ' +
+          dir +
+          ' has staged changes. Finish those changes first. The reviewed branch stays in the queue.',
+      );
     const lands = new Set(
       tips.flatMap((t) =>
         g(dir, 'diff', '--name-only', '--no-renames', `HEAD...${t}`).split('\n').filter(Boolean),
@@ -1053,6 +1134,15 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
   };
   try {
     const tip = g(root, 'rev-parse', `refs/heads/${branch}`).trim();
+    const group = [{ branch, commit }, ...partners];
+    let scope;
+    if (governed) {
+      try {
+        scope = validateGroup(root, config, pinned, readQueue(root), group);
+      } catch (e) {
+        fail(e.message);
+      }
+    }
     if (commit && tip !== commit)
       fail(
         `Nothing was merged: ${branch} has moved on since its review passed (${commit.slice(0, 7)} → ${tip.slice(0, 7)}). Review it again, then queue it.`,
@@ -1080,7 +1170,7 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     }
     let fresh;
     try {
-      fresh = freshCheckout(root, into, {
+      fresh = freshCheckout(root, pinned ?? into, {
         merge: tip,
         installsFrom,
         prefix: 'code-kit-merge-',
@@ -1101,16 +1191,20 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     const members = partners
       .map((p) => ({ ...p, tip: g(root, 'rev-parse', `refs/heads/${p.branch}`).trim() }))
       .filter((m) => !contains(into, m.tip));
+    if (governed && (members.length !== partners.length || members.some((m) => m.tip !== m.commit)))
+      fail('A reviewed member moved. Refresh the queue before validation.');
     const mergeInto = (dir, ref) =>
       spawnSync(
         'git',
-        ['-C', dir, '-c', 'user.name=code-kit', '-c', 'user.email=code-kit@localhost'].concat([
-          'merge',
-          '--no-ff',
-          '--no-edit',
-          '--quiet',
-          ref,
-        ]),
+        [
+          '-C',
+          dir,
+          '-c',
+          'user.name=code-kit',
+          '-c',
+          'user.email=code-kit@localhost',
+          ...evidenceMergeOptions(dir, ref),
+        ].concat(['merge', '--no-ff', '--no-edit', '--quiet', ref]),
         { encoding: 'utf8' },
       );
     for (const m of members) {
@@ -1130,6 +1224,7 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
         onBase ? null : [m.branch],
       );
     }
+    const assembled = g(verifyIn, 'rev-parse', 'HEAD').trim();
     // MQ-1: the checks run with installs that match the merged tree, and say whose they were.
     const installs = matchInstalls(verifyIn, installsFrom, { prepare: config.regression?.prepare });
     const installedWith = installs.command
@@ -1147,24 +1242,34 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
         'installs',
       );
     const lane = members.length ? null : laneOfBranch(branch, config);
-    const { changed, found, skipped, unrun } = verifyBranch({
+    const {
+      changed,
+      found,
+      skipped,
+      unrun: initialUnrun,
+    } = verifyBranch({
       root: verifyIn,
-      base: into,
+      base: pinned ?? into,
       config,
       lane,
       checks: true,
+      fixes: !members.length,
       branch,
     });
     // MQ-7: what the merged tree's checks found is the group's; what a member's own changes break is its.
-    const groupWide = Object.values(found).some((list) => list.length);
+    let unrun = initialUnrun;
+    const groupWide = Object.values(found).flat().length > unrun;
     const faulty = new Set();
     // MQ-7: each member is still held to its own lane's paths, for its own changes alone: measured against
     // the base merged with its partners, so a lane's branch built on its lead partner's (as dispatch has
     // it) isn't held to the partner's files. A partner built on this member already holds the member's
     // commits, so it's left out of the member's base, which would otherwise show no change at all.
     for (const b of members.length ? [{ branch, tip }, ...members] : []) {
-      // Only the lane paths are checked here, so it needs no installs.
-      const own = freshCheckout(root, into, { prefix: 'code-kit-merge-', installsFrom: null });
+      // Use the member's own changes for lane ownership and regression evidence.
+      const own = freshCheckout(root, pinned ?? into, {
+        prefix: 'code-kit-merge-',
+        installsFrom: null,
+      });
       temporary.push(own);
       const others = [{ branch, tip }, ...members].filter(
         (x) => x.branch !== b.branch && !contains(x.tip, b.tip),
@@ -1185,12 +1290,16 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
         config,
         lane: laneOfBranch(b.branch, config),
         checks: false,
-        fixes: false,
+        fixes: true,
+        ownersOnly: true,
         branch: b.branch,
+        // The ownership checkout has no dependencies. Supply them directly to the proof.
+        installsFrom,
       });
+      unrun += held.unrun;
+      if (Object.values(held.found).flat().length > held.unrun) faulty.add(b.branch);
       for (const key of Object.keys(found)) {
         found[key].push(...held.found[key].map((p) => `${b.branch}: ${p}`));
-        if (held.found[key].length) faulty.add(b.branch);
       }
     }
     const problems = [
@@ -1214,6 +1323,72 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
         problems[0].split('\n')[0],
         members.length && !groupWide ? [...faulty] : null,
       );
+    const unchanged = () => {
+      if (
+        branchTip(into) !== pinned ||
+        [{ branch, tip }, ...members].some((m) => branchTip(m.branch) !== m.tip)
+      )
+        fail(
+          'The protected base or a reviewed tip changed during validation. Refresh the queue and revalidate.',
+        );
+      if (governed) {
+        const entries = readQueue(root);
+        const next = nextToMerge(
+          epicScope(root, config, pinned, entries).entries,
+          driftNow(
+            config,
+            group.map((m) => m.branch),
+            { fresh: true },
+          ).holds,
+          heldBranches(root, config),
+        );
+        if (
+          queuePause(root) ||
+          !next.head ||
+          JSON.stringify([next.head, ...next.partners].map((e) => [e.branch, e.commit])) !==
+            JSON.stringify(group.map((e) => [e.branch, e.commit]))
+        )
+          fail('The reviewed group or its holds changed. Check the queue again.');
+        if (
+          g(verifyIn, 'rev-parse', 'HEAD').trim() !== assembled ||
+          g(verifyIn, 'diff', '--name-only', 'HEAD', '--').trim()
+        )
+          fail(
+            'A check changed the integrated checkout. Keep tracked inputs unchanged and revalidate.',
+          );
+      }
+    };
+    unchanged();
+    if (governed) {
+      let report;
+      try {
+        report = validateEpic({
+          root,
+          dir: verifyIn,
+          config,
+          base: pinned,
+          group,
+          ...scope,
+          paths: changed,
+        });
+      } catch (e) {
+        fail('Epic validation stopped. ' + e.message);
+      }
+      unchanged();
+      const message =
+        report.id +
+        ' ' +
+        report.coverage.passed +
+        '/' +
+        report.coverage.total +
+        ' obligations. ' +
+        report.reason +
+        ' Inspect code-kit epic ' +
+        report.id +
+        ' --json.';
+      if (report.action !== 'merge') fail(message);
+      if (validateOnly) return { into, message };
+    }
     const mergeIn = checkedOut(into) ?? worktree(into, false);
     // Checked again now the verify is done: only changes to what the merge changes stop it.
     const blocking = inTheWay(mergeIn, [tip, ...members.map((m) => m.tip)]);
@@ -1222,34 +1397,64 @@ function mergeOne(branch, config, byPerson, commit = null, partners = []) {
     const together = members.length
       ? ` together with ${members.map((m) => m.branch).join(', ')} (MQ-7)`
       : '';
-    for (const b of [{ branch, tip, commit }, ...members]) {
+    unchanged();
+    if (governed) {
+      // One ref advance, exactly the tested tree. Keep every reviewed tip as a parent.
+      const message =
+        group.map((m) => 'Merge ' + m.branch + ' into ' + into).join('\n') +
+        '\n\nVerified with code-kit verify and epic validation at ' +
+        pinned +
+        '.';
+      const landed = g(
+        root,
+        'commit-tree',
+        assembled + '^{tree}',
+        '-p',
+        pinned,
+        ...group.flatMap((m) => ['-p', m.commit]),
+        '-m',
+        message,
+      ).trim();
+      unchanged();
+      if (g(mergeIn, 'symbolic-ref', 'HEAD').trim() !== 'refs/heads/' + into)
+        fail('The base checkout switched branches. Revalidate.');
       try {
-        g(
-          mergeIn,
-          'merge',
-          '--no-ff',
-          '-m',
-          `Merge ${b.branch} into ${into}`,
-          '-m',
-          `Verified with code-kit verify (${changed.length} file(s)${lane ? `, held to ${heldTo(lane)}` : ''}) at ${b.tip.slice(0, 7)}${b.commit ? ', the commit the review passed,' : ''}${together && b.branch === branch ? together : ''} and merged ${byPerson ? 'by the person, from the code-kit pane' : 'by the lead within the delegated rules'}.${skipped.length ? ` ${notRun(skipped)}` : ''}`,
-          b.tip,
-        );
-      } catch (e) {
-        try {
-          g(mergeIn, 'merge', '--abort');
-        } catch {
-          // nothing to abort
-        }
-        // A group's earlier members stay merged only if the whole group lands: undo them.
-        if (b.branch !== branch) g(mergeIn, 'reset', '--hard', before);
+        g(mergeIn, 'merge', '--ff-only', '--quiet', landed);
+      } catch {
         fail(
-          `Nothing was merged: ${b.branch} doesn't merge cleanly into ${into}. Merge ${into} into ${b.branch} and resolve it there, then merge again.\n${String(e.stderr ?? e.message).trim()}`,
-          'conflict',
-          null,
-          [b.branch],
+          'The base could not fast-forward to the tested candidate. Check the checkout and revalidate.',
         );
       }
-    }
+    } else
+      for (const b of [{ branch, tip, commit }, ...members]) {
+        try {
+          g(
+            mergeIn,
+            ...evidenceMergeOptions(mergeIn, b.tip),
+            'merge',
+            '--no-ff',
+            '-m',
+            `Merge ${b.branch} into ${into}`,
+            '-m',
+            `Verified with code-kit verify (${changed.length} file(s)${lane ? `, held to ${heldTo(lane)}` : ''}) at ${b.tip.slice(0, 7)}${b.commit ? ', the commit the review passed,' : ''}${together && b.branch === branch ? together : ''} and merged ${byPerson ? 'by the person, from the code-kit pane' : 'by the lead within the delegated rules'}.${skipped.length ? ` ${notRun(skipped)}` : ''}`,
+            b.tip,
+          );
+        } catch (e) {
+          try {
+            g(mergeIn, 'merge', '--abort');
+          } catch {
+            // nothing to abort
+          }
+          // A group's earlier members stay merged only if the whole group lands: undo them.
+          if (b.branch !== branch) g(mergeIn, 'reset', '--hard', before);
+          fail(
+            `Nothing was merged: ${b.branch} doesn't merge cleanly into ${into}. Merge ${into} into ${b.branch} and resolve it there, then merge again.\n${String(e.stderr ?? e.message).trim()}`,
+            'conflict',
+            null,
+            [b.branch],
+          );
+        }
+      }
     // The branches are in the base now, so the queue says so at once: releasing the claims and taking
     // away the worktrees below can take minutes (a team provider that's slow to answer, big installs),
     // and a run stopped meanwhile would leave merged branches waiting.
@@ -1325,6 +1530,23 @@ function queue() {
   const root = mainCheckout(resolve('.'));
   const into = intoName ?? config.branches.protected[0];
   const [sub, branch] = rest;
+  const policy = configAt(into) ?? config;
+  if (sub === 'accept') {
+    if (!flag('--person') || !enforcing(policy) || rest.length !== 4)
+      die(
+        'Use queue accept <epic> <challenge> <signature> --person with the assigned reviewer’s signature.',
+      );
+    if (takeMergeLock(root)) die('Validation is running. Wait for its current result.');
+    try {
+      out('Recorded acceptance by ' + acceptProof(root, policy, branch, rest[2], rest[3]) + '.');
+    } catch (e) {
+      process.stderr.write(e.message + '\n');
+      process.exitCode = 1;
+    } finally {
+      releaseMergeLock(root);
+    }
+    return;
+  }
   // MQ-8: the lead pauses the whole queue on purpose, with why; branches are still queued meanwhile.
   if (sub === 'pause') {
     if (!reason?.trim())
@@ -1362,8 +1584,45 @@ function queue() {
     } catch {
       die(`There is no branch ${branch}.`);
     }
+    // Only verified providers may unblock dependent work. An ordinary queue entry
+    // or a story status alone is insufficient for provisional use.
+    let provisional = null;
+    if (enforcing(policy)) {
+      const pinned = branchTip(into);
+      const { stories } = epicScope(root, policy, pinned, readQueue(root));
+      const s = stories.find((s) => storyBranch(s) === branch);
+      if (
+        s?.epic &&
+        stories.some((other) => other.epic === s.epic && other.dependsOn.includes(s.id))
+      ) {
+        const reviewed = freshCheckout(root, commit, { prefix: 'code-kit-handoff-' });
+        let problem;
+        try {
+          const installs = matchInstalls(reviewed.dir, root, {
+            prepare: policy.regression?.prepare,
+          });
+          if (installs.failed) throw Error('Prepare the reviewed checkout before handoff.');
+          const held = verifyBranch({
+            root: reviewed.dir,
+            base: reviewBase(reviewed.dir, pinned, branch, policy),
+            config: policy,
+            lane: laneOfBranch(branch, policy),
+            branch,
+          });
+          problem = Object.values(held.found).flat().join('\n');
+          if (branchTip(into) !== pinned || branchTip(branch) !== commit)
+            problem = 'The handoff changed during verification. Review again.';
+        } catch (e) {
+          problem = e.message;
+        } finally {
+          reviewed.remove();
+        }
+        if (problem) die('Provisional handoff failed. ' + problem);
+        provisional = { base: pinned, epic: s.epic, story: s.id };
+      }
+    }
     // The commit the review passed: the queue merges exactly it, and a branch that moves is reviewed again.
-    const added = enqueue(root, branch, commit);
+    const added = enqueue(root, branch, commit, Date.now(), provisional);
     // MQ-7: branches that only land together.
     const partnersGiven = withsGiven
       .flatMap((w) => w.split(/[\s,]+/))
@@ -1385,9 +1644,11 @@ function queue() {
     );
   }
   if (sub === 'rules') return rulesOntoBase(root, config);
-  if (sub === 'merge') {
-    const byPerson = mergeMode();
+  if (sub === 'merge' || sub === 'validate') {
+    const validateOnly = sub === 'validate';
+    const byPerson = validateOnly ? false : mergeMode();
     const paused = queuePause(root);
+    if (validateOnly && paused) die('Validation is paused with the queue. Resume it first.');
     if (paused)
       return out(
         `The merge queue is paused (${paused.reason}, since ${paused.at.slice(0, 16).replace('T', ' ')}): nothing was merged. code-kit queue resume lets it merge again.`,
@@ -1404,12 +1665,14 @@ function queue() {
     const settledWords = already.length
       ? `${already.map((e) => e.branch).join(', ')} ${already.length === 1 ? 'was' : 'were'} already merged into ${into}, so ${already.length === 1 ? 'it leaves' : 'they leave'} the queue as merged. `
       : '';
-    const entries = readQueue(root);
+    const { entries } = epicScope(root, policy, into, readQueue(root));
+    if (validateOnly && !waiting(entries).length)
+      die('Queue the reviewed delivery before validation. The merge queue is empty.');
     if (!waiting(entries).length) return out(`${settledWords}The merge queue is empty.`);
     // MQ-7: the first branch that can merge: one queued with partners waits until they're queued too.
     // HUBR-9: and one the team provider's drift findings hold waits until they clear.
     const drift = driftNow(
-      config,
+      enforcing(policy) ? policy : config,
       waiting(entries).map((e) => e.branch),
       { fresh: true },
     );
@@ -1433,6 +1696,7 @@ function queue() {
         (h) =>
           `${h.branch} merges together with ${h.missing.join(', ')}, which ${h.missing.length === 1 ? "isn't" : "aren't"} queued yet`,
       );
+      if (validateOnly) die('The epic is incomplete. ' + [...waits, ...holding].join('. '));
       return out(
         `${settledWords}Nothing can merge yet${waits.length ? `: ${waits.join('; ')}.` : '.'}${holding.length ? ` ${holding.join(' ')}` : ''}`,
       );
@@ -1475,7 +1739,9 @@ function queue() {
         byPerson,
         head.commit ?? null,
         partners.map((p) => ({ branch: p.branch, commit: p.commit ?? null })),
+        validateOnly,
       );
+      if (validateOnly) return out(message);
       for (const m of group) settle(root, m.branch, 'merged');
       const published = publishAfter(config, byPerson);
       const left = waiting(readQueue(root));
@@ -1526,7 +1792,7 @@ function queue() {
     die(
       'code-kit queue [--json] | queue add <branch> [--with <branch>,…] | queue drop <branch> | queue rules | queue merge --delegated|--person | queue pause --reason "…" | queue resume',
     );
-  const entries = readQueue(root);
+  const { entries } = epicScope(root, policy, into, readQueue(root));
   const left = waiting(entries);
   const paused = queuePause(root);
   const deferredBy = heldBranches(root, config);
@@ -1704,7 +1970,7 @@ function story(id) {
   };
   if (s.branchExists) {
     const g = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    const name = `.claude/state/spec-check/${s.branch.replace(/[^\w.-]+/g, '_')}.md`;
+    const name = specCheckFile(resolve('.'), s.branch);
     const found = [s.worktree, '.']
       .filter(Boolean)
       .map((d) => join(resolve(d), name))
@@ -1825,7 +2091,7 @@ function requests() {
   out(open.length ? `${open.length} approval request(s) open:` : 'No approval requests open.');
   open.forEach((r) =>
     out(
-      `  ${r.n}. ${r.names.join(', ')} for ${r.lane ? `the ${r.lane} lane` : r.actor}, ${r.by === 'lead' ? "the lead's to decide" : "the person's to decide"}: ${r.what}  (${r.why}; asked ${r.at.slice(0, 16).replace('T', ' ')})`,
+      `  ${r.n}. ${r.names.join(', ')} for ${r.lane ? `the ${r.lane} lane` : r.actor}, ${r.by === 'lead' ? "the lead's to decide" : "the person's to decide"}: ${r.what}  (${r.why}; ${r.tool}, asked ${r.at.slice(0, 16).replace('T', ' ')})`,
     ),
   );
   out(granted.length ? `\n${granted.length} approval(s) in force:` : '\nNo approvals in force.');
@@ -1882,20 +2148,34 @@ const codekitVersion = () =>
  * on the person from every session, the sessions at work, and the specs, lanes, stories, designs and
  * reviews. Git is asked each thing once (READ-3). A config code-kit can't read is said, not guessed (READ-4).
  */
-function readCommand() {
-  if (!flag('--json'))
+function boardCommand() {
+  if (rest.length) die('Usage: code-kit board [--stream <name>] [--json] [--watch]');
+  const watching = flag('--watch');
+  const json = flag('--json');
+  const paint = () => {
+    const view = readCommand(true);
+    const screen = json ? JSON.stringify(view) : boardText(view, process.stdout.columns);
+    if (watching && !json && process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
+    out(screen);
+  };
+  paint();
+  if (watching) setInterval(paint, 2000);
+}
+function readCommand(forBoard = false) {
+  if (!forBoard && !flag('--json'))
     die('code-kit read --json [--stream <name>]: one read of the project, as JSON.');
   if (rest.length) die('code-kit read --json [--stream <name>]');
   const root = resolve('.');
   const head = {
     schema: READ_SCHEMA,
+    ...(location.blocked ? { migration: location.message } : {}),
     codekit: codekitVersion(),
     root,
     at: new Date().toISOString(),
   };
   // READ-4: what's wrong with the config, in code-kit's words, for the tool to show; never a half read.
   const fail = (error) => (out(JSON.stringify({ ...head, error }, null, 2)), process.exit(1));
-  if (!existsSync(resolve(file)))
+  if (!existsSync(sourcePath(file)))
     return fail(`${file} is missing: this project doesn't run code-kit.`);
   let raw;
   try {
@@ -1921,35 +2201,58 @@ function readCommand() {
         : { stories: [], requirements: [], problems: [], drift: [] };
     const all = sessions(root, now);
     const byId = new Map(all.map((x) => [x.id, x]));
-    // READ-2: every session's decisions, not only the caller's: each question, and each approval that's
-    // the person's to give.
-    const decisions = openDecisions(root, { stories: status.stories }, now)
-      .filter(
-        (d) =>
-          d.kind === 'answer' ||
-          decidedBy(
-            d.source.names,
-            config,
-            d.source.lane ? { kind: 'lane', lane: d.source.lane } : { kind: 'lead' },
-          ) === 'person',
-      )
-      .map(({ source, ...d }) => ({
+    // READ-2: keep the personal list and its count safe for older readers.
+    const decisions = [];
+    const leadRequests = [];
+    for (const { source, ...d } of openDecisions(
+      root,
+      { stories: status.stories },
+      now,
+    ).reverse()) {
+      const by =
+        d.kind === 'answer'
+          ? 'person'
+          : decidedBy(
+              source.names,
+              config,
+              source.lane ? { kind: 'lane', lane: source.lane } : { kind: 'lead' },
+            );
+      const target = by === 'lead' ? leadRequests : decisions;
+      target.push({
         ...d,
+        by,
         stream: (d.session && byId.get(d.session)?.stream) ?? null,
         names: source.names ?? null,
-      }))
-      .reverse();
-    const stepOf = (stream) => {
+      });
+    }
+    const stepOf = (stream, projectWide = stream === null) => {
+      if (location.blocked)
+        return { step: 'wait', why: location.message, args: null, attention: [location.message] };
       const st = nextStep(root, (c) => findBase(c, false), {
         stream,
-        projectWide: stream === null,
+        projectWide,
       });
-      return { step: st.step, why: st.why, args: st.args ?? null, attention: st.attention ?? [] };
+      return {
+        step: st.step,
+        why: st.why,
+        args: st.args ?? null,
+        attention: st.attention ?? [],
+        ...(st.epics ? { epics: st.epics } : {}),
+      };
     };
     const lead = (stream) => {
       const l = leadSession(root, now, stream);
       return l ? { session: l.id, member: memberOf(l) } : null;
     };
+    if (forBoard) {
+      const stream = streamGiven ?? byId.get(callerSession)?.stream ?? null;
+      const selected = leadSession(root, now, stream);
+      const next = stepOf(
+        stream,
+        !stream || (!!selected && selected.id === mainCheckoutLead(root, now)?.id),
+      );
+      return boardState({ root, config, status, base: from, decisions, stream, next, now });
+    }
     const since = from ? storySince(root, status.stories, from) : new Map();
     const { entries, error: registerError } = readRegister(root, config);
     const log = approvalLog(root);
@@ -1968,6 +2271,7 @@ function readCommand() {
       })),
       waiting: decisions.length,
       decisions,
+      leadRequests,
       sessions: all.map((x) => ({
         id: x.id,
         member: memberOf(x),
@@ -2016,6 +2320,7 @@ function readCommand() {
       preview: previewRead(root, config, entries, status.stories, specs),
     };
   });
+  if (forBoard) return result;
   // One line: the read is for a tool to parse, and on a large project runs to megabytes.
   out(JSON.stringify({ ...head, ...result }));
 }
@@ -2072,7 +2377,7 @@ function sessionsCommand() {
   if (!all.length) return out('No session is working this project.');
   for (const s of all)
     out(
-      `${pad(memberOf(s), 30)} ${pad(s.live ? s.role : 'ended', 8)} ${s.stream ? `${pad(s.stream, 10)} ` : ''}${s.task ? `${s.task.title}${s.task.paths?.length ? ` (${s.task.paths.join(', ')})` : ''}${s.live ? '' : ', stale'}` : '-'}${s.id === callerSession ? '  ← this session' : ''}`,
+      `${pad(memberOf(s), 30)} ${s.tool} ${pad(s.live ? s.role : 'ended', 8)} ${s.stream ? `${pad(s.stream, 10)} ` : ''}${s.task ? `${s.task.title}${s.task.paths?.length ? ` (${s.task.paths.join(', ')})` : ''}${s.live ? '' : ', stale'}` : '-'}${s.id === callerSession ? '  ← this session' : ''}`,
     );
 }
 
@@ -2191,10 +2496,17 @@ function settings() {
       );
     const problems = validate(changed);
     if (problems.length) die(`Nothing changed: ${problems.join('; ')}`);
-    writeFileSync(resolve(file), `${JSON.stringify(changed, null, 2)}\n`);
+    writeFileSync(sourcePath(file), `${JSON.stringify(changed, null, 2)}\n`);
     const mark =
       via === 'pane' ? '(changed in the code-kit pane)' : '(changed with code-kit settings)';
-    grantApprovals(resolve('.'), ['kit'], null, reason, { kit: mark });
+    grantApprovals(
+      resolve('.'),
+      ['kit'],
+      null,
+      reason,
+      { kit: mark },
+      readSession(location.root, callerSession)?.tool,
+    );
     const now = approvalKey
       ? approvalSettings(effectiveConfig(changed, resolve('.'))).find((r) => r.key === key)?.value
       : settingOf(changed.harness, key);
@@ -2431,7 +2743,7 @@ function sentBackCommand(branch) {
 /** Finish checks still failing: the stop hook's last refusal for each session and agent. */
 function stops() {
   load();
-  const dir = resolve('.claude/state/stop-blocks');
+  const dir = resolve(location.root, statePath(resolve('.'), 'stop-blocks'));
   const found = [];
   for (const name of existsSync(dir) ? readdirSync(dir) : []) {
     try {
@@ -2462,7 +2774,7 @@ async function hold(id) {
   const { config } = load();
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id))
     die(`Not a held call's id: ${id}. Give the tool call's id, as the code-kit mod does.`);
-  const dir = resolve('.claude/state/held');
+  const dir = resolve(location.root, statePath(resolve('.'), 'held'));
   const answerFile = join(dir, id);
   const answer = answerGiven;
   if (answer !== undefined) {
@@ -2498,7 +2810,7 @@ function verify() {
   const lane = laneOfBranch(branch, config);
   const { changed, found, skipped, evidenceUnchecked, previewNote } = verifyBranch({
     root: resolve('.'),
-    base: from,
+    base: reviewBase(resolve('.'), from, branch, config),
     config,
     lane,
     checks: !flag('--no-checks'),
@@ -2525,7 +2837,7 @@ function verify() {
         2,
       ),
     );
-    if (count) process.exit(1);
+    if (count) process.exitCode = 1;
     return;
   }
   out(
@@ -2541,7 +2853,7 @@ function verify() {
   if (skipped.length) out(`\n${notRun(skipped)}`);
   if (evidenceUnchecked)
     out(
-      `\nNot checked: whether the review compared each built screen with its design (HAND-7). The review's records are kept with the lead (.claude/state/), not here; the merge queue checks them.`,
+      `\nNot checked: whether the review compared each built screen with its design (HAND-7). The review's records are kept with the lead (${record(resolve('.')).state}/), not here; the merge queue checks them.`,
     );
   if (previewNote) out(`\n${previewNote}`);
   if (count) die(`\n${count} problem(s). Fix them on this branch.`);
@@ -2599,12 +2911,24 @@ function status() {
     problems,
     drift,
   } = buildStatus('.', config, from, tracked());
+  let product;
+  if (config.product && !config.product.map) {
+    try {
+      const model = productModel('.', config);
+      const report = impact('.', config, model, { all: true });
+      product = { features: report.proposals, obligations: report.obligations, gaps: report.gaps };
+      problems.push(...report.gaps);
+    } catch (e) {
+      problems.push(e.message);
+    }
+  }
 
   if (flag('--json')) {
     out(
       JSON.stringify(
         {
           base: from,
+          ...(product ? { product } : {}),
           stories,
           slices: slicesOf(stories),
           requirements: byRequirement,
@@ -2676,38 +3000,56 @@ function replayCommand(id) {
   const events = readEvents('.', story);
   const state = replayEvents(events);
   if (flag('--json'))
-    return out(JSON.stringify({ story, events: events.length, ...state }, null, 2));
+    return out(
+      JSON.stringify(
+        {
+          story,
+          events: events.length,
+          acts: events.map((e) => ({ act: e.act, kind: e.kind, tool: e.tool, phase: e.phase })),
+          ...state,
+        },
+        null,
+        2,
+      ),
+    );
   if (!events.length)
     return out(
       `${story} has no event log (it started before code-kit kept one): read its state from git, its report and \`code-kit status\`.`,
     );
-  const report = state.branch
-    ? join('.claude/state/reports', `${state.branch.replace(/[^\w.-]+/g, '_')}.md`)
-    : null;
+  const report = state.branch ? reportFile(resolve('.'), state.branch) : null;
   let reportAt = null;
   try {
-    reportAt = report ? statSync(report).mtime.toISOString() : null;
+    reportAt = report ? statSync(join(location.root, report)).mtime.toISOString() : null;
   } catch {
     // no report written
   }
   if (flag('--brief')) return out(briefOf(story, state, { reportAt }));
   out(`${story}: ${state.phase ?? 'not started'}${state.branch ? ` on ${state.branch}` : ''}`);
+  for (const e of events) out([e.tool, e.kind, e.phase, e.act].filter(Boolean).join(' · '));
   out(briefOf(story, state, { reportAt }).split('\n').slice(1).join('\n'));
 }
 
 /**
  * DUR-4: `reconcile` checks every act a stopped agent left open against git, as `next` does, and lists
- * what it settled and what it couldn't; `reconcile <story> --act <id> --found done|not-done --how "…"`
+ * what it settled and what it couldn't; `reconcile <story>|lead --act <id> --found done|not-done --how "…"`
  * records the lead's own finding for an act git couldn't settle.
  */
 function reconcileCommand(id) {
   const { config } = load();
   if (id) {
     if (!actGiven || !['done', 'not-done'].includes(foundGiven) || !howGiven)
-      die('code-kit reconcile <story> --act <id> --found done|not-done --how "<how you know>"');
+      die(
+        'code-kit reconcile <story>|lead --act <id> --found done|not-done --how "<how you know>"',
+      );
+    const isLead = id.toLowerCase() === 'lead';
+    if (isLead) {
+      const brief = leadBrief(location.root, callerSession);
+      if (brief.role !== 'lead' || !brief.leadWork.open.some((a) => a.act === actGiven))
+        die('Choose an unfinished action for the current lead in code-kit lead --json.');
+    }
     const recorded = recordFinding(
       '.',
-      id.toUpperCase(),
+      isLead ? null : id.toUpperCase(),
       actGiven,
       foundGiven === 'done' ? 'done' : 'not done',
       howGiven,
@@ -2751,7 +3093,12 @@ function next() {
       attention: step.attention.filter((a) => !a.includes('/code-kit:')),
       why: `This is a working session: session ${shortSession(lead.id)} leads the project, and the next step, ${step.step}${step.args ? ` ${step.args}` : ''}, is the lead's (${step.why}). Here, do a task of your own, in a worktree of your own: record it with \`code-kit task "<what>" --touches "<globs>"\` first. To lead from this session instead, ask the person to make it the lead.`,
     };
+  if (location.message) {
+    step.migration = location.message;
+    step.attention.unshift(location.message);
+  }
   if (flag('--json')) return out(JSON.stringify(step, null, 2));
+  if (location.message && step.step !== 'working') out(location.message);
   const command = (s, args) => `/code-kit:${s}${args ? ` ${args}` : ''}`;
   const actionable = !['wait', 'done', 'working'].includes(step.step);
   out(actionable ? `Next: ${command(step.step, step.args)}` : `Next: ${step.step}`);
@@ -2759,10 +3106,26 @@ function next() {
   for (const t of step.then) out(`Then: ${command(t.step, t.args)}`);
   // SCHED-3: the model each story offered to a lane runs on.
   for (const m of step.models ?? []) out(`Model: ${m.story} on ${m.model} (${m.why})`);
-  for (const a of step.attention) out(`Note: ${a}`);
+  for (const a of step.attention.filter((x) => step.step === 'working' || x !== location.message))
+    out(`Note: ${a}`);
 }
 
 function adapters() {
+  if (!flag('--json') || rest[0] === 'agents') {
+    if (flag('--json')) return out(JSON.stringify(tools.map((t) => t.capabilities)));
+    for (const { capabilities } of tools)
+      out(
+        [
+          capabilities.name,
+          capabilities.versions.join(', '),
+          capabilities.events.join(', '),
+          'can refuse ' + capabilities.refuses.join(', '),
+        ].join(' · '),
+      );
+    if (rest[0] === 'agents') return;
+  }
+  if (!existsSync(sourcePath(file)))
+    return flag('--json') ? out(JSON.stringify(tools.map((t) => t.capabilities))) : undefined;
   const { raw } = load();
   // JOIN-1: with --json, what the active adapters know of the lanes' work in a session (--session).
   if (flag('--json'))
@@ -2820,7 +3183,10 @@ async function approve(given) {
   if (laneName !== undefined && !config.lanes[laneName])
     die(`There is no lane "${laneName}". Lanes: ${Object.keys(config.lanes).join(', ')}.`);
   // STRM-8: a stream's lead approves for its own stream's lanes; core's, with a platform, is the platform's.
-  const approver = delegated && callerSession ? readSession(resolve('.'), callerSession) : null;
+  const member = readSession(location.root, callerSession);
+  const approver = delegated ? member : null;
+  if (location.layout === 'new' && approver && (approver.role !== 'lead' || approver.ended))
+    die('Only the active lead can exercise delegated approval.');
   const laneStream = laneName ? streamOfLane(config, laneName) : null;
   if (approver?.stream && laneStream && laneStream !== approver.stream)
     die(
@@ -2927,7 +3293,7 @@ async function approve(given) {
         `Nothing was approved. These are outside the project's delegated rules, so the person decides:\n  ${outside.join('\n  ')}\nAsk the person, with the \`!\` command from the refusal.`,
       );
   }
-  grantApprovals(resolve('.'), names, laneName, reason, marks);
+  grantApprovals(resolve('.'), names, laneName, reason, marks, member?.tool);
   const whom = laneName ? `the ${laneName} lane` : 'any agent';
   const renamed = given.flatMap((g, i) => (g === names[i] ? [] : [`${g} → ${names[i]}`]));
   out(
@@ -3042,8 +3408,8 @@ function teamCommand() {
   }
   // TEAM-6: what everyone did since you last looked; reading it marks it read, unless --peek.
   if (sub === 'since') {
-    const root = resolve('.');
-    const seenFile = join(root, '.claude/state/team-seen.json');
+    const root = location.root;
+    const seenFile = join(root, statePath(root, 'team-seen.json'));
     let seen = null;
     try {
       seen = JSON.parse(readFileSync(seenFile, 'utf8'));
@@ -3059,7 +3425,7 @@ function teamCommand() {
     const people = {};
     for (const e of all) (people[e.by] ??= []).push(e);
     if (!flag('--peek')) {
-      mkdirSync(join(root, '.claude/state'), { recursive: true });
+      mkdirSync(join(root, record(root).state), { recursive: true });
       writeFileSync(
         seenFile,
         JSON.stringify({ at: new Date().toISOString(), claims: state.claims ?? [] }) + '\n',
@@ -3116,7 +3482,6 @@ function teamCommand() {
 
 // --- what a project reports (docs/specs/21-hub-adapter-and-reports.md) ----------------------------
 
-const REPORT_SENT = '.claude/state/report-sent.json';
 const REPORT_MINUTES = 10;
 
 /** HUBR-2: the snapshot, from what status, timeline, trail, the journal and the config already know. */
@@ -3147,7 +3512,7 @@ function sendSnapshot(team, provider, snapshot, { force = false } = {}) {
   if (!team.report) return { sent: false, why: 'team.report is false.' };
   const problems = snapshotProblems(snapshot);
   if (problems.length) return { sent: false, why: `The report isn't valid: ${problems[0]}.` };
-  const file = join(mainCheckout(resolve('.')), REPORT_SENT);
+  const file = join(mainCheckout(resolve('.')), statePath(resolve('.'), 'report-sent.json'));
   let last = {};
   try {
     last = JSON.parse(readFileSync(file, 'utf8'));
@@ -3164,7 +3529,7 @@ function sendSnapshot(team, provider, snapshot, { force = false } = {}) {
   const r = provider.report(snapshot);
   if (!r || r.ok === false)
     return { sent: false, why: r?.why ?? 'The provider refused the report.' };
-  mkdirSync(join(mainCheckout(resolve('.')), '.claude/state'), { recursive: true });
+  mkdirSync(join(mainCheckout(resolve('.')), record(resolve('.')).state), { recursive: true });
   writeFileSync(file, `${JSON.stringify({ events, all, at: Date.now() })}\n`);
   return { sent: true };
 }
@@ -3206,7 +3571,7 @@ async function pulseCommand(raw, team, provider) {
   const id = sessionId.replace(/[^\w-]/g, '');
   if (input.agents) hosted.adapter.presence(root, id, input.agents);
   if (input.usage && typeof input.usage === 'object') {
-    const dir = join(mainCheckout(root), USAGE_DIR);
+    const dir = join(mainCheckout(root), statePath(root, 'usage'));
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, `${id}.json`),
@@ -3220,7 +3585,7 @@ async function pulseCommand(raw, team, provider) {
     if (r && r.ok !== false && Array.isArray(r.standards)) writeInherited(root, r);
   }
   // Building the snapshot reads git: at most once a minute.
-  const built = join(mainCheckout(root), '.claude/state/report-built.json');
+  const built = join(mainCheckout(root), statePath(root, 'report-built.json'));
   let at = 0;
   try {
     at = JSON.parse(readFileSync(built, 'utf8')).at ?? 0;
@@ -3295,7 +3660,7 @@ function teamInit(raw) {
       out(`lanes.${lane}.owners: ${owners.join(', ')}`);
     return out('Nothing is written yet: run again with --write.');
   }
-  writeFileSync(resolve(file), `${JSON.stringify(changed, null, 2)}\n`);
+  writeFileSync(sourcePath(file), `${JSON.stringify(changed, null, 2)}\n`);
   if (!team)
     return out(
       `Took the team out of ${file}: claims, owners and intents no longer apply. Commit it on a branch.`,
@@ -3499,7 +3864,7 @@ function askCommand() {
   if (flag('--blocks') && !storyGiven) die('--blocks holds a story: name it with --story ST-n.');
   // VIBE-4: under vibe every decision is the lead's; the person is asked only for what nobody else can
   // give: an account, a key or secret, a payment, or an act outside the repository.
-  const vibe = existsSync(resolve(file)) && loadConfig(root).config?.harness.autonomy === VIBE;
+  const vibe = existsSync(sourcePath(file)) && loadConfig(root).config?.harness.autonomy === VIBE;
   if (needsGiven !== undefined && !VIBE_ASKS.includes(needsGiven))
     die(`--needs takes ${VIBE_ASKS.join(', ')}; nothing was asked.\n${ASK_USAGE}`);
   if (vibe && needsGiven === undefined)
@@ -3684,6 +4049,33 @@ function releaseWorktree(w) {
 function worktreesCommand() {
   const { config } = load();
   const root = resolve('.');
+  if (rest[0] === 'branches') {
+    if (rest.length !== 1 || (flag('--apply') && flag('--dry-run')) || option('--config'))
+      die('Use code-kit worktrees branches [--apply] [--json] in the main checkout.');
+    try {
+      const r = pruneBranches(root, config, flag('--apply'));
+      if (flag('--json')) return out(JSON.stringify(r, null, 2));
+      out(
+        r.candidates.length +
+          ' eligible local branches merged into ' +
+          r.base +
+          '. ' +
+          r.kept.length +
+          ' merged branches retained.',
+      );
+      if (!flag('--apply')) {
+        for (const e of r.candidates) out('  ' + e.branch + ' ' + e.tip.slice(0, 9));
+        return out('Preview only. Add --apply to remove the eligible branches.');
+      }
+      out(
+        'Removed ' + r.removed.length + '. ' + (r.receipt ? 'Recovery record: ' + r.receipt : ''),
+      );
+      if (r.refused.length) out('Git retained: ' + r.refused.join(', '));
+      return;
+    } catch (e) {
+      die(e.message);
+    }
+  }
   const list = worktrees(root, config);
   if (rest[0] === 'release') {
     const w = list.find((x) => x.branch === rest[1] || x.path === rest[1]);
@@ -4255,7 +4647,7 @@ function designEvidence(root, config, entries) {
   const dir = evidenceDir(root);
   mkdirSync(join(dir, posix.dirname(kept)), { recursive: true });
   writeFileSync(join(dir, kept), bytes);
-  const image = posix.join('.claude/state/reviews', kept);
+  const image = posix.join(statePath(root, 'reviews'), kept);
   recordEvidence(root, {
     branch,
     sha,
@@ -4581,7 +4973,15 @@ function cloudConfig(root) {
     if (said?.problem) die(said.problem);
     return effectiveConfig({ ...raw, cloud: { [named]: {} } }, '.');
   };
-  if (!existsSync(resolve(file))) {
+  if (!existsSync(sourcePath(file))) {
+    if (!named && location.layout === 'none' && !option('--config'))
+      die(
+        'No ' +
+          LAYOUTS.new.config +
+          ' or ' +
+          LAYOUTS.old.config +
+          '. Set up the project or give --platform.',
+      );
     if (!named) return load().config;
     return withPlatform({ version: 1, lead: { paths: [] }, lanes: {} });
   }
@@ -4780,7 +5180,316 @@ async function cloudCommand() {
   }
 }
 
+// The skill drafts and reviews the rules. Activation is the only step that makes them live.
+function initialise() {
+  if (resolve('.') !== location.root) die('Run code-kit init in the main checkout.');
+  const paths = location.layout === 'old' ? LAYOUTS.old : LAYOUTS.new;
+  if (flag('--dry-run')) {
+    const selected = option('--config') ?? (existsSync(paths.draft) ? paths.draft : paths.config);
+    const config = option('--config') || existsSync(selected) ? load(selected).config : null;
+    const base =
+      config?.branches.protected[0] ??
+      (spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() ||
+        'main');
+    const files = existsSync('.git') ? tracked() : [];
+    const plan = validationPlan(location.root, config, files, base);
+    plan.file = config ? selected : null;
+    plan.baseMode = committedConfig('.', base, paths.config).config?.product?.mode ?? 'off';
+    return out(
+      flag('--json')
+        ? JSON.stringify(plan, null, 2)
+        : 'Preview of ' +
+            (plan.file ?? 'a new configuration') +
+            '. Protected base mode is ' +
+            plan.baseMode +
+            '.\n' +
+            validationPlanText(plan),
+    );
+  }
+  if (paths === LAYOUTS.new) maintain(location.root);
+  const draft = paths.draft;
+  if (existsSync(draft)) {
+    if (!lstatSync(draft).isFile()) die('The draft must be a plain file.');
+    const reviewed = load(draft);
+    if (paths === LAYOUTS.new)
+      instructionsState(location.root, reviewed.config, { restore: true, tools: true });
+    if (paths === LAYOUTS.new) activateDraft(location.root, callerSession);
+    else renameSync(draft, paths.config);
+  } else if (!existsSync(paths.config)) die('Prepare ' + draft + ' with /code-kit:init first.');
+  const { config } = load(paths.config);
+  const changed = writeInstructions(location.root, config, { restore: true });
+  out('Using ' + paths.config + '. Updated ' + (changed.join(', ') || 'no instructions') + '.');
+  out(
+    'Epic validation is ' +
+      (config.product?.mode ?? 'off') +
+      '. Run code-kit init --dry-run to inspect story checks, broad suites and proof gaps.',
+  );
+}
+
+function saveReport() {
+  load();
+  const branch = currentBranch('.');
+  if (!branch || branch === 'HEAD' || !['report', 'spec-check'].includes(rest[0]))
+    die(
+      'On a story branch run code-kit save-report spec-check or code-kit save-report report with Markdown on stdin.',
+    );
+  const rel = (rest[0] === 'report' ? reportFile : specCheckFile)('.', branch);
+  const body = readFileSync(0, 'utf8');
+  if (!body.trim() || (rest[0] === 'spec-check' && !/\|\s*Requirement\s*\|/i.test(body)))
+    die('Supply the full report. A spec-check needs a | Requirement | table.');
+  const job = liveRun(location.root, process.cwd());
+  if (job && job.session !== caller()) die('Only the active lane session can save its report.');
+  const target = join(job ? job.cwd : location.root, rel);
+  mkdirSync(dirname(target), { recursive: true });
+  if (realpathSync(dirname(target)) !== dirname(target))
+    die('Reports cannot be saved through a symbolic link.');
+  const tmp = target + '.' + process.pid + '.tmp';
+  writeFileSync(tmp, body, { flag: 'wx' });
+  renameSync(tmp, target);
+  out(target);
+}
+async function migrateCommand() {
+  if (
+    rest.length ||
+    (storyGiven !== undefined && sessionId !== undefined) ||
+    (flag('--apply') && flag('--dry-run')) ||
+    Object.keys(given.options).some(
+      (key) =>
+        !['--session', '--story'].includes(key) &&
+        given.options[key] !== undefined &&
+        !Array.isArray(given.options[key]),
+    )
+  )
+    die(
+      'Use code-kit migrate [--paused | --story ST-n] [--json] for a preview. Add --apply to commit the migration.',
+    );
+  const { migrate } = await import('../hooks/lib/migrate.mjs');
+  try {
+    const result = migrate({
+      root: location.root,
+      session: storyGiven === undefined ? callerSession : caller(),
+      story: storyGiven,
+      version: codekitVersion(),
+      apply: flag('--apply'),
+      paused: flag('--paused'),
+      writers: withsGiven,
+    });
+    if (flag('--json')) out(JSON.stringify(result, null, 2));
+    else {
+      out(result.message);
+      for (const step of result.steps) out((step.done ? 'Done  ' : '      ') + step.description);
+      for (const item of result.carry ?? []) out('Keep: ' + item);
+      for (const finding of result.preflight ?? [])
+        if (!finding.blocking) out('Review. ' + finding.message);
+      for (const why of result.problems) out('Blocked. ' + why);
+      if (result.commit) out('Committed ' + result.commit);
+    }
+    if (flag('--apply') && result.problems.length) process.exitCode = 1;
+  } catch (e) {
+    die(e.message);
+  }
+}
+async function runCommand() {
+  try {
+    if (option('--config') || option('--session'))
+      die('Use the active project and session to run a lane.');
+    // A word that looks like an option is never part of the brief: routing given as text would
+    // reach the worker as an instruction instead of choosing its model.
+    const argv = process.argv.slice(2);
+    const options = argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv;
+    const twice = given.strays.find((word) => OPTIONS.includes(word.split('=')[0]));
+    if (twice) die(`Give ${twice.split('=')[0]} once.`);
+    if (given.strays.length)
+      die(
+        `code-kit run doesn't take ${given.strays.join(' ')}. Choose the worker's model with --model <name>, and put the brief after --.`,
+      );
+    if (options.some((word) => word.split('=')[0] === '--provider'))
+      die("code-kit run doesn't take --provider. Choose the worker's model with --model <name>.");
+    if (options.includes('--model') && !modelGiven)
+      die('Give --model a value, for example --model <name>, before --.');
+    const result = await runLane({
+      root: location.root,
+      session: caller(),
+      story: rest[0],
+      tool: toolName,
+      brief: rest.slice(1).join(' '),
+      dryRun: flag('--dry-run'),
+      route: { model: modelGiven ?? null },
+    });
+    out(flag('--json') ? JSON.stringify(result, null, 2) : result.message);
+  } catch (e) {
+    die(e.message);
+  }
+}
+function leadCommand() {
+  try {
+    if (rest.length === 1 && rest[0] === 'step') {
+      const data = leadStep(
+        location.root,
+        callerSession,
+        toolName ?? readSession(location.root, callerSession)?.cycle?.tool,
+      );
+      return out(flag('--json') ? JSON.stringify(data, null, 2) : (data.prompt ?? data.why));
+    }
+    if (rest[0] === 'checkpoint') {
+      if (sessionId || !caller()) die('Record a checkpoint from the active lead session.');
+      const note = checkpoint(location.root, caller(), rest.slice(1).join(' '), storyGiven);
+      return out(flag('--json') ? JSON.stringify(note) : 'Saved the lead checkpoint.');
+    }
+    if (rest.length || flag('--take'))
+      die(
+        'Use code-kit lead [--json] to read the handover. To switch, send code-kit lead as a message in the chosen session.',
+      );
+    const data = leadBrief(location.root, callerSession);
+    out(flag('--json') ? JSON.stringify(data, null, 2) : leadText(data));
+  } catch (e) {
+    die(e.message);
+  }
+}
+function skillCommand() {
+  try {
+    if (!rest.length)
+      return out(flag('--json') ? JSON.stringify(skillNames()) : skillNames().join('\n'));
+    if (rest.length !== (rest[0] === 'resource' ? 2 : 1))
+      die('Usage: code-kit skill [name] [--tool <tool>] | skill resource <path>');
+    const content =
+      rest[0] === 'resource'
+        ? skillResource(rest[1])
+        : skillText(rest[0], toolName ?? readSession(location.root, callerSession)?.tool);
+    out(flag('--json') ? JSON.stringify({ name: rest[0], content }) : content.trimEnd());
+  } catch (e) {
+    die(e.message);
+  }
+}
+function impactCommand() {
+  const { config } = load();
+  if (!config.product) die('Set product.mode to preview and choose sources or map in the config.');
+  let root = resolve('.');
+  const from = findBase(config, false);
+  let prior, selected;
+  try {
+    if (branchName) {
+      if (!branchTip(branchName)) throw Error('Choose a local branch to inspect.');
+      selected = freshCheckout(root, branchTip(branchName), {
+        prefix: 'code-kit-branch-impact-',
+        installsFrom: null,
+      });
+      root = selected.dir;
+    }
+    const model = productModel(root, config);
+    const stories = storyGiven ? model.stories.filter((s) => s.id === storyGiven) : [];
+    if (storyGiven && !stories.length) throw Error('Choose a story from ' + config.docs.plan + '.');
+    const paths = flag('--for') ? rest : from ? changedPaths(root, from) : [];
+    let previous = null;
+    const target = from && configAt(from);
+    if (target?.product && paths.length && !flag('--for')) {
+      prior = freshCheckout(root, from, { prefix: 'code-kit-impact-', installsFrom: null });
+      previous = { root: prior.dir, model: productModel(prior.dir, target) };
+    }
+    const report = impact(root, config, model, {
+      paths,
+      stories,
+      previous,
+      all: flag('--all') || (!paths.length && !stories.length),
+    });
+    if (flag('--json')) return out(JSON.stringify(report, null, 2));
+    for (const p of report.proposals)
+      out(
+        p.feature + ' (' + p.owner + ') ' + p.outcome + ' ' + p.stories.map((s) => s.id).join(', '),
+      );
+    for (const o of report.obligations)
+      out(
+        '  ' +
+          o.id +
+          ' ' +
+          o.expect +
+          ' → ' +
+          o.proof +
+          ' (' +
+          (o.check ?? o.reviewer ?? 'unbound') +
+          ')',
+      );
+    for (const c of report.checks) out(c.phase + ' check ' + c.id);
+    if (report.unmapped.length)
+      out('Expanded to every feature for ' + report.unmapped.join(', ') + '.');
+    if (report.drift.length) out('Changed definitions ' + report.drift.join(', ') + '.');
+    for (const gap of report.gaps) out(gap);
+  } catch (e) {
+    process.stderr.write(e.message + '\n');
+    process.exitCode = 1;
+  } finally {
+    prior?.remove();
+    selected?.remove();
+  }
+}
+
+function epicCommand() {
+  const root = mainCheckout(resolve('.'));
+  const [id] = rest;
+  if (!id) die('Use code-kit epic <id> [--json] to read an integrated result.');
+  const record = evidence(root, id);
+  const { config } = load();
+  const into = intoName ?? config.branches.protected[0];
+  if (!record) {
+    if (!config.product) die('Preview or adopt product contracts before planning an epic.');
+    const { stories } = buildStatus('.', config, into, tracked());
+    const planned = epicDecisions(root, config, stories, readQueue(root), into).find(
+      (e) => e.id === id,
+    );
+    if (!planned) die('Choose an active Epic from ' + config.docs.plan + '.');
+    if (flag('--json')) return out(JSON.stringify(planned, null, 2));
+    out(id + ' ' + planned.action + '. ' + planned.reason);
+    for (const o of planned.obligations)
+      out(o.id + ' ' + o.proof + ' → ' + (o.check ?? o.reviewer ?? 'unbound'));
+    for (const check of planned.checks) out(check.phase + ' check ' + check.id);
+    return;
+  }
+  const view = validationView(record);
+  const landed =
+    branchTip(into) &&
+    record.tips.every(
+      (t) =>
+        spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', t.commit, into]).status === 0,
+    );
+  if (landed && view.action === 'merge') {
+    view.action = 'integrated';
+    view.reason =
+      'The protected base contains all reviewed commits. This record describes the validated candidate.';
+  } else if (
+    branchTip(into) !== record.base ||
+    record.tips.some((t) => branchTip(t.branch) !== t.commit)
+  ) {
+    view.action = 'reassess';
+    view.reason =
+      'The base or a reviewed tip changed. Recalculate impact before relying on these results.';
+  }
+  if (flag('--json')) return out(JSON.stringify({ ...view, runs: record.runs }, null, 2));
+  out(id + ' ' + view.coverage.passed + '/' + view.coverage.total + ' obligations. ' + view.reason);
+  for (const r of view.results)
+    out(r.check + ' ' + r.where + ' ' + r.outcome + ' ' + (r.reason ?? ''));
+  for (const d of view.decisions) out(d.reviewer + ' ' + (d.signature ? 'accepted' : d.challenge));
+  out(
+    view.metrics.executions +
+      ' executions, ' +
+      view.metrics.reused +
+      ' avoided, ' +
+      view.metrics.executionMs +
+      ' ms executing, ' +
+      view.metrics.elapsedMs +
+      ' ms elapsed.',
+  );
+}
+
 const commands = {
+  impact: impactCommand,
+  epic: epicCommand,
+  skill: skillCommand,
+  lead: leadCommand,
+  run: runCommand,
+  hook: () => routeHook(rest[0], rest[1]),
+  init: initialise,
+  migrate: migrateCommand,
+  'save-report': saveReport,
   check,
   designs: designsCommand,
   standards: standardsCommand,
@@ -4800,6 +5509,7 @@ const commands = {
   core: coreCommand,
   promote: promoteCommand,
   decisions: decisionsCommand,
+  board: boardCommand,
   read: readCommand,
   task: taskCommand,
   hold: () => (rest.length === 1 ? hold(rest[0]) : usage()),
@@ -4836,7 +5546,7 @@ const commands = {
 };
 function usage() {
   die(
-    'Usage: code-kit check | who <path>... | unowned | diff | baseline [--write] | graph [--depth N]\n' +
+    'Usage: code-kit board [--json] [--watch] [--stream <name>] | skill [name] [--tool <tool>] | skill resource <path> | lead [step] [--json] | lead checkpoint [--story ST-n] -- text | run ST-n --tool <tool> [--dry-run] | init [--dry-run [--config <file>] [--json]] | migrate [--paused | --story ST-n] [--with <evidence-test>] [--apply] [--json] | save-report spec-check|report | check | who <path>... | unowned | diff | baseline [--write] | graph [--depth N]\n' +
       '              | verify [--base ref] [--branch name] [--no-checks] | status [--base ref] [--json]\n' +
       '              | security [--base ref] [--branch name] [--json]\n' +
       '              | next [--base ref] [--json] | adapters | trace <path>... [--json]\n' +
@@ -4848,10 +5558,10 @@ function usage() {
       '              | conform fixed <standard> <path> [--breach "…"] | conform measure [--json] [--lines N]\n' +
       '              | conform moved [--base ref] | designs moved [--base ref]\n' +
       '              | designs evidence <story> <screen file or name> <state> <screenshot.png>\n' +
-      '              | worktrees [--json] | worktrees release|discard <branch> | worktrees prune [--quiet]\n' +
+      '              | worktrees [--json] | worktrees branches [--apply] [--json] | worktrees release|discard <branch> | worktrees prune [--quiet]\n' +
       '              | approve <name>... --reason "…" [--lane name]   [--config file]\n' +
       '              | merge <branch> --delegated|--person [--into branch] | publish --delegated|--person\n' +
-      '              | replay <story> [--json|--brief] | reconcile [--json] | reconcile <story> --act <id> --found done|not-done --how "…"\n' +
+      '              | replay <story> [--json|--brief] | reconcile [--json] | reconcile <story>|lead --act <id> --found done|not-done --how "…"\n' +
       '              | requests [--json] | requests drop <id>|<n>|all [--json]\n' +
       '              | ask "<question>" [--story ST-n] [--blocks] [--why "…"] [--option "Label: effect"]... | ask [--json]\n' +
       '              | ask answer <id> "<answer>" | ask withdraw <id> --reason "…"\n' +
@@ -4869,7 +5579,8 @@ function usage() {
       '              | cost [--json]\n' +
       '              | cloud [--json] | cloud up | cloud signin | cloud open | cloud console | cloud stop | cloud down [--discard] | cloud workflow [--write]\n' +
       '              | hold <id> [--minutes N] | hold <id> --answer approved|refused\n' +
-      '              | queue [--json] | queue add|drop <branch> | queue rules | queue merge --delegated|--person\n' +
+      '              | impact [--story <id>] [--for <paths>...] [--json] | epic <id> [--json]\n' +
+      '              | queue [--json] | queue add|drop <branch> | queue rules | queue validate | queue accept <id> <challenge> <signature> --person | queue merge --delegated|--person\n' +
       '              | queue pause --reason "…" | queue resume\n' +
       '              | defer <story>... --reason "…" [--until <date|ISO time>] | defer release <story>... | defer [--json]\n' +
       '              | loop [--json] | loop pause|resume | loop lead|release --session id [--take]\n' +
@@ -4881,5 +5592,61 @@ function usage() {
       '              | team reassign <story> <handle> | team codeowners [--write] | team board\n' +
       '              | intend "<what and why>" [--touches globs] | intend agree|drop|duplicate <id> [--reason "…"] | intend record <id>',
   );
+}
+if (command !== 'hook' && command !== 'migrate') {
+  if (location.blocked) {
+    if (command === 'next' || command === 'status') {
+      if (flag('--json'))
+        out(
+          JSON.stringify({
+            migration: location.message,
+            step: 'wait',
+            why: location.message,
+            attention: [location.message],
+            then: [],
+            stories: [],
+            problems: [location.message],
+          }),
+        );
+      else out(location.message);
+      process.exit(0);
+    }
+    if (command === 'check') process.stderr.write(location.message + '\n');
+    else if (
+      !(
+        [
+          'who',
+          'read',
+          'requests',
+          'sessions',
+          'lanes',
+          'stops',
+          'queue',
+          'defer',
+          'ask',
+          'worktrees',
+          'loop',
+          'instructions',
+          'adapters',
+          'graph',
+          'unowned',
+          'settings',
+          'baseline',
+        ].includes(command) &&
+        !rest.length &&
+        !writeBaseline
+      ) &&
+      !(command === 'who' || command === 'replay')
+    )
+      die(location.message);
+  } else {
+    if (
+      !(command === 'init' && flag('--dry-run')) &&
+      (location.layout === 'new' || (location.layout === 'none' && file === LAYOUTS.new.draft))
+    )
+      maintain(location.root);
+    if (command === 'check' && location.message && !flag('--json'))
+      process.stderr.write(location.message + '\n');
+  }
 }
 await (commands[command] ?? usage)();

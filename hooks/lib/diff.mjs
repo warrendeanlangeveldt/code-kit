@@ -58,7 +58,8 @@ const LAYER = {
   change: (a, b) => fieldChanges(a, b, ['paths', 'mayImport', 'denyPackages']),
 };
 const CHECK = {
-  summary: (c) => `${c.run.join(' && ')} when ${c.files.join(', ')} change`,
+  summary: (c) =>
+    `${c.phase ? c.phase + ' ' : ''}${c.run.join(' && ')} when ${c.files.join(', ')} change`,
   change: (a, b) =>
     fieldChanges(a, b, [
       'files',
@@ -68,6 +69,12 @@ const CHECK = {
       'owners',
       'ifMissing',
       'timeoutSeconds',
+      'phase',
+      'id',
+      'proofs',
+      'assertion',
+      'fingerprint',
+      'fresh',
     ]),
 };
 const RULE = {
@@ -105,7 +112,7 @@ export function diffConfigs(before, after) {
     const change = listChange('', a, b);
     if (change) lines.push(`~ ${label}:${change}`);
   }
-  for (const key of ['docs', 'designGate', 'importAliases']) {
+  for (const key of ['docs', 'designGate', 'importAliases', 'product']) {
     if (!same(before[key], after[key]))
       lines.push(
         `~ ${key}: ${JSON.stringify(before[key] ?? null)} → ${JSON.stringify(after[key] ?? null)}`,

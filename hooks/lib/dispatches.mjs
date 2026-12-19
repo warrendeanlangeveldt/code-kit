@@ -3,6 +3,7 @@
 // fix or a send-back. And the dispatch log: what each lane agent was started on, so the journal can say
 // whether the smaller models are sent back more often than they save. Kept in the main checkout, beside
 // the reviews, so every session and worktree on the machine writes the same one.
+import { statePath } from './record.mjs';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { markdownFiles, readStories, storyBranch } from './plan.mjs';
@@ -14,8 +15,8 @@ import { securityRequirementIds } from './security.mjs';
 /** The plan's lanes for the lead's own stories and its designs, which no lane agent builds. */
 const LEAD_LANES = ['lead', 'design'];
 
-export const DISPATCHES_FILE = '.claude/state/dispatches.jsonl';
-const dispatchesFile = (root) => join(projectWorktrees(root)[0] ?? root, DISPATCHES_FILE);
+const dispatchesFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'dispatches.jsonl'));
 
 const readText = (path) => {
   try {
@@ -81,12 +82,12 @@ export function plannedModel(root, config, id) {
 }
 
 /** SCHED-3: records that a lane agent started for `story`, on `model` (null: the session's), and why. */
-export function recordDispatch(root, { story, lane, branch, model, why }, now = Date.now()) {
+export function recordDispatch(root, { story, lane, branch, model, why, tool }, now = Date.now()) {
   const file = dispatchesFile(root);
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(
     file,
-    `${JSON.stringify({ at: new Date(now).toISOString(), story, lane, branch, model: model ?? null, why: why ?? null })}\n`,
+    `${JSON.stringify({ at: new Date(now).toISOString(), story, lane, branch, ...(tool ? { tool } : {}), model: model ?? null, why: why ?? null })}\n`,
   );
 }
 

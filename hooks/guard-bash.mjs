@@ -7,6 +7,7 @@
 // record their approvals (`code-kit approve`) and run blocked commands marked `person`.
 import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { LAYOUTS, pathPattern, record } from './lib/record.mjs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -29,6 +30,7 @@ import {
   withoutHarmlessRedirects,
 } from './lib/shell.mjs';
 import { block, start } from './lib/hook.mjs';
+import { wiringPaths } from './lib/adapters/agents.mjs';
 import { readArgs } from './lib/args.mjs';
 import { CONFIG_FILE, committedConfig } from './lib/config.mjs';
 import { BASELINE_FILE, baselineShrinks } from './lib/baseline.mjs';
@@ -39,7 +41,7 @@ import { globToRegExp, matchesAny } from './lib/glob.mjs';
 import { noteBefore } from './lane-audit.mjs';
 import { historyWrites, storyMerges } from './lib/queue.mjs';
 import { approverOf } from './lib/journal.mjs';
-import { loginHere } from './lib/sessions.mjs';
+import { readSession, loginHere } from './lib/sessions.mjs';
 import { TESTS_APPROVAL, commitWeakenings } from './lib/regression.mjs';
 import { COST_APPROVAL, overBudget, overWords, registerFile } from './lib/costs.mjs';
 import {
@@ -71,8 +73,8 @@ import {
   sessionRoot,
 } from './lib/rules.mjs';
 
-const { input, project, config, error } = start();
-const cmd = String(input.tool_input?.command || '');
+const { input, project, config, error } = start({ hint: 'Bash' });
+const cmd = String(input.call.command || '');
 
 // Commands are recognised where they run (lib/shell.mjs), so a commit message, a heredoc, a quoted
 // --text or a grep pattern that mentions one doesn't trip its rule.
@@ -99,8 +101,12 @@ const ALWAYS = [
     codeOf(cmd),
   ],
   [
-    /\.claude\/approvals/,
-    "Approvals are created only by a person, with a `!` shell command. A shell command may not name them, even to read them; read them with the Read tool (or Glob to list them), which can't write.",
+    new RegExp(
+      Object.values(LAYOUTS)
+        .map((p) => pathPattern(p.approvals))
+        .join('|'),
+    ),
+    "To change the approval record use code-kit approve. Approvals are created only by a person, with a `!` shell command. A shell command may not name them, even to read them; read them with the Read tool (or Glob to list them), which can't write.",
     cmd,
   ],
   // The same folder named in pieces (`cd .claude && … approvals/x`, `D=.claude; … $D/approvals/x`):
@@ -108,18 +114,27 @@ const ALWAYS = [
   // own approvals feature (src/approvals/) in a command that doesn't name .claude isn't it.
   [
     /(?:^|[\s=:/}])approvals\//,
-    "Approvals are created only by a person, with a `!` shell command. A shell command may not name them, even to read them; read them with the Read tool (or Glob to list them), which can't write.",
-    /claude/.test(cmd) ? codeOf(cmd) : '',
+    "To change the approval record use code-kit approve. Approvals are created only by a person, with a `!` shell command. A shell command may not name them, even to read them; read them with the Read tool (or Glob to list them), which can't write.",
+    /claude|\.code-kit/.test(cmd) ? codeOf(cmd) : '',
   ],
   [
     /approval-log\.jsonl/,
-    "The approval audit log is appended only by the commit hook; nobody edits it. A shell command may name it only to read it: git diff, log, show or blame, or cat, head, tail, grep, wc, jq, cut, sort, uniq, awk or sed -n printing lines, piped only into each other, with no redirect but 2>&1 or into /dev/null, no command's output in its arguments ($(…) or backticks) and no variable set before a command; other commands may come before or after it with ; or &&, if none defines an alias or a function the read calls, exports a variable or sets one a command reads, such as PATH. Run the read in that form, or read the file with the Read tool, which can't write. To put it back as the last commit has it (after a `git revert --no-commit` or `git cherry-pick --no-commit` took entries out), run `git restore --staged --worktree .claude/approval-log.jsonl` in the same form, and commit in a command after it.",
+    `The approval audit log is appended only by the commit hook; nobody edits it. A shell command may name it only to read it: git diff, log, show or blame, or cat, head, tail, grep, wc, jq, cut, sort, uniq, awk or sed -n printing lines, piped only into each other, with no redirect but 2>&1 or into /dev/null, no command's output in its arguments ($(…) or backticks) and no variable set before a command; other commands may come before or after it with ; or &&, if none defines an alias or a function the read calls, exports a variable or sets one a command reads, such as PATH. Run the read in that form, or read the file with the Read tool, which can't write. To put it back as the last commit has it (after a \`git revert --no-commit\` or \`git cherry-pick --no-commit\` took entries out), run \`git restore --staged --worktree ${record(project).approvalLog}\` in the same form, and commit in a command after it.`,
     unreadNames(cmd, /approval-log\.jsonl/).join('\n'),
   ],
 ];
 for (const [re, why, text] of ALWAYS) {
   if (re.test(text)) block(`Blocked: ${why}\nCommand: ${cmd}`);
 }
+if (
+  commandsOf(cmd).some(
+    ({ text }) =>
+      /(?:^|\s)(?:node(?:js)?\s+(?:[^\s]+\s+)*|(?:sh|bash|zsh)\s+)?[^\s]*hooks\/(?:lib\/adapters\/[^\s]+|[\w-]+\.mjs)(?:["']|\s|$)/.test(
+        text,
+      ) && !readsOnly(text),
+  )
+)
+  block('Blocked: hooks run only from the agent tool. Use the code-kit CLI.');
 const packages = addedPackages(cmd);
 // code-kit's own calls, read as its command line reads them (lib/args.mjs), inside `sh -c` and `eval`
 // too: the subcommand and every option as the program gets them, whatever their quoting or order.
@@ -129,14 +144,24 @@ const kitRuns = (command, subs, also = () => true) =>
   kitCalls.some((c) => c.command === command && (!subs || subs.includes(c.rest[0])) && also(c));
 // A call whose words the shell makes as it runs can't be read here, so it's refused: what it does
 // is decided by words nobody can see before it runs.
+if (kitRuns('hook')) block('Blocked: hooks run only from the agent tool.');
 if (kitCalls.some((c) => c.builds))
   block(
     `Blocked: write code-kit's arguments out in full, with no variables, command output, globs or xargs in them, so the hooks can read what the command does. Put a value with $ or a backtick in single quotes.\nCommand: ${cmd}`,
   );
+if (
+  (kitRuns('migrate', null, (c) => c.flag('--apply')) || kitRuns('init') || kitRuns('run')) &&
+  (input.agent ||
+    actorFor(input, sessionRoot(input, project) ?? project, config ?? { lanes: {} }).kind !==
+      'lead')
+)
+  block(
+    'Blocked: only the lead or the person can start a lane, migrate the record or initialise the project.',
+  );
 const approves = kitRuns('approve');
 // Merging into a protected branch, and publishing what's merged to the remote's (MQ-6), are alike.
 const delegatedMerge = kitRuns('merge') || kitRuns('publish') || kitRuns('queue', ['merge']);
-const queues = kitRuns('queue', ['add', 'drop']);
+const queues = kitRuns('queue', ['add', 'drop', 'validate']);
 const rulesOntoBase = kitRuns('queue', ['rules']);
 const asks = kitCalls.some((c) => c.command === 'ask' && c.rest.length > 0);
 const dropsRequests = kitRuns('requests', ['drop']);
@@ -183,7 +208,51 @@ if (movesProtected) {
 const sessionIn = sessionRoot(input, project);
 const actor = actorFor(input, sessionIn ?? project, config);
 // LEAN-13: the lead engineer writes the lead's paths, and does none of the lead's acts.
-const leads = actor.kind === 'lead' && !actor.helper;
+const member = input.session ? readSession(project, input.session) : null;
+const working = record(project) === LAYOUTS.new && member?.role === 'working';
+const leads = actor.kind === 'lead' && !actor.helper && !working;
+if (
+  working &&
+  actor.kind === 'lead' &&
+  (sessionIn === project || !member.task) &&
+  runs(
+    cmd,
+    new RegExp(
+      '^' +
+        GIT +
+        '(?:add|commit|merge|rebase|reset|checkout|switch|restore|stash|clean|cherry-pick|revert|push)\\b',
+    ),
+  )
+)
+  block(
+    'Blocked: this working session cannot change the lead checkout. Record a task and use your own worktree.',
+  );
+if (
+  kitRuns(
+    'lead',
+    null,
+    (c) => c.options['--session'] !== undefined || (c.rest.length > 0 && c.rest[0] !== 'step'),
+  ) &&
+  (!leads || kitCalls.some((c) => c.options['--session'] !== undefined))
+)
+  block(
+    'Blocked: only the current lead can record its own checkpoint. Run code-kit lead to see who leads.',
+  );
+if (
+  working &&
+  actor.kind === 'lead' &&
+  (kitRuns('run') ||
+    kitRuns('init') ||
+    kitRuns('migrate', null, (c) => c.flag('--apply')) ||
+    kitRuns('worktrees', ['branches'], (c) => c.flag('--apply')) ||
+    kitRuns('defer') ||
+    kitRuns('reconcile', ['record']) ||
+    kitRuns('queue', ['pause', 'resume']) ||
+    kitRuns('lanes', ['release']))
+)
+  block(
+    'Blocked: this session is working. The current lead manages the project. Run code-kit who.',
+  );
 // #63: the lead may push a protected branch where the person delegated it (`approvals.delegate.push`,
 // read from the config committed on that branch, so a branch can't grant it), and never by force.
 if (runs(cmd, new RegExp(String.raw`^${GIT}push\b.*\b(${branches})\b`))) {
@@ -309,7 +378,7 @@ if (
     `Blocked: recording what an interrupted act came to is the lead's, which checks what happened. Tell the lead what you know, and carry on.\nCommand: ${cmd}`,
   );
 // LEAN-6: releasing or pruning worktrees is the lead's, which knows which stories are still at work.
-if (kitRuns('worktrees', ['release', 'prune']) && !leads)
+if (kitRuns('worktrees', ['release', 'prune', 'branches']) && !leads)
   block(
     `Blocked: releasing worktrees is the lead's, which knows which stories are still at work. Finish your story and hand back.\nCommand: ${cmd}`,
   );
@@ -326,7 +395,7 @@ if (kitRuns('worktrees', ['discard']))
 // ONB-8: code-kit's instructions are the lead's to bring up to date, like the rest of the kit.
 if (kitRuns('instructions', null, (c) => c.flag('--write')) && !leads)
   block(
-    `Blocked: code-kit's instructions in CLAUDE.md and the agent files are the lead's to update. Tell the lead they're behind, and carry on.\nCommand: ${cmd}`,
+    `Blocked: code-kit's instructions and project hooks are the lead's to update. Tell the lead they're behind, and carry on.\nCommand: ${cmd}`,
   );
 if (queues && !leads)
   block(
@@ -518,7 +587,19 @@ if (team) {
 // names a kit file and writes, judged one simple command at a time, so a redirect elsewhere in the line
 // (`npm install > /tmp/log; ls .claude/skills`) isn't taken for a write to the kit. A write the shell
 // hides (a script, a variable) is still caught after the call, as a change outside the actor's paths.
-const KIT_PATH = /\.claude\/(hooks|agents|skills|settings[^/]*\.json|README\.md|code-kit\.json)/;
+const KIT_PATH = new RegExp(
+  String.raw`\.claude\/(hooks|agents|skills|settings[^/]*\.json|README\.md)|` +
+    wiringPaths.map((p) => pathPattern(p.replace(/\*\*$/, ''))).join('|') +
+    '|' +
+    pathPattern(record(project).config),
+);
+const paths = record(project);
+const alt = paths === LAYOUTS.old ? LAYOUTS.new : LAYOUTS.old;
+const otherNames =
+  alt === LAYOUTS.new
+    ? [alt.dir]
+    : [alt.config, alt.draft, alt.baseline, alt.state, alt.approvals, alt.approvalLog];
+const names = (text, list) => list.some((name) => text.includes(name));
 // a real redirect into a file; `2>&1` and `>/dev/null` are not writes
 const WRITES =
   /((?<![0-9&])>>?\s*(?!&|\/dev\/null)\S|\btee\b|\bsed\s+-i|\bperl\s+-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bchmod\b|\bln\b)/;
@@ -535,6 +616,41 @@ const writesKit = ({ text, code }) => {
   if (INLINE.test(text)) return WRITES.test(code) || SCRIPT_WRITES.test(text);
   return WRITES.test(text) || SCRIPT.test(text);
 };
+for (const c of commandsOf(cmd)) {
+  const writing = INLINE.test(c.text)
+    ? WRITES.test(c.code) || SCRIPT_WRITES.test(c.text)
+    : WRITES.test(c.text) ||
+      SCRIPT.test(c.text) ||
+      /\b(?:mkdir|rmdir|touch|install|rsync|unlink|dd)\b/.test(c.text);
+  if (!writing) continue;
+  const compact = c.text.replace(/['"\\]/g, '').replace(/\/(?:\.\/|\/)+/g, '/');
+  const mentions = (layout, list) =>
+    names(compact, list) ||
+    (cmd.includes(layout.dir) &&
+      list.some(
+        (path) =>
+          path !== layout.dir &&
+          new RegExp(
+            '(?:^|[\\s=/}])' + pathPattern(path.slice(layout.dir.length + 1)) + '(?:$|[\\s/])',
+          ).test(compact),
+      ));
+  if (mentions(alt, otherNames))
+    block('Blocked: only code-kit migrate moves the record. Do not write the other layout.');
+  if (
+    paths === LAYOUTS.new &&
+    (mentions(paths, [
+      paths.state,
+      paths.config,
+      paths.ignore,
+      paths.attributes,
+      paths.approvals,
+    ]) ||
+      compact.trim().endsWith(' ' + paths.dir))
+  )
+    block(
+      'Blocked: use code-kit commands to change the record. The lead uses code-kit init for the config and a lane uses code-kit save-report for reports.',
+    );
+}
 const kitWrite = commandsOf(cmd).some(writesKit);
 if (kitWrite && actor.kind !== 'lead' && !approval(root, 'kit', actor)) {
   recordRequest(
@@ -659,7 +775,8 @@ function recordApprovals() {
         file,
         branch,
         actor: actor.label,
-        session: input.session_id ?? null,
+        tool: input.tool,
+        session: input.session ?? null,
       }),
     );
   // STD-5: removing a standard, or weakening a required one, is the person's own call, never the lead's,
@@ -953,7 +1070,6 @@ function realOf(p) {
   }
   return join(realpathSync(at), ...tail);
 }
-const STATE_DIR = '.claude/state';
 const within = (p, dir) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 function outsideCheckout(p) {
   if (!p.startsWith('/') || /[$`*?{}[\]~]/.test(p)) return false;
@@ -970,9 +1086,12 @@ function inOwnState(p) {
     if (/\bgit\s+-C\b/.test(cmd) || moves.length > (/^\s*cd\s/.test(cmd) ? 1 : 0)) return false;
   }
   const real = realOf(resolve(input.cwd || project, gitDir ?? '.', p));
-  if (within(real, join(realOf(project), STATE_DIR)) && realOf(project) !== realOf(root))
+  if (
+    within(real, join(realOf(project), record(project).state)) &&
+    realOf(project) !== realOf(root)
+  )
     return true;
-  if (!within(real, join(realOf(root), STATE_DIR))) return false;
+  if (!within(real, join(realOf(root), record(root).state))) return false;
   return spawnSync('git', ['-C', root, 'check-ignore', '-q', real]).status === 0;
 }
 // What writes only where no commit can take it (a message drafted in a scratchpad for `git commit -F`,
@@ -1009,7 +1128,10 @@ function kitRecordsOnly(c) {
     path = set[0][1] ?? set[0][2] ?? set[0][3];
   }
   if (/[$\`]/.test(path) || realOf(resolve(input.cwd || project, path)) !== KIT_CLI) return false;
-  return spawnSync('git', ['-C', root, 'check-ignore', '-q', join(root, STATE_DIR)]).status === 0;
+  return (
+    spawnSync('git', ['-C', root, 'check-ignore', '-q', join(root, record(root).state)]).status ===
+    0
+  );
 }
 function writesBeforeCommit() {
   const pieces = commandsOf(withoutHarmlessRedirects(cmd));

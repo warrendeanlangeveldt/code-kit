@@ -2,6 +2,7 @@
 // sandwich), in a log per story, so after a crash the next session can rebuild where each story stands
 // (replay), check each act left open against git (reconcile), and brief the fresh agent that carries the
 // story on. Replay only reads; nothing here runs an act again.
+import { recordStatus, statePath } from './record.mjs';
 import { remembered } from './readcache.mjs';
 import {
   appendFileSync,
@@ -25,8 +26,6 @@ import { readQueue, settle, waiting } from './queue.mjs';
 import { sessions } from './sessions.mjs';
 import { isSecurityReviewer } from './security.mjs';
 
-export const EVENTS_DIR = '.claude/state/events';
-const OPEN_DIR = `${EVENTS_DIR}/.open`;
 /** DUR-6: a log past this is trimmed to its first agent event and its last KEEP events. */
 export const MAX_LOG_BYTES = 5 * 1024 * 1024;
 export const KEEP_EVENTS = 2000;
@@ -40,7 +39,8 @@ const mainOf = (root) => {
   if (!mains.has(root)) mains.set(root, projectWorktrees(root)[0] ?? root);
   return mains.get(root);
 };
-const logFile = (root, story) => join(mainOf(root), EVENTS_DIR, `${story ?? 'lead'}.jsonl`);
+const logFile = (root, story) =>
+  join(mainOf(root), statePath(root, 'events'), `${story ?? 'lead'}.jsonl`);
 const git = (cwd, ...args) =>
   spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 const out = (r) => (r.status === 0 ? r.stdout.trim() : '');
@@ -148,8 +148,8 @@ export function storyOf({ kind, target, branch, root }) {
 /** Appends one event to its story's log (the lead's when it has none), trimming a log grown past MAX_LOG_BYTES. */
 export function appendEvent(root, event) {
   const file = logFile(root, event.story);
-  mkdirSync(join(mainOf(root), EVENTS_DIR), { recursive: true });
-  appendFileSync(file, `${JSON.stringify(event)}\n`);
+  mkdirSync(join(mainOf(root), statePath(root, 'events')), { recursive: true });
+  appendFileSync(file, `${JSON.stringify({ tool: 'claude', ...event })}\n`);
   if (statSync(file).size > MAX_LOG_BYTES) trimLog(file);
 }
 
@@ -177,7 +177,7 @@ export function readEvents(root, story) {
       .split('\n')
       .flatMap((l) => {
         try {
-          return l ? [JSON.parse(l)] : [];
+          return l ? [{ tool: 'claude', ...JSON.parse(l) }] : [];
         } catch {
           return [];
         }
@@ -190,7 +190,7 @@ export function readEvents(root, story) {
 /** The stories with a log. */
 export function loggedStories(root) {
   try {
-    return readdirSync(join(mainOf(root), EVENTS_DIR))
+    return readdirSync(join(mainOf(root), statePath(root, 'events')))
       .filter((f) => /^ST-\d+\.jsonl$/i.test(f))
       .map((f) => f.replace(/\.jsonl$/, ''));
   } catch {
@@ -201,7 +201,7 @@ export function loggedStories(root) {
 const openFile = (root, session, agent) =>
   join(
     mainOf(root),
-    OPEN_DIR,
+    statePath(root, 'events', '.open'),
     `${session ?? 'session'}-${agent ?? 'main'}`.replace(/[^\w.-]+/g, '_') + '.json',
   );
 
@@ -225,7 +225,7 @@ export function recordStart(root, ctx, now = Date.now()) {
   }
   const event = { ...base(ctx, now), phase: 'start' };
   appendEvent(root, event);
-  mkdirSync(join(mainOf(root), OPEN_DIR), { recursive: true });
+  mkdirSync(join(mainOf(root), statePath(root, 'events', '.open')), { recursive: true });
   writeFileSync(pointer, JSON.stringify(ctx));
   return event;
 }
@@ -249,9 +249,11 @@ function base(ctx, now) {
   return {
     id: randomUUID(),
     at: new Date(now).toISOString(),
+    tool: ctx.tool ?? 'claude',
     story: ctx.story ?? null,
     act: ctx.act ?? null,
     actor: ctx.actor ?? null,
+    ...(Object.hasOwn(ctx, 'leadStream') ? { leadStream: ctx.leadStream } : {}),
     agent: ctx.agent ?? null,
     session: ctx.session ?? null,
     kind: ctx.kind,
@@ -263,16 +265,7 @@ function base(ctx, now) {
   };
 }
 
-/** An agent's id in a tool's response (a background agent's launch names it), or null. */
-export function agentIdOf(response, depth = 0) {
-  if (!response || typeof response !== 'object' || depth > 4) return null;
-  for (const [k, v] of Object.entries(response)) {
-    if ((k === 'agentId' || k === 'agent_id') && typeof v === 'string' && v) return v;
-    const found = agentIdOf(v, depth + 1);
-    if (found) return found;
-  }
-  return null;
-}
+export { agentIdOf } from './adapters/claude.mjs';
 
 /**
  * HUBR-2: the security review a stopping security reviewer was started for: the Agent call's end that
@@ -447,6 +440,7 @@ export function isMerged(root, state, base) {
 
 /** Kinds that can safely run again: the fresh agent re-reads and re-runs them. */
 const REPEATABLE = new Set(['edit', 'read', 'run', 'test', 'install', 'dispatch', 'review']);
+export const repeatable = (kind) => REPEATABLE.has(kind);
 
 /**
  * Whether an open act's agent has stopped: its session isn't live, a later event from the same agent
@@ -536,7 +530,7 @@ export function checkAct(root, act, base) {
       next: 'the fresh agent re-reads it',
     };
   }
-  if (REPEATABLE.has(act.kind))
+  if (repeatable(act.kind))
     return {
       found: 'not done',
       how: `${act.kind === 'install' ? 'an install' : 'it'} can safely run again`,
@@ -545,8 +539,6 @@ export function checkAct(root, act, base) {
   return unknown(`git can't say whether ${act.kind === 'unrepeatable' ? 'it' : act.kind} ran`);
 }
 const unknown = (how) => ({ found: 'unknown', how, next: 'the lead decides' });
-
-export const SETTLED_FILE = '.claude/state/cache/events-settled.json';
 
 /** A log's size and time changed, as one string; null when it can't be read. */
 function logMark(root, story) {
@@ -561,7 +553,9 @@ function logMark(root, story) {
 /** The logs replayed with no act left open: { story: its mark then }. */
 function readSettled(root) {
   try {
-    const kept = JSON.parse(readFileSync(join(mainOf(root), SETTLED_FILE), 'utf8'));
+    const kept = JSON.parse(
+      readFileSync(join(mainOf(root), statePath(root, 'cache', 'events-settled.json')), 'utf8'),
+    );
     return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
   } catch {
     return {};
@@ -569,8 +563,9 @@ function readSettled(root) {
 }
 
 function writeSettled(root, settled) {
+  if (recordStatus(root).blocked) return;
   try {
-    const file = join(mainOf(root), SETTLED_FILE);
+    const file = join(mainOf(root), statePath(root, 'cache', 'events-settled.json'));
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(settled));
   } catch {

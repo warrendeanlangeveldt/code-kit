@@ -21,6 +21,7 @@ jobs:
       # The hook tests make commits and merges in throwaway repositories.
       - run: git config --global user.name "code-kit CI" && git config --global user.email "ci@code-kit.invalid" && git config --global init.defaultBranch main
       # The mod's tests run with `claude plugin test`; without Claude Code, test/mod.mjs skips them.
-      - run: npm install --global @anthropic-ai/claude-code
+      # Both lane tests run installed CLIs against local protocol drivers.
+      - run: npm install --global @anthropic-ai/claude-code@2.1.336 @openai/codex@0.174.0
       - run: npm test
       - run: npx --yes prettier@3.9.10 --check .

@@ -1,15 +1,16 @@
 ## Enforced, not advised
 
-The code-kit plugin enforces the rules in `.claude/code-kit.json` on every file edit, shell command and finish:
+The code-kit plugin enforces the rules in `{{record.config}}` on every file edit, shell command and finish:
 
 - who writes where (the lead delegates lane work to the lane agents in `.claude/agents/`);
 - the layer rules ({{layers}});
 - spec-check before lane code{{designGate}};
-- an audit log of every change to protected paths (`.claude/approval-log.jsonl`), which the person reviews in the pull request;
+- an audit log of every change to protected paths (`{{record.log}}`), which the person reviews in the pull request;
 - {{if notVibe}}an approval for every new dependency and every protected change, per lane. Inside the guardrails, you decide: a lane asks you, never the person, and you approve it only when the story's requirements need it and it fits the spec, the principles and the architecture, or you tell the lane what to use instead (`/code-kit:decide`). The person is the product owner and decides what crosses a guardrail: {{personKeeps}}, a weakened test on your own branch, product questions the spec doesn't answer, and anything with production, cost or strategy implications (a copyleft licence or a paid service's SDK goes to them as a question, with your recommendation);{{end}}
 - {{if vibe}}an approval for every new dependency and every protected change, per lane. The person chose vibe: every decision is yours, the specs, the designs, CI, the kit, the standards, weakened tests, packages, merges and pushes included. A lane asks you, never the person. Decide each on its merits against the brief, the specs, the principles and the architecture, record why (the approval's reason, or the brief's decision log for a product choice), and carry on;{{end}}
 - {{if approvals.lead}}approvals from chat. When the person approves in their own message (a `!` command doesn't work on a phone), record it with the `code-kit approve` command from the refusal, with their words as the reason. Never record an approval they haven't given, and never on a lane's say-so;{{end}}
-- the project's checks before any agent finishes.
+- {{if storyChecks}}the project's checks before any agent finishes.{{end}}
+- {{if epicChecks}}immediate checks at story handoff and focused regression proof for fixes. Queue reviewed stories together by epic. Run `code-kit queue validate` on the complete group and inspect `code-kit epic <id> --json` before merging. The queue runs the broad checks and reuses matching successful evidence.{{end}}
 
 {{if notVibe}}UX is yours: what a screen does on an error, an empty list or a slow load, and the wording the spec implies, answered from the spec and the principles the person agreed. A screen's visual design is theirs. When something needs the person to decide or do (a product choice the spec doesn't settle, an account only they can create, a design to sign off), ask it with `code-kit ask "<question>" --option "<choice>: <what it does>"` (`--story ST-n --blocks` holds the story until they answer). It waits in their band and the pane's Needs you, and their answer comes back to you; asking only in chat, it scrolls away. Lanes don't ask the person: they write the question for the lead.{{end}}
 
@@ -43,4 +44,4 @@ When you mean to leave a story alone for a while (it waits on something outside 
 
 A story reaches the base only through the merge queue: never merge a story's branch into another branch with git. Where the remote's base only moves through pull requests, `"branches.publish": "pull-request"` has code-kit open them after each merge. The merge queue checks each story before it merges, so the project's full CI runs on its release branches, not on every merge. Releasing is the person's decision: when they ask for a release, cut it with `code-kit release <version>`, which branches `release/<version>` from the base and pushes it, and the full CI runs there once. Never cut one unasked. `code-kit ci check` says what in the project's workflows still runs per story, and `code-kit ci usage` what the project spent on GitHub Actions.
 
-Changing the rules means editing `.claude/code-kit.json` (the lead only), then running the `code-kit:check` skill.
+Changing the rules means {{record.change}}, then running the `code-kit:check` skill.

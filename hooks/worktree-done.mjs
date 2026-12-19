@@ -3,24 +3,20 @@
 // takes away an agent's worktree when it changed nothing, nor its branch. This does, as Claude Code would:
 // the plain worktree made for the agent that's stopping, where it holds no change and no commit of its
 // own. A lane's worktree is never taken: its next story reuses it.
+import { hookAct, answer } from './lib/hook.mjs';
+import { agentTrees } from './lib/record.mjs';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
 import { laneTreePath, mainCheckout } from './lib/lanetrees.mjs';
-import { WORKTREES_DIR } from './lib/worktrees.mjs';
 
-let input = {};
-try {
-  input = JSON.parse(readFileSync(0, 'utf8'));
-} catch {
-  process.exit(0);
-}
-if (!input.agent_id) process.exit(0);
+const input = hookAct('agent-stop');
+if (!input.agent?.id) process.exit(0);
 const main = mainCheckout(input.cwd || process.cwd());
 if (!main) process.exit(0);
-const name = `agent-${input.agent_id}`;
-const dir = join(main, WORKTREES_DIR, name);
+const name = `agent-${input.agent?.id}`;
+const dir = join(main, agentTrees, name);
 if (!existsSync(dir)) process.exit(0);
 const { config } = loadConfig(main);
 const lanes = Object.keys(config?.lanes ?? {});

@@ -159,6 +159,14 @@ Compacting at 40% of the window waits for 400k tokens on a 1M window. The measur
 
 - A lane's hand-back is at most ten lines.
 
+### LEAN-15 Merged local branch cleanup
+
+`worktrees branches` previews eligible refs. `--apply` records the branch tips in the Git directory and removes only local names with Git’s non-force deletion. Automatic cleanup uses the existing post-merge and session-start worktree pruning when `codekit.pruneMerged` is true in this clone.
+
+- A completed or dropped story in the plan and a generated agent branch can be removed when merged into the local protected base.
+- Keep arbitrary names, unmerged work, incomplete stories, active claims, queue entries and partners, deferrals, stream leads, protected branches, tracking branches, branches checked out anywhere and branches retained with `codekit.keepBranch` or a `keep/` tag.
+- A preview changes no refs. A repeat removes nothing further until more work finishes. Each receipt records branch names and Git commit IDs for recovery.
+
 ## Open questions
 
 | Question | Owner | Blocks |

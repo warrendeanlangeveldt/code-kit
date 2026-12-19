@@ -6,7 +6,7 @@
 // belongs to no session and shows in any.
 import { openQuestions } from './questions.mjs';
 import { openRequests, requestId } from './rules.mjs';
-import { memberOf, readSession, sessions, shortSession } from './sessions.mjs';
+import { decisionOwners, memberOf, readSession, sessions, shortSession } from './sessions.mjs';
 
 /** The stories that are done: a decision about one of them has lost its cause (OWN-4). */
 const doneIn = (stories) =>
@@ -19,6 +19,7 @@ const doneIn = (stories) =>
 export function openDecisions(root, { stories = [] } = {}, now = Date.now()) {
   const done = doneIn(stories);
   const byId = new Map(sessions(root, now).map((s) => [s.id, s]));
+  const owner = decisionOwners(root, [...byId.values()]);
   const member = (session) =>
     session ? (memberOf(byId.get(session)) ?? shortSession(session)) : null;
   const questions = openQuestions(root)
@@ -26,8 +27,8 @@ export function openDecisions(root, { stories = [] } = {}, now = Date.now()) {
     .map((q) => ({
       id: q.id,
       kind: 'answer',
-      session: q.session ?? null,
-      member: member(q.session),
+      session: owner(q) ?? null,
+      member: member(owner(q)),
       subject: q.story ?? null,
       what: q.question,
       context: q.why ?? null,
@@ -40,8 +41,8 @@ export function openDecisions(root, { stories = [] } = {}, now = Date.now()) {
   const requests = openRequests(root, now).map((r) => ({
     id: requestId(r),
     kind: 'approve',
-    session: r.session ?? null,
-    member: member(r.session),
+    session: owner(r) ?? null,
+    member: member(owner(r)),
     subject: r.lane ?? null,
     what: r.what,
     context: r.why ?? null,

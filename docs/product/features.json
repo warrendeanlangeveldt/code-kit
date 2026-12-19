@@ -1,0 +1,216 @@
+[
+  {
+    "dsl": {
+      "type": "feature",
+      "version": 1
+    },
+    "id": "migration",
+    "owner": "lead",
+    "status": "proposed",
+    "outcome": "Move a project without losing evidence or other worktrees.",
+    "requirements": [
+      "DIR-4",
+      "DIR-7",
+      "MIG-1",
+      "MIG-2",
+      "MIG-3",
+      "MIG-5",
+      "MIG-6",
+      "MIG-9",
+      "MIG-10",
+      "MIG-11"
+    ],
+    "through": ["record.move"],
+    "files": ["test/phase-one.mjs", "docs/specs/36-*.md", "docs/specs/37-*.md"],
+    "scenarios": [
+      {
+        "id": "preflight",
+        "expect": "Find dependencies on old paths, undeclared destinations and ignored agent files before either migration writes a journal.",
+        "proof": ["record.preflight"]
+      },
+      {
+        "id": "worktrees",
+        "expect": "Keep ordinary checkouts and flag conflicting lane state.",
+        "proof": ["record.worktrees", "record.layout"]
+      },
+      {
+        "id": "evidence",
+        "expect": "Keep review screenshots, tracked reports and private notes through an interrupted move and a pull.",
+        "proof": ["record.screenshots", "record.evidence"]
+      },
+      {
+        "id": "paused",
+        "expect": "Preserve in-flight branches and resume their reviewed queue.",
+        "proof": ["record.resume"]
+      },
+      {
+        "id": "lane-state",
+        "expect": "Carry each lane worktree's leftover state into the shared record, without losing a file or touching a lane at work.",
+        "proof": ["record.lane-state"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "feature",
+      "version": 1
+    },
+    "id": "branch-cleanup",
+    "owner": "lead",
+    "status": "proposed",
+    "outcome": "Clear merged local branches without losing work.",
+    "requirements": ["LEAN-15"],
+    "through": ["record.prune"],
+    "files": ["test/phase-one.mjs"],
+    "scenarios": [
+      {
+        "id": "retain",
+        "expect": "Keep protected, checked out, unfinished and queued branches.",
+        "proof": ["record.prune"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "feature",
+      "version": 1
+    },
+    "id": "handover",
+    "owner": "lead",
+    "status": "proposed",
+    "outcome": "Continue the same work when a different session takes the lead.",
+    "requirements": ["CONT-1", "CONT-2", "CONT-3", "CONT-4", "ENGINE-2"],
+    "through": ["lead.advance"],
+    "files": ["test/lead.mjs", "docs/specs/42-*.md"],
+    "scenarios": [
+      {
+        "id": "transfer",
+        "expect": "Keep outstanding decisions, work and the paused queue across a round trip.",
+        "proof": ["lead.transfer"]
+      },
+      {
+        "id": "recover",
+        "expect": "Recover pending work with only one active lead in each stream.",
+        "proof": ["lead.recover", "lead.concurrent"]
+      },
+      {
+        "id": "stop",
+        "expect": "A human turn or a lead change stops automatic continuation.",
+        "proof": ["lead.stop"]
+      },
+      {
+        "id": "budget",
+        "expect": "A handover brief too slow for the prompt hook is replaced by a note, delivered once, and an automatic loop starts when the turn ends.",
+        "proof": ["lead.budget"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "feature",
+      "version": 1
+    },
+    "id": "live-board",
+    "owner": "lead",
+    "status": "proposed",
+    "outcome": "See current work, decisions and queue state from the terminal.",
+    "requirements": ["BOARD-1", "BOARD-2"],
+    "through": ["lead.display"],
+    "depends_on": ["handover"],
+    "files": ["test/lead.mjs", "docs/specs/44-*.md"],
+    "scenarios": [
+      {
+        "id": "state",
+        "expect": "The board includes active claims, queue pauses and open questions.",
+        "proof": ["lead.board"]
+      },
+      {
+        "id": "watch",
+        "expect": "A stream sees the right decisions and updates as work changes.",
+        "proof": ["lead.watch"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "feature",
+      "version": 1
+    },
+    "id": "change-impact",
+    "owner": "lead",
+    "status": "proposed",
+    "outcome": "Discover which behaviour a change must preserve before scheduling it.",
+    "requirements": ["MODEL-1", "MODEL-2", "MODEL-3"],
+    "through": ["product.scope@1"],
+    "files": ["docs/specs/45-*.md", "test/product.mjs"],
+    "scenarios": [
+      {
+        "id": "scope",
+        "expect": "Load native or mapped definitions without stories and trace shared behaviour in both directions.",
+        "proof": ["product.model"]
+      },
+      {
+        "id": "binding",
+        "expect": "A missing binding prevents landing even when other checks pass.",
+        "proof": ["product.binding"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "feature",
+      "version": 1
+    },
+    "id": "integrated-delivery",
+    "owner": "lead",
+    "status": "proposed",
+    "outcome": "Land the combined reviewed tree only after proving the affected behaviour.",
+    "requirements": ["EPIC-1", "EPIC-2", "EPIC-3", "EPIC-4"],
+    "through": ["epic.validate"],
+    "depends_on": ["change-impact"],
+    "files": ["test/product.mjs", "docs/specs/46-*.md"],
+    "scenarios": [
+      {
+        "id": "focused",
+        "expect": "Reject an unauthorised writer and require the named failing assertion on a fix.",
+        "proof": ["product.ownership", "product.fix"]
+      },
+      {
+        "id": "land",
+        "expect": "Validate a complete group once and land exactly the tested tree.",
+        "proof": ["product.landing"]
+      },
+      {
+        "id": "resume",
+        "expect": "Reject empty results, stale evidence and competing validators, then recover after interruption.",
+        "proof": ["product.recovery", "product.interruption"]
+      },
+      {
+        "id": "accept",
+        "expect": "Require a signature for a proof assigned to a person.",
+        "proof": ["product.review"]
+      }
+    ]
+  },
+  {
+    "dsl": {
+      "type": "feature",
+      "version": 1
+    },
+    "id": "validation-decision",
+    "owner": "lead",
+    "status": "proposed",
+    "outcome": "Let the lead and the board agree on whether an epic can land.",
+    "requirements": ["EPIC-5"],
+    "through": ["lead.display", "epic.validate"],
+    "depends_on": ["live-board", "integrated-delivery"],
+    "files": ["hooks/lib/next.mjs", "docs/specs/46-*.md"],
+    "scenarios": [
+      {
+        "id": "decision",
+        "expect": "Show the same coverage at merge time and require reassessment when the base moves.",
+        "proof": ["product.landing", "product.recovery"]
+      }
+    ]
+  }
+]

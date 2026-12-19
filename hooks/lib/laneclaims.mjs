@@ -4,15 +4,15 @@
 // ends when the agent finishes, its session ends, or the lead releases a lane whose agent has stopped.
 // Kept in the main checkout, one file per lane, so every session and worktree on the machine sees them,
 // and two agents started in the same moment can't both take a lane: the file is created exclusively.
+import { statePath } from './record.mjs';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectWorktrees } from './rules.mjs';
 
-export const LANE_CLAIMS_DIR = '.claude/state/lanes';
 /** A claim this old is taken to be left over from an agent nobody saw stop. */
 export const LANE_CLAIM_STALE_MS = 12 * 3600_000;
 
-const dirOf = (root) => join(projectWorktrees(root)[0] ?? root, LANE_CLAIMS_DIR);
+const dirOf = (root) => join(projectWorktrees(root)[0] ?? root, statePath(root, 'lanes'));
 const fileOf = (root, lane) => join(dirOf(root), `${lane.replace(/[^\w.-]/g, '_')}.json`);
 
 /** A session's id as people read it: its first 8 characters. */
@@ -30,17 +30,17 @@ const withAge = (claim, now) =>
   claim && { ...claim, stale: now - Date.parse(claim.since) >= LANE_CLAIM_STALE_MS };
 
 /** Every lane claimed now: [{ lane, story, session, since, stale }], by lane. */
-export function laneClaims(root, now = Date.now()) {
+export function laneClaims(root, now = Date.now(), directory = dirOf(root)) {
   let files = [];
   try {
-    files = readdirSync(dirOf(root)).filter((f) => f.endsWith('.json'));
+    files = readdirSync(directory).filter((f) => f.endsWith('.json'));
   } catch {
     return [];
   }
   return files
     .map((f) => {
       try {
-        return withAge(JSON.parse(readFileSync(join(dirOf(root), f), 'utf8')), now);
+        return withAge(JSON.parse(readFileSync(join(directory, f), 'utf8')), now);
       } catch {
         return null;
       }

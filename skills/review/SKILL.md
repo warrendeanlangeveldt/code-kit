@@ -5,6 +5,8 @@ description: The lead's review of a lane's finished branch before it merges. Run
 
 # Review a lane's branch
 
+Use `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" check --json` to locate the project record. The paths below show the new layout. For an existing project use the returned `record` paths in its main checkout. In an old layout, check the lane worktree for reports too.
+
 Only the lead reviews. The argument names the branch (`web/st-4`), the story (`ST-4`, whose branch is `<lane>/st-4`) or a pull request number. With none, review every story `code-kit status` shows in review.
 
 The CLI is `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`. `<base>` is the branch the lanes started from: the lead's branch, or the first protected branch.
@@ -13,8 +15,8 @@ The CLI is `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`. `<base>` is the bran
 
 - **The branch and its story.** `status --json` lists each story with its branch, its commits ahead of the base, and its worktree, if one is checked out. For a pull request, `gh pr view <n> --json headRefName,baseRefName` gives both.
 - **Where to run things.** Use the branch's worktree if it has one. Otherwise check it out in a throwaway worktree: `git worktree add .claude/worktrees/review-st-<n> <branch>`, and remove it when you're done.
-- **The spec-check report** is in that worktree, in `.claude/state/spec-check/<branch with / as _>.md`. The state folder isn't committed, so a branch pushed from elsewhere may not have one. Say so, and review against the specs directly.
-- **The lane's report** is beside it, in `.claude/state/reports/<branch with / as _>.md`: what it did, the commands it ran with their output, and what's left. Its hand-back to you was a few lines naming this file; read the file here, not before, and only the parts the review needs.
+- **The spec-check report** is in the main checkout, in `.code-kit/state/spec-check/<branch with / as _>.md`. The state folder isn't committed, so a branch pushed from elsewhere may not have one. Say so, and review against the specs directly.
+- **The lane's report** is beside it, in `.code-kit/state/reports/<branch with / as _>.md`: what it did, the commands it ran with their output, and what's left. Its hand-back to you was a few lines naming this file; read the file here, not before, and only the parts the review needs.
 
 ## 2. Run the rules
 
@@ -28,7 +30,7 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" verify --base <base>
 
 - that every protected change is in the approval log, which is append-only;
 - new layer violations, and a baseline that grew;
-- each standard's breach the branch took out of the baseline (`git diff <base> -- .claude/code-kit.baseline.json`): the file really meets the standard now, and does what it did before (spec 30). One taken out but still in the code is sent back. A breach whose path alone changed followed a file the branch moved (`code-kit conform moved`): it's the same breach, not a fix;
+- each standard's breach the branch took out of the baseline (`git diff <base> -- .code-kit/baseline.json`): the file really meets the standard now, and does what it did before (spec 30). One taken out but still in the code is sent back. A breach whose path alone changed followed a file the branch moved (`code-kit conform moved`): it's the same breach, not a fix;
 - screens without an approved design, or with one only in the design tool;
 - for a lane's branch that builds screens, each approved state the review hasn't yet compared and recorded ("Builds compared with their designs"): it lists the comparisons step 3 still owes, and clears as you record each screenshot, so it isn't a reason on its own to send the branch back;
 - committed secrets;
@@ -40,7 +42,7 @@ Any other problem it reports means the branch goes back. Don't fix a lane's code
 
 ## 3. Check the work against the story
 
-Read the story and every requirement it cites. Then start from what's already been worked out, not the whole diff: the lane's report (`.claude/state/reports/<branch with / as _>.md`, in its worktree or the main checkout), the reviewer's findings when the background reviewer ran, and `git diff --stat <base>...<branch>`. Open the diff one file at a time (`git diff <base>...<branch> -- <file>`) for the files each requirement depends on and the files a finding names, and a changed file in full only where its diff doesn't show the behaviour. Everything you open stays in your context for the rest of the build, so open what the verdict needs. Then, for each requirement:
+Read the story and every requirement it cites. Then start from what's already been worked out, not the whole diff: the lane's report (`.code-kit/state/reports/<branch with / as _>.md`, in the main checkout), the reviewer's findings when the background reviewer ran, and `git diff --stat <base>...<branch>`. Open the diff one file at a time (`git diff <base>...<branch> -- <file>`) for the files each requirement depends on and the files a finding names, and a changed file in full only where its diff doesn't show the behaviour. Everything you open stays in your context for the rest of the build, so open what the verdict needs. Then, for each requirement:
 
 | Requirement | Acceptance criterion | Built (where) | Test (which) | Verdict |
 | ----------- | -------------------- | ------------- | ------------ | ------- |
@@ -84,7 +86,7 @@ It does when the diff touches sign-in, permissions, input from outside, personal
 Report the table, `verify`'s result, the security review's findings (or that none was needed) and one of:
 
 - **Files any agent may write** (`anyActor`, such as a lockfile or recorded decisions) have no owning lane, but they have a reviewer: `trace <file>` names it (the lead unless the config names a lane). Review those changes as that reviewer would, or ask that lane's agent.
-- **Merge.** Everything passes, and the security review found no blocker. Put the branch in the merge queue, set the story's `**Status:**` to `done` in the plan, and commit:
+- **Queue the review.** When the checks pass and the security review finds no blocker, queue the reviewed tip. Keep the story in review until it lands. In a project enforcing product contracts, inspect `impact --story ST-n --json` first. Once the group is ready, use `queue validate`, then read `epic <id> --json`. Resolve missing mappings and failures. Request the assigned reviewer’s signature for any outstanding decision. Mark a story done only after the protected base contains the reviewed work.
 
   ```bash
   node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" queue add <branch>

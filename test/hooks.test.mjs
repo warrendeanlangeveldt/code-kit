@@ -236,6 +236,26 @@ writeFileSync(
 chmodSync(join(signedOut, 'gh'), 0o755);
 process.env.PATH = `${signedOut}:${process.env.PATH}`;
 try {
+  const { prove } = await import('./contracts.mjs');
+  prove('record', 'phase-one');
+  execFileSync(process.execPath, ['--test', join(here, 'report-migration.test.mjs')], {
+    stdio: 'inherit',
+  });
+  await import('./phase-two.mjs');
+  prove('product', 'product');
+  await import('./epic-timing.mjs');
+  prove('lead', 'lead');
+  await import('./runner-routing.mjs');
+  if (spawnSync('claude', ['--version'], { encoding: 'utf8' }).status === 0)
+    await import('./claude-cli.mjs');
+  else
+    console.log(
+      'Claude CLI is not installed. Run node test/claude-cli.mjs on a CLI-equipped host.',
+    );
+  if (spawnSync('codex', ['--version'], { encoding: 'utf8' }).status === 0)
+    await import('./codex-cli.mjs');
+  else
+    console.log('Codex CLI is not installed. Run node test/codex-cli.mjs on a CLI-equipped host.');
   // --- a project without the kit ---------------------------------------------------------------
   const bare = newRepo(false);
   cleanups.push(bare.dir);
@@ -11205,6 +11225,50 @@ else process.exit(1);
       0,
     );
     const config = readFileSync(join(t.dir, '.claude/code-kit.json'), 'utf8');
+    // A change in delegation moves an actual request without changing its stable id.
+    const personRequest = r.decisions.find((d) => d.what === 'design/approved-screens.json');
+    const withIos = JSON.parse(config);
+    withIos.approvals.delegate = { protected: ['design'] };
+    withIos.preview.ios = {
+      deviceType: 'iPhone 16',
+      build: 'npm run build-ios',
+      app: 'apps/field/build/Field.app',
+      bundleId: 'com.example.field',
+    };
+    const iosFields = { ...withIos.preview.ios };
+    withIos.preview.ios.unrelated = 'local setting';
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), JSON.stringify(withIos));
+    const updated = JSON.parse(readOf().stdout);
+    writeFileSync(join(t.dir, '.claude/code-kit.json'), config);
+    expect(
+      'READ-2 delegated requests reach the lead separately and stay out of the personal count',
+      truth(
+        personRequest?.by === 'person' &&
+          updated.leadRequests?.some(
+            (d) =>
+              d.id === personRequest.id &&
+              d.by === 'lead' &&
+              d.session === C &&
+              d.kind === 'approve' &&
+              d.names.includes('design'),
+          ) &&
+          !updated.decisions.some((d) => d.id === personRequest.id) &&
+          updated.waiting === updated.decisions.length &&
+          updated.waiting === r.waiting - 1,
+        JSON.stringify(updated.leadRequests),
+      ),
+      0,
+    );
+    expect(
+      'PREV-7 the iOS development build is optional and separate from the production build',
+      truth(
+        r.preview.ios === null &&
+          JSON.stringify(updated.preview?.ios) === JSON.stringify(iosFields) &&
+          updated.preview.build.output === r.preview.build.output,
+        JSON.stringify(updated.preview),
+      ),
+      0,
+    );
     writeFileSync(join(t.dir, '.claude/code-kit.json'), '{ "lanes": ');
     const broken = readOf();
     writeFileSync(join(t.dir, '.claude/code-kit.json'), config);
@@ -18080,7 +18144,15 @@ sys.exit(os.WEXITSTATUS(status))
       ),
       0,
     );
-    cCli(['cloud', 'down']);
+    const afterRetry = cCli(['cloud', 'down']);
+    expect(
+      'CLOUD-9 removing the recovered machine leaves no marker or machine before unattended setup',
+      truth(
+        afterRetry.status === 0 && machines().length === 0 && marker() === null,
+        both(afterRetry),
+      ),
+      0,
+    );
 
     // CLOUD-13 to CLOUD-15: a machine made with nobody at a computer, by the workflow a repository commits.
     {

@@ -5,6 +5,7 @@
 // moved by itself. A clone is found by tokens: names and literals masked, comments, strings and imports
 // left out, so a copy with renamed variables still matches, and runs of at least `promote.tokens` tokens
 // are found by hashing every window of that length.
+import { pathPattern, record, statePath } from './record.mjs';
 import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -18,10 +19,8 @@ import { dirname, isAbsolute, join, relative } from 'node:path';
 import { CORE, hasStreams, ownerStreamOf, platformOf, streamsOf } from './streams.mjs';
 import { projectWorktrees } from './rules.mjs';
 import { isTestFile } from './testfiles.mjs';
-import { EVENTS_DIR } from './events.mjs';
 import { commandsOf, wordsOf } from './shell.mjs';
 
-export const PROMOTIONS_FILE = '.claude/state/promotions.jsonl';
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/;
 const PY_KEYWORDS = new Set(
   'and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield match case self'.split(
@@ -192,7 +191,7 @@ export function findClones(texts, owner, { tokens: size = 60 } = {}) {
 // The record kept for each candidate, and each decision.
 function readLog(root) {
   try {
-    return readFileSync(join(mainOf(root), PROMOTIONS_FILE), 'utf8')
+    return readFileSync(join(mainOf(root), statePath(root, 'promotions.jsonl')), 'utf8')
       .split('\n')
       .flatMap((l) => {
         try {
@@ -207,7 +206,7 @@ function readLog(root) {
 }
 
 function append(root, record) {
-  const file = join(mainOf(root), PROMOTIONS_FILE);
+  const file = join(mainOf(root), statePath(root, 'promotions.jsonl'));
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(file, `${JSON.stringify(record)}\n`);
 }
@@ -383,7 +382,7 @@ export function projectPath(root, path) {
     for (const form of forms) {
       const rel = relative(base, form).split('\\').join('/');
       if (!rel.startsWith('..') && !isAbsolute(rel))
-        return rel.replace(/^\.claude\/worktrees\/[^/]+\//, '');
+        return rel.replace(new RegExp(`^${pathPattern(record(root).worktrees)}/[^/]+/`), '');
     }
   return null;
 }
@@ -393,7 +392,7 @@ export function projectPath(root, path) {
  * outside the project, read from the event log: [{ from, to, stream, outside }].
  */
 export function copiesIn(root, config) {
-  const dir = join(mainOf(root), EVENTS_DIR);
+  const dir = join(mainOf(root), statePath(root, 'events'));
   let files = [];
   try {
     files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'));

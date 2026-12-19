@@ -2,23 +2,20 @@
 // adapter holds the session's live link (the event stream and the team's state on disk) from start to
 // end, and the session reports the project's facts once as it starts (HUBR-3). Nothing happens in a
 // project whose team works through GitHub, or that has no team.
+import { hookAct, answer } from './lib/hook.mjs';
+import { record } from './lib/record.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { providerAdapterOf } from './lib/adapters/index.mjs';
 
-let input = {};
-try {
-  input = JSON.parse(readFileSync(0, 'utf8') || '{}');
-} catch {
-  // no input: nothing to start
-}
-const root = process.env.CLAUDE_PROJECT_DIR ?? input.cwd ?? process.cwd();
-const session = String(input.session_id ?? 'session').replace(/[^\w-]/g, '');
+const input = hookAct('session-' + process.argv[2] + '');
+const root = input.project;
+const session = String(input.session ?? 'session').replace(/[^\w-]/g, '');
 let raw = null;
 try {
-  raw = JSON.parse(readFileSync(join(root, '.claude', 'code-kit.json'), 'utf8'));
+  raw = JSON.parse(readFileSync(join(root, record(root).config), 'utf8'));
 } catch {
   // not a code-kit project
 }

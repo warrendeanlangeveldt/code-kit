@@ -2,6 +2,15 @@
 // tool call touches, which files glow and for whom, the map laid out by layer, and the drawing of it:
 // box-drawing text for the terminal, an SVG elsewhere. Its data is `code-kit map <story> --json`.
 
+import { LAYOUTS, pathPattern } from '../lib/paths.mjs';
+
+/** A path in a worktree under any layout's worktrees folder, and the repository path inside it. */
+const WORKTREE_PATH = new RegExp(
+  `/(?:${Object.values(LAYOUTS)
+    .map((l) => pathPattern(l.worktrees))
+    .join('|')})/[^/]+/(.+)$`,
+);
+
 /** Calls that read a file, and calls that change one. */
 const READS = new Set(['Read', 'NotebookRead']);
 const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
@@ -15,7 +24,7 @@ export function touchOf(call, cwd = '') {
   const raw = call?.file_path ?? call?.notebook_path ?? call?.path;
   if (!verb || typeof raw !== 'string') return null;
   let path = raw;
-  const tree = path.match(/\/\.claude\/worktrees\/[^/]+\/(.+)$/);
+  const tree = path.match(WORKTREE_PATH);
   if (tree) path = tree[1];
   else if (cwd && path.startsWith(`${cwd}/`)) path = path.slice(cwd.length + 1);
   return path.startsWith('/') ? null : { path, verb };

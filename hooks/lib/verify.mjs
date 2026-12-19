@@ -27,6 +27,7 @@ import {
 import { readStories } from './plan.mjs';
 import { runChecks } from './checks.mjs';
 import { CONFIG_FILE } from './config.mjs';
+import { LAYOUTS, branchFileName } from './paths.mjs';
 import { COST_APPROVAL, overBudget, overWords, registerFile } from './costs.mjs';
 import { isDependencyFile } from './dependencies.mjs';
 import {
@@ -121,7 +122,7 @@ function directChanges(root, from) {
  */
 export function branchChanges(root, base) {
   const names = (range) =>
-    git(root, 'diff', '--name-only', '--no-renames', range).split('\n').filter(Boolean);
+    git(root, 'diff', '--name-only', '--no-renames', '-z', range).split('\0').filter(Boolean);
   const differs = new Set(names(`${base}..HEAD`));
   return names(`${base}...HEAD`).filter((f) => differs.has(f));
 }
@@ -144,8 +145,8 @@ export function addedLogLines(before, after) {
 }
 
 /** Entries appended to the approval log since commit `from`, plus problems if it was rewritten. */
-function logEntries(root, base) {
-  const before = showAt(root, base, APPROVAL_LOG) ?? '';
+function logEntries(root, base, previousLog) {
+  const before = showAt(root, base, previousLog) ?? '';
   const after = showAt(root, 'HEAD', APPROVAL_LOG) ?? '';
   const added = addedLogLines(before, after);
   if (added === null)
@@ -257,7 +258,9 @@ export function verifyBranch({
   lane = null,
   checks = true,
   fixes = checks,
+  ownersOnly = false,
   branch = null,
+  installsFrom = root,
 }) {
   // Where the branch left the base: the base may have moved on since (new log entries, a smaller baseline).
   const from = git(root, 'merge-base', base, 'HEAD').trim();
@@ -279,7 +282,15 @@ export function verifyBranch({
     cost: [],
     checks: [],
   };
-  const { entries, problems: logProblems } = logEntries(root, from);
+  // MIG-3: the base's layout governs its log, rules and baseline. Crossing the
+  // move does not make old grants new or allow the branch to adopt rules again.
+  const previous =
+    CONFIG_FILE === LAYOUTS.new.config &&
+    showAt(root, from, CONFIG_FILE) === null &&
+    showAt(root, from, LAYOUTS.old.config) !== null
+      ? LAYOUTS.old
+      : { config: CONFIG_FILE, baseline: BASELINE_FILE, approvalLog: APPROVAL_LOG };
+  const { entries, problems: logProblems } = logEntries(root, from, previous.approvalLog);
   found.protected.push(...logProblems);
   const logged = new Map(entries.map((e) => [e.file, e]));
   const direct = lane === 'lead' ? directChanges(root, from) : null;
@@ -289,11 +300,53 @@ export function verifyBranch({
     if (SECRETS(f))
       found.ownership.push(`${f} may hold secrets; secrets never go in the repository.`);
     if (f === APPROVAL_LOG) continue;
+    // An older branch must never bring back a second live record, even if it
+    // has a protected-file log entry. Its own historical proof may move intact.
+    if (CONFIG_FILE === LAYOUTS.new.config) {
+      const old = LAYOUTS.old;
+      if (
+        [old.config, old.approvalLog, old.baseline, old.draft].includes(f) ||
+        f.startsWith(old.state + '/') ||
+        f.startsWith(old.approvals + '/')
+      ) {
+        if (blobAt(root, 'HEAD', f))
+          found.protected.push(
+            f +
+              ' would restore the old project record. Move the change to ' +
+              LAYOUTS.new.dir +
+              ' and review it again.',
+          );
+      }
+      if (
+        branch &&
+        lane &&
+        ['reports', 'spec-check'].some(
+          (k) => f === LAYOUTS.new.state + '/' + k + '/' + branchFileName(branch),
+        )
+      ) {
+        const source = blobAt(
+          root,
+          'refs/heads/' + branch,
+          f.replace(LAYOUTS.new.state, old.state),
+        );
+        if (
+          source &&
+          source === blobAt(root, 'HEAD', f) &&
+          !blobAt(root, from, f) &&
+          blobAt(root, 'refs/heads/' + branch, old.config)
+        )
+          continue;
+      }
+    }
     // CONF-5: a baseline with entries only taken out excuses nothing new, so any branch may change it.
     // CONF-10: nor does one that puts a breach under the path the branch moved its file to.
     if (
       f === BASELINE_FILE &&
-      baselineShrinks(showAt(root, from, f) ?? '', showAt(root, 'HEAD', f) ?? '', was)
+      baselineShrinks(
+        showAt(root, from, previous.baseline) ?? '',
+        showAt(root, 'HEAD', f) ?? '',
+        was,
+      )
     )
       continue;
     // HAND-13: a register that only gives the screens the branch moved their new paths approves nothing
@@ -485,18 +538,18 @@ export function verifyBranch({
   // The baseline only shrinks once the kit is adopted (the adopting change may record it).
   let beforeRaw = {};
   try {
-    beforeRaw = JSON.parse(showAt(root, from, BASELINE_FILE) ?? '{}');
+    beforeRaw = JSON.parse(showAt(root, from, previous.baseline) ?? '{}');
   } catch {
     // an unreadable baseline excused nothing
   }
   const breachesBefore = breachesOf(beforeRaw);
-  if (showAt(root, from, CONFIG_FILE) !== null) {
+  if (showAt(root, from, previous.config) !== null) {
     const before = beforeRaw.layers ?? {};
     // CONF-8: the layers this branch adopts (new, or with a changed rule) may record their violations.
     let layersBefore = [];
     let layersAfter = [];
     try {
-      layersBefore = JSON.parse(showAt(root, from, CONFIG_FILE)).layers ?? [];
+      layersBefore = JSON.parse(showAt(root, from, previous.config)).layers ?? [];
       layersAfter = JSON.parse(showAt(root, 'HEAD', CONFIG_FILE) ?? '{}').layers ?? [];
     } catch {
       // an unreadable config adopts nothing
@@ -504,7 +557,7 @@ export function verifyBranch({
     const adopted = adoptedLayers(layersBefore, layersAfter);
     // A language the base's baseline wasn't taken for is recorded the once, by the branch taking it.
     const baseLanguages = languagesOf(
-      showAt(root, from, BASELINE_FILE) === null ? null : beforeRaw,
+      showAt(root, from, previous.baseline) === null ? null : beforeRaw,
     );
     const newLanguage = (f) => baseLanguages && !baseLanguages.includes(languageOf(f));
     for (const [f, problems] of Object.entries(baseline.layers))
@@ -616,17 +669,17 @@ export function verifyBranch({
   // check out of time): counted, so a merge keeps the branch in its place when that's all there is.
   let unrun = 0;
   if (fix) {
-    const proved = proveFix({ root, from, base, changed, config, fix });
+    const proved = proveFix({ root, from, base, changed, config, fix, installsFrom });
     found.regression.push(...proved);
     if (proved.unrun) unrun += proved.length;
   }
 
   let skipped = [];
-  if (checks) {
+  if (checks || ownersOnly) {
     const actor = lane
       ? { kind: 'lane', lane, label: `${lane} lane branch` }
       : { kind: 'lead', label: 'lead' };
-    const ran = runChecks(config, changed, root, actor);
+    const ran = runChecks(config, changed, root, actor, { ownersOnly });
     skipped = ran.skipped;
     const { failure } = ran;
     if (failure) {

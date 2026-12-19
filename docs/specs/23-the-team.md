@@ -15,6 +15,8 @@ Sessions and lanes collided. One person ran four sessions in one checkout of a b
 
 The fix treats each session as a member of the team, as spec 16 treats each developer: a decision belongs to the conversation that raised it, a lane runs one story at a time across the whole project, and what sessions share is facts (claims, leases, the merge queue), never questions.
 
+On the new project layout, [spec 42](42-the-lead-engine.md) extends the session rules below. The active lead may use either tool. Questions and approval requests recorded for the lead follow that role within its stream. Private tasks and their decisions stay with their working session.
+
 ## Decisions
 
 | Date       | Decision                                                                                                             | Why                                                                                                                  |

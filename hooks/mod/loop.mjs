@@ -2,6 +2,8 @@
 // reports, and what a quiet lane agent is due. The mod watches and prompts; the lead acts, with the
 // existing skills, and the hooks judge every call as before.
 
+import { LAYOUTS, branchFileName } from '../lib/paths.mjs';
+
 /** The steps the loop hands the lead; the rest (spec-design, init, check) wait for the person. */
 const LEAD_STEPS = new Set([
   'promote',
@@ -530,6 +532,6 @@ export const unfinished = (answer) =>
     .startsWith(UNFINISHED.toLowerCase());
 
 /** LEAN-5, LEAN-6: the lead's prompt to carry a story on with a fresh agent once its agent handed back at the limit. */
-export function continuePrompt({ type, story, branch, cli = 'code-kit' }) {
-  return `${type} handed ${story} back at its context limit, with its work committed${branch ? ` on ${branch}` : ''}. Carry the story on with a fresh agent: run node "${cli}" worktrees release ${branch ?? '<branch>'} (it keeps the commits and moves the report to the main checkout), then dispatch ${story} again with the same brief, adding "Read your earlier report first: .claude/state/reports/${(branch ?? '<branch>').replace(/[^\w.-]+/g, '_')}.md in the main checkout" and what node "${cli}" replay ${story} --brief prints: /code-kit:dispatch ${story}`;
+export function continuePrompt({ type, story, branch, cli = 'code-kit', record = LAYOUTS.old }) {
+  return `${type} handed ${story} back at its context limit, with its work committed${branch ? ` on ${branch}` : ''}. Carry the story on with a fresh agent: run node "${cli}" worktrees release ${branch ?? '<branch>'} (it keeps the commits and moves the report to the main checkout), then dispatch ${story} again with the same brief, adding "Read your earlier report first: ${record.state}/reports/${branchFileName(branch ?? '<branch>')} in the main checkout" and what node "${cli}" replay ${story} --brief prints: /code-kit:dispatch ${story}`;
 }

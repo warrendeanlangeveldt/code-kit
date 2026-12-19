@@ -3,6 +3,7 @@
 // per technical layer, a core and a module per stream. A layer with `stream` is that stream's module; one
 // without is core. A lane in no stream is a core lane the streams share, taken in turns; a stream with
 // `platform: true` owns core instead. A project without `streams` is one stream holding every lane.
+import { recordStatus, statePath } from './record.mjs';
 import { remembered } from './readcache.mjs';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,9 +14,6 @@ import { laneOf, projectWorktrees } from './rules.mjs';
 import { CORE } from './streamconfig.mjs';
 
 export { CORE, streamProblems } from './streamconfig.mjs';
-
-export const TURNS_FILE = '.claude/state/lane-turns.json';
-export const CORE_REQUESTS_FILE = '.claude/state/core-requests.jsonl';
 
 const mainOf = (root) => projectWorktrees(root)[0] ?? root;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -104,7 +102,9 @@ export function otherStreamsSpec(config, rel, stream) {
 // STRM-6: whose turn a shared core lane is: the stream it last ran a story for.
 function readTurns(root) {
   try {
-    const t = JSON.parse(readFileSync(join(mainOf(root), TURNS_FILE), 'utf8'));
+    const t = JSON.parse(
+      readFileSync(join(mainOf(root), statePath(root, 'lane-turns.json')), 'utf8'),
+    );
     return isObj(t) ? t : {};
   } catch {
     return {};
@@ -117,7 +117,7 @@ export const lastTurn = (root, lane) => readTurns(root)[lane] ?? null;
 /** STRM-6: a shared lane started a story for `stream`. */
 export function recordTurn(root, lane, stream) {
   if (!stream) return;
-  const file = join(mainOf(root), TURNS_FILE);
+  const file = join(mainOf(root), statePath(root, 'lane-turns.json'));
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify({ ...readTurns(root), [lane]: stream })}\n`);
 }
@@ -138,7 +138,7 @@ export function lanesToGiveWay(root, config, stream, waiting) {
 // STRM-7: what a stream asks of core, with a platform stream: the platform lead decides each.
 function readCoreLog(root) {
   try {
-    return readFileSync(join(mainOf(root), CORE_REQUESTS_FILE), 'utf8')
+    return readFileSync(join(mainOf(root), statePath(root, 'core-requests.jsonl')), 'utf8')
       .split('\n')
       .flatMap((l) => {
         try {
@@ -153,7 +153,7 @@ function readCoreLog(root) {
 }
 
 function appendCore(root, record) {
-  const file = join(mainOf(root), CORE_REQUESTS_FILE);
+  const file = join(mainOf(root), statePath(root, 'core-requests.jsonl'));
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(file, `${JSON.stringify(record)}\n`);
 }
@@ -248,11 +248,9 @@ export function heldByCore(root, stories) {
 /** STRM-6: how many stories, from how many streams, only adding to a core file make it a shared list in waiting. */
 export const SHARED_LIST_STORIES = 3;
 
-export const STORY_COMMITS_FILE = '.claude/state/cache/story-commits.json';
-
 /**
  * The last 1000 commits of `base` (merges left out) that name a story: [{ ids, stat: [[added, removed,
- * file]] }], binary files left out. Kept in STORY_COMMITS_FILE under the commit `base` is at, since a
+ * file]] }], binary files left out. Kept in cache/story-commits.json, under state, keyed by the commit `base` is at, since a
  * commit's history never changes: read again only once `base` moves (READ-3; git takes seconds on a
  * large project's log).
  */
@@ -270,7 +268,7 @@ function keptStoryCommits(root, base) {
   );
   const sha = at.status === 0 ? at.stdout.trim() : null;
   if (!sha) return [];
-  const file = join(mainOf(root), STORY_COMMITS_FILE);
+  const file = join(mainOf(root), statePath(root, 'cache', 'story-commits.json'));
   try {
     const kept = JSON.parse(readFileSync(file, 'utf8'));
     if (kept.sha === sha && Array.isArray(kept.commits)) return kept.commits;
@@ -295,12 +293,13 @@ function keptStoryCommits(root, base) {
       .map(([added, removed, f]) => [Number(added), Number(removed), f]);
     commits.push({ ids, stat: lines });
   }
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ sha, commits }));
-  } catch {
-    // a folder code-kit can't write: read git again next time
-  }
+  if (!recordStatus(root).blocked)
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ sha, commits }));
+    } catch {
+      // a folder code-kit can't write: read git again next time
+    }
   return commits;
 }
 

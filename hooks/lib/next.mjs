@@ -1,6 +1,10 @@
 // What to do next, from the project's state alone: no docs → spec-design; a spec still being shaped →
 // spec-design; a ready spec or existing code without the kit → init; then, from the plan and git:
 // review finished stories, dispatch ready ones, wait on running ones, or plan the next milestone.
+import { active, recordRoot, LAYOUTS } from './record.mjs';
+import { epicDecisions } from './epicproof.mjs';
+import { epicScope } from './epics.mjs';
+import { enforcing } from './productconfig.mjs';
 import { remembered } from './readcache.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -44,7 +48,7 @@ import { reconcileAll } from './events.mjs';
 import { readCache, teamOf } from './team.mjs';
 import { driftHoldWords, driftHolds, driftUnchecked, storyOfBranch } from './teamfacts.mjs';
 
-export const DRAFT_FILE = '.claude/code-kit.draft.json';
+export const DRAFT_FILE = active.draft;
 export const BRIEF_STATES = ['framed', 'explored', 'scoped', 'specified', 'planned', 'ready'];
 
 // READ-3: next only asks git questions, so within a read each is asked once.
@@ -198,6 +202,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   let queuePaused = null;
   // STRM-3: the merge queue's head, for another stream's lead to merge when it has nothing of its own.
   let idleMerge = null;
+  let epics = [];
   const result = (step, why, extra = {}) =>
     idleMerge && ['wait', 'done'].includes(step)
       ? result(
@@ -216,6 +221,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
           models,
           deferred,
           queuePaused,
+          ...(epics.length ? { epics } : {}),
           ...extra,
         };
   const isRepo = git(root, 'rev-parse', '--is-inside-work-tree') === 'true';
@@ -255,7 +261,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   }
 
   if (!config) {
-    if (existsSync(join(root, DRAFT_FILE)))
+    if (existsSync(join(root, DRAFT_FILE)) || existsSync(join(root, LAYOUTS.new.draft)))
       return result(
         'init',
         'A draft config is waiting for your approval; nothing is enforced until you approve it.',
@@ -336,7 +342,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   // ONB-3: a companion the config wants is set up before any coding starts.
   let raw = null;
   try {
-    raw = JSON.parse(readFileSync(join(root, CONFIG_FILE), 'utf8'));
+    raw = JSON.parse(readFileSync(join(recordRoot(root), CONFIG_FILE), 'utf8'));
   } catch {
     // read and validated above; nothing to add
   }
@@ -423,8 +429,25 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   // MQ-8: the lead's pause of the merge queue: nothing merges, and no merge is offered.
   queuePaused = queuePause(root);
   // A branch already in the merge queue has passed its review: it isn't reviewed again.
-  const entries = readQueue(root);
+  const { entries } = epicScope(root, config, from ?? 'HEAD', readQueue(root));
   const inQueue = waiting(entries);
+  if (enforcing(config)) {
+    epics = epicDecisions(root, config, status.stories, entries, from ?? 'HEAD');
+    for (const e of epics)
+      attention.push(
+        e.id +
+          ' ' +
+          e.action +
+          ' ' +
+          e.coverage.passed +
+          '/' +
+          (e.coverage.total ?? '?') +
+          ' obligations. ' +
+          e.reason +
+          ' ' +
+          e.scenarios.join(', '),
+      );
+  }
   // HUBR-9: the team provider's drift findings, as last read, hold the branches they're on.
   const team = teamOf(config);
   const teamState = team && team.provider !== 'github' && inQueue.length ? readCache(root) : null;
@@ -462,12 +485,6 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   const [review, building, blocked, fixes] = ['review', 'in progress', 'blocked', 'sent back'].map(
     ids,
   );
-  // ASK-3: a story whose question is open waits on the person; nothing dispatches or reviews it.
-  const waitingOnPerson = status.stories.filter((s) => s.state === 'waiting on you');
-  for (const s of waitingOnPerson)
-    attention.push(
-      `${s.id} waits on the person: ${s.waitingFor.question} (${s.waitingFor.id}, in their Decisions tab).`,
-    );
   // A ready story with a gap (unknown lane, a requirement no spec defines) waits for the plan's fix.
   const defined = new Set(status.requirements.map((r) => r.id));
   const buildable = (s) =>
@@ -496,6 +513,12 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
       );
   const mine = (id) =>
     !streamed || (stream ? streamOf.get(id) === stream : !led.has(streamOf.get(id)));
+  // ASK-3: a story whose question is open waits on the person; nothing dispatches or reviews it.
+  const waitingOnPerson = status.stories.filter((s) => s.state === 'waiting on you' && mine(s.id));
+  for (const s of waitingOnPerson)
+    attention.push(
+      `${s.id} waits on the person: ${s.waitingFor.question} (${s.waitingFor.id}, in their Decisions tab).`,
+    );
   // STRM-6: every stream's waiting stories, for whose turn a shared core lane is.
   const othersWaiting = streamed
     ? [...fixes, ...ready].map((id) => ({
@@ -623,14 +646,26 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
     attention.push(
       `${h.branch} passed review and merges together with ${h.missing.join(', ')}: it waits until ${h.missing.length === 1 ? 'that is' : 'they are'} reviewed and queued.`,
     );
+  const epic = epics.find((e) => e.id === mergeHead?.epic);
+  if (
+    epic &&
+    !merging &&
+    !queuePaused &&
+    ['review', 'bind', 'fix'].includes(epic.action) &&
+    projectWide &&
+    !ready.length &&
+    !fixes.length
+  )
+    return result('wait', epic.reason);
+  const mayMerge = !epic || !['review', 'bind', 'fix'].includes(epic.action);
   const mergeWhy =
     mergeHead &&
     `${mergeHead.branch} passed review and is next in the merge queue${queued.length > 1 ? ` (then ${queued.filter((b) => b !== mergeHead.branch).join(', ')})` : ''}.`;
-  if (mergeHead && leadMerges && !merging && !queuePaused && projectWide)
+  if (mergeHead && mayMerge && leadMerges && !merging && !queuePaused && projectWide)
     return result('merge', mergeWhy, { args: mergeHead.branch });
   // STRM-3: the main checkout's lead merges first, but one queue for every stream can't wait on one
   // session's own work: another stream's lead merges the head whenever its own steps are only waiting.
-  if (mergeHead && leadMerges && !merging && !queuePaused && !projectWide)
+  if (mergeHead && mayMerge && leadMerges && !merging && !queuePaused && !projectWide)
     idleMerge = { why: mergeWhy, args: mergeHead.branch };
   // HAND-6: a screen story whose screens' approved designs are only in a design tool can't be built:
   // the gate refuses each screen until the lead hands its design over. It waits, and the hand-over is

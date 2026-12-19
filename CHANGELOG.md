@@ -2,6 +2,43 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 1.0.0-rc.3 (2026-12-18)
+
+- `code-kit migrate` now carries each lane worktree's own old `.claude/state/` (its reports, spec checks and screenshots) into the shared record. Before, those files were left behind, and once the old ignore rule went, the lane audit refused every command in those lanes. A file the record lacks moves in, an identical copy is removed, and anything else is kept in `.code-kit/state/before-migration/lane-<lane>/`, so nothing is lost or replaced.
+- A project that already moved to `.code-kit/` can run `code-kit migrate` to preview this carry, then `code-kit migrate --apply` to make it. It makes no commit, and a lane still at work keeps its files until its story finishes.
+- On a large project, the lead's prompt hook no longer times out while a handover is pending. When the handover brief takes longer to build than a prompt may wait, the lead gets a note to run `code-kit lead --json` instead, and the brief isn't rebuilt on every later prompt. With `/code-kit:lead --auto`, the loop then starts when that turn ends.
+
+- When an agent's Stop is refused and it stops again with nothing changed, the refusal is repeated without running the project's checks again. A new turn, another checkout or a changed file still runs them.
+- A managed lane that hands back "Not finished:" now just stops: the runner records it and frees the lane without running checks, staging partial work or handing it back.
+- A story sent back to its lane is judged against the project's protected base, like `code-kit status` does, so a lane that picked up the lead's setup commit can still run it. A check that times out now keeps its output.
+
+## 1.0.0-rc.2 (2026-12-18)
+
+- Run `code-kit migrate` to find scripts, CI checks and file triggers that still depend on the old project record. The preview also shows where Git would ignore generated instructions and which paths the project’s placement rules would reject.
+- Regular and paused migrations check these dependencies again before moving any files. Use `--json` to see the affected paths, source files and rules. The preview leaves the project untouched.
+
+## 1.0.0-rc.1 (2026-12-17)
+
+- Claude Code and Codex can take turns leading a project or stream. Hand over active work, pending decisions and checkpoints, then follow each lane on the live terminal board.
+- New projects keep their shared record in `.code-kit/`. Existing projects can keep using `.claude/` through 1.x. Run `code-kit migrate` to preview the move, then `code-kit migrate --apply` when ready. Run `code-kit init` to install both tools’ instructions and hooks.
+- Use contract design to connect each feature’s expected behaviour to its requirements, owners, dependencies and tests. `code-kit impact` shows which features a change can affect.
+- Preview the split between story checks and epic validation with `code-kit init --dry-run`. Once you enable enforcement, lanes keep focused checks and the merge queue runs shared suites on the combined change. Passing results can be reused when all required inputs match.
+- Managed lanes run project checks before staging, so long checks can finish after the agent stops. The merge queue counts installed files without following dependency links.
+- Studio can show delegated approvals separately from personal decisions and read iOS development build settings.
+
+## 1.0.0-dev.2 (2026-12-14, local development build)
+
+- `migrate --paused` carries a stopped project's pending reviews, uncommitted work and latest lane reports into the shared record. It installs both tools' instructions in the migration commit. The queue checks old branches for conflicting record changes and moves identical evidence to the new location.
+- `worktrees branches` previews cleanup of merged local story and agent branches. Use `--apply` to remove eligible branches. A local Git setting enables automatic cleanup and each cleanup records the previous tips.
+- A staged change in the base checkout now leaves a review in the queue until the owner finishes the change.
+
+## 1.0.0-dev.1 (2026-12-14, local development build)
+
+- Claude Code and Codex can share a project, take turns leading each stream and run a lane in either tool. The terminal board, shared skills and lead checkpoint use the project record.
+- The migration preview identifies committed reports and spec checks inside local state. Migration keeps that evidence in Git, including screenshots, while private files stay local. Projects can migrate from 0.47.0 and keep design references to specific builds.
+- The migration commit records its own changes to protected Code-Kit files. Verification checks the previous approval history and baseline across the move. Retrying a rejected commit keeps a single copy of each audit entry.
+- This build is for local validation. Use the packaged files for both tools. The registry version is separate.
+
 ## 0.47.0 (2026-12-12)
 
 - **Point at a design state in a build.** A design state's id may end in `@<build>`: `design:<screen file>#<n>@ST-1601` names the lane build the state was drawn from, `@base` the base branch's build. `point --json` gives the id as set and a title ending ` · ST-1601` (or ` · base`), and the session is told which build is meant. Without the suffix nothing changes.

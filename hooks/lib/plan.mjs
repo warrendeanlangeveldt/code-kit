@@ -6,6 +6,7 @@
 // `**Requirements:** none` marks a story that delivers no requirement, such as a spike. Specs written
 // before code-kit keep their own ids: a story cites one in backticks (`A105`, `OP.Guide.open`), and it's
 // a requirement where a spec names it (TRACE-5).
+import { agentTrees, record, recordStatus, statePath } from './record.mjs';
 import { remembered } from './readcache.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -16,7 +17,6 @@ import { readQueue, waiting } from './queue.mjs';
 import { waitingStories } from './questions.mjs';
 import { sentBack } from './reviews.mjs';
 import { isTestFile } from './testfiles.mjs';
-import { WORKTREES_DIR } from './worktrees.mjs';
 import { streamOfLane, streamOfPlanFile } from './streams.mjs';
 
 export const REQUIREMENT = /\b(?!ST-)([A-Z][A-Z0-9]*-\d+)\b/g;
@@ -341,10 +341,24 @@ export function readStories(root, planPath) {
   );
 }
 
+// Use the protected plan for membership even when the caller is in a story worktree.
+export function committedStories(root, planPath, ref) {
+  const read = (...args) =>
+    execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const files = read('ls-tree', '-rz', '--name-only', ref, '--', planPath)
+    .split('\0')
+    .filter((f) => f.endsWith('.md'));
+  return storiesFrom(files, (file) => read('show', ref + ':' + file));
+}
 function storiesOf(root, planPath) {
+  return storiesFrom(markdownFiles(root, planPath), (file) =>
+    readFileSync(join(root, file), 'utf8'),
+  );
+}
+function storiesFrom(files, read) {
   const stories = [];
-  for (const file of markdownFiles(root, planPath)) {
-    const lines = readFileSync(join(root, file), 'utf8').split('\n');
+  for (const file of files) {
+    const lines = read(file).split('\n');
     let milestone = null;
     lines.forEach((line, i) => {
       const heading = line.match(/^##\s+(.+?)\s*$/);
@@ -358,6 +372,15 @@ function storiesOf(root, planPath) {
         title: m[2].trim(),
         file,
         lane: field(body, 'Lane'),
+        ...(field(body, 'Epic') || field(body, 'Scenarios')
+          ? {
+              epic: field(body, 'Epic'),
+              scenarios: field(body, 'Scenarios')
+                .split(/[\s,]+/)
+                .filter(Boolean),
+            }
+          : {}),
+        ...(field(body, 'Regression') ? { regression: field(body, 'Regression') } : {}),
         requirements: citedIds(field(body, 'Requirements')),
         noRequirements: /^none\b/i.test(field(body, 'Requirements')),
         // REG-1: what a fix story fixes, or null.
@@ -577,7 +600,10 @@ export function storyStates(root, stories, base, { designing = null } = {}) {
   const making = branchMaking(root);
   const merged = (story, branch) =>
     onBase.stories.has(story.id) || onBase.branches.has(branch.toLowerCase());
-  const agentTree = (path) => path?.split('\\').join('/').includes(`/${WORKTREES_DIR}/`);
+  const agentTree = (path) =>
+    [agentTrees, record(root).worktrees].some((folder) =>
+      path?.split('\\').join('/').includes(`/${folder}/`),
+    );
   const builtBy = (story, branch) =>
     live.has(`${story.lane}|${story.id}`) ||
     live.has(`${story.lane}|`) ||
@@ -589,8 +615,13 @@ export function storyStates(root, stories, base, { designing = null } = {}) {
       ? 0
       : (refs[ref].ahead ?? Number(git(root, 'rev-list', '--count', `${base}..${ref}`) ?? 0));
     let state = story.status;
+    // A queued epic is provisional even if a plan edit prematurely says done.
+    if (story.epic && story.status !== DROPPED) {
+      if (ahead > 0 || queued.some((e) => e.branch === branch)) state = 'todo';
+      else if (!ref && onBase.branches.has(branch.toLowerCase())) state = 'done';
+    }
     let stopped = false;
-    if (ref && !['done', DROPPED].includes(story.status)) {
+    if (ref && !['done', DROPPED].includes(state)) {
       const head = backs[branch] ? refs[ref].sha : null;
       if (ahead > 0 && head && head === backs[branch].sha && !requeued(branch, backs[branch]))
         state = 'sent back';
@@ -629,9 +660,22 @@ export function storyStates(root, stories, base, { designing = null } = {}) {
   const done = new Set(states.filter((s) => ['done', DROPPED].includes(s.state)).map((s) => s.id));
   // ASK-3: a story whose question for the person is open waits on them, whatever its branch holds.
   const asked = waitingStories(root);
+  const reviewedBase = queued.some((e) => e.provisional) ? git(root, 'rev-parse', base) : null;
   for (const s of states) {
     if (['done', DROPPED].includes(s.state)) continue;
-    s.waitingOn = s.dependsOn.filter((d) => !done.has(d));
+    s.waitingOn = s.dependsOn.filter((d) => {
+      const provider = states.find((p) => p.id === d);
+      const entry = queued.find((e) => e.branch === provider?.branch);
+      if (!entry?.provisional || !s.epic || provider.epic !== s.epic) return !done.has(d);
+      const valid =
+        entry.provisional.epic === s.epic &&
+        entry.provisional.base === reviewedBase &&
+        entry.commit === refs[provider.ref]?.sha &&
+        provider.state === 'review';
+      if (valid)
+        (s.provisional ??= []).push({ story: d, branch: entry.branch, commit: entry.commit });
+      return !valid;
+    });
     s.waitingFor = asked.has(s.id)
       ? { id: asked.get(s.id).id, question: asked.get(s.id).question }
       : null;
@@ -730,16 +774,14 @@ function mainCheckoutOf(root) {
   return common ? dirname(isAbsolute(common) ? common : join(root, common)) : root;
 }
 
-export const BASE_NAMES_FILE = '.claude/state/cache/base-names.json';
-
 /**
  * The stories and story branches the base's commit messages name: { stories, branches } (Sets). Kept in
- * BASE_NAMES_FILE under the commit the base is at, since a commit's history never changes: git is read
+ * base-names.json, under state, keyed by the commit the base is at, since a commit's history never changes: git is read
  * again only once the base moves (READ-3).
  */
 function namedOnBase(root, base) {
   const sha = git(root, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`);
-  const file = join(mainCheckoutOf(root), BASE_NAMES_FILE);
+  const file = join(mainCheckoutOf(root), statePath(root, 'cache', 'base-names.json'));
   if (sha)
     try {
       const kept = JSON.parse(readFileSync(file, 'utf8'));
@@ -754,7 +796,7 @@ function namedOnBase(root, base) {
   ))
     if (m[1]) named.stories.add(m[1]);
     else named.branches.add(m[2].toLowerCase());
-  if (sha)
+  if (sha && !recordStatus(root).blocked)
     try {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(

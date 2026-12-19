@@ -17,6 +17,18 @@
 // without a lane serves every actor. A person gives one with a `!` shell command, or, where the config
 // sets `approvals.lead` (a person on a phone has no `!`), by saying so in chat for the lead to record
 // with `code-kit approve`.
+import { decisionScope } from './sessions.mjs';
+import { projectOf } from './adapters/claude.mjs';
+import {
+  active,
+  LANE_FILE,
+  LAYOUTS,
+  record,
+  recordRoot,
+  reportFile,
+  specCheckFile,
+  statePath,
+} from './record.mjs';
 import {
   appendFileSync,
   existsSync,
@@ -41,8 +53,8 @@ import { noteFor } from './standards.mjs';
 import { remembered } from './readcache.mjs';
 import { isPreviewFile } from './preview.mjs';
 
-export const APPROVAL_LOG = '.claude/approval-log.jsonl';
-export const APPROVALS_DIR = '.claude/approvals';
+export const APPROVAL_LOG = active.approvalLog;
+export const APPROVALS_DIR = active.approvals;
 export const APPROVAL_MINUTES = 60;
 // CARD-7: a request waits until it's answered or dropped, and at most a week, so a forgotten one doesn't linger.
 export const REQUEST_DAYS = 7;
@@ -63,8 +75,7 @@ export function approvalLifetime(names) {
     ? `until the install is committed, at most ${DEPENDENCY_APPROVAL_DAYS} days`
     : `for ${APPROVAL_MINUTES} minutes`;
 }
-// Marks a worktree as a lane's, for a person running that lane; the lead creates it, and it is never work.
-export const LANE_FILE = '.lane';
+export { LANE_FILE };
 const NEVER_WRITABLE = [`${APPROVALS_DIR}/**`, APPROVAL_LOG];
 export const CLI = fileURLToPath(new URL('../../bin/code-kit.mjs', import.meta.url));
 // Marks an approval the lead recorded from chat, so the log shows how it was given.
@@ -72,9 +83,7 @@ export const RELAYED = '(given in chat, recorded by the lead)';
 /** Marks an approval the person gave with a button in the code-kit pane (the mod). */
 export const PANE = '(approved in the code-kit pane)';
 /** Refusals a person's approval would allow, for the mod's band and `code-kit requests`. */
-export const REQUESTS_FILE = '.claude/state/requests.jsonl';
 /** Every approval given through code-kit, and every one used up, kept for the history (CARD-6). */
-export const GIVEN_FILE = '.claude/state/approvals-given.jsonl';
 
 /** The command the lead runs to record approvals a person gave in chat. */
 /** Marks an approval the lead granted on its own, within `approvals.delegate`; `rule` names the rule. */
@@ -198,8 +207,14 @@ export function approvalHowTo(names, actor, root, allows = 'these edits', config
 }
 
 /** Records approvals a person gave in chat: the same files a `!` command writes, marked as relayed. */
-export function grantApprovals(root, names, lane, reason, marks = {}) {
+export function grantApprovals(root, names, lane, reason, marks = {}, tool = 'claude') {
   const dir = lane ? join(approvalsDir(root), lane) : approvalsDir(root);
+  if (record(root) === LAYOUTS.new) {
+    for (const path of [dir, ...names.map((n) => join(dir, n))]) {
+      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())
+        throw Error('Remove the symbolic link at ' + path + ' before approving.');
+    }
+  }
   mkdirSync(dir, { recursive: true });
   const at = new Date().toISOString();
   const files = names.map((name) => {
@@ -207,10 +222,27 @@ export function grantApprovals(root, names, lane, reason, marks = {}) {
     writeFileSync(file, `${reason.trim()} ${marks[name] ?? RELAYED}\n`);
     return file;
   });
+  // In the neutral layout the committed history also records the decision itself.
+  // No file is named here. Only the commit hook can link approval to a file change.
+  if (record(root) === LAYOUTS.new) {
+    const log = join(recordRoot(root), record(root).approvalLog);
+    const grants = names.map((name) =>
+      JSON.stringify({
+        at,
+        tool,
+        kind: 'grant',
+        approval: name,
+        lane: lane ?? null,
+        reason: reason.trim() + ' ' + (marks[name] ?? RELAYED),
+      }),
+    );
+    appendFileSync(log, grants.join('\n') + '\n');
+  }
   noteGiven(
     root,
     names.map((name) => ({
       at,
+      tool,
       name,
       ...(lane ? { lane } : {}),
       reason: `${reason.trim()} ${marks[name] ?? RELAYED}`,
@@ -219,13 +251,17 @@ export function grantApprovals(root, names, lane, reason, marks = {}) {
   return files;
 }
 
-const givenFile = (root) => join(projectWorktrees(root)[0] ?? root, GIVEN_FILE);
+const givenFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'approvals-given.jsonl'));
 
 function noteGiven(root, entries) {
   try {
     const file = givenFile(root);
     mkdirSync(dirname(file), { recursive: true });
-    appendFileSync(file, entries.map((e) => `${JSON.stringify(e)}\n`).join(''));
+    appendFileSync(
+      file,
+      entries.map((e) => `${JSON.stringify({ tool: 'claude', ...e })}\n`).join(''),
+    );
   } catch {
     // the approval stands; only its history misses it
   }
@@ -258,7 +294,7 @@ export function approvalsGiven(root) {
       .filter(Boolean)
       .flatMap((l) => {
         try {
-          return [JSON.parse(l)];
+          return [{ tool: 'claude', ...JSON.parse(l) }];
         } catch {
           return [];
         }
@@ -281,7 +317,7 @@ export function realPath(path) {
 }
 
 /** The session's project: the folder Claude Code was opened in. */
-export const projectDir = () => realPath(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+export const projectDir = () => realPath(projectOf());
 
 /** The git worktree that contains `path` (walking up to an existing directory), or null. */
 export function worktreeRoot(path) {
@@ -332,7 +368,7 @@ export function sessionRoot(input, project = projectDir()) {
  */
 export const FORK_AGENT = 'fork';
 export const subagentOf = (input) =>
-  input.agent_type && input.agent_type !== FORK_AGENT ? input.agent_type : null;
+  input.agent?.type && input.agent?.type !== FORK_AGENT ? input.agent?.type : null;
 
 /**
  * LEAN-13: the agent the lead starts for its own work (a contract, a plan or spec edit, shared config,
@@ -369,8 +405,11 @@ export function currentBranch(root) {
  * engineer: the lead's paths, none of its acts.
  */
 export function actorFor(input, root, config) {
+  return { ...roleOf(input, root, config), tool: input.tool ?? 'claude' };
+}
+function roleOf(input, root, config) {
   // OWN-1: the session it acts in, whose decisions what it's refused become.
-  const session = input.session_id ?? null;
+  const session = input.session ?? null;
   const agent = subagentOf(input);
   if (agent && isLeadAgent(agent))
     return { kind: 'lead', helper: true, label: `${agent} (the lead's work)`, session };
@@ -392,7 +431,7 @@ export function actorFor(input, root, config) {
 const approvalDirs = new Map();
 export function approvalsDir(root) {
   if (!approvalDirs.has(root))
-    approvalDirs.set(root, join(projectWorktrees(root)[0] ?? root, APPROVALS_DIR));
+    approvalDirs.set(root, join(projectWorktrees(root)[0] ?? root, record(root).approvals));
   return approvalDirs.get(root);
 }
 
@@ -451,6 +490,7 @@ export function useApproval(root, name, actor) {
         ...(file !== join(dir, name) ? { lane: actor.lane } : {}),
         reason: a.reason,
         usedAt: new Date().toISOString(),
+        ...(actor?.tool ? { tool: actor.tool } : {}),
         ...(actor?.label ? { usedBy: actor.label } : {}),
       },
     ]);
@@ -460,10 +500,13 @@ export function useApproval(root, name, actor) {
 
 /** A request's stable id: when it was asked, as the decisions list gives it. Unlike its number in the list, it doesn't move. */
 export const requestId = (r) => `R:${r.at}`;
-const requestsFile = (root) => join(projectWorktrees(root)[0] ?? root, REQUESTS_FILE);
+const requestsFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'requests.jsonl'));
 const sameRequest = (a, b) =>
   a.actor === b.actor &&
-  (a.session ?? null) === (b.session ?? null) &&
+  (Object.hasOwn(a, 'leadStream') || Object.hasOwn(b, 'leadStream')
+    ? a.leadStream === b.leadStream
+    : (a.session ?? null) === (b.session ?? null)) &&
   a.what === b.what &&
   [...a.names].sort().join() === [...b.names].sort().join();
 
@@ -475,7 +518,7 @@ function requestRecords(root) {
       .filter(Boolean)
       .flatMap((l) => {
         try {
-          return [JSON.parse(l)];
+          return [{ tool: 'claude', ...JSON.parse(l) }];
         } catch {
           return [];
         }
@@ -529,7 +572,7 @@ export function dropRequests(root, which, { by, via = null, reason = null }, now
   for (const r of picked)
     appendFileSync(
       file,
-      `${JSON.stringify({ drop: true, of: r.at, actor: r.actor, session: r.session ?? null, names: r.names, what: r.what, by, via, reason, at: new Date(now).toISOString() })}\n`,
+      `${JSON.stringify({ drop: true, of: r.at, actor: r.actor, session: r.session ?? null, leadStream: r.leadStream, names: r.names, what: r.what, by, via, reason, at: new Date(now).toISOString() })}\n`,
     );
   return { ok: true, dropped: picked };
 }
@@ -545,10 +588,12 @@ export function recordRequest(root, actor, names, what, why, now = Date.now(), e
   if (actor?.kind === 'readonly') return;
   try {
     const request = {
+      tool: actor?.tool ?? 'claude',
       at: new Date(now).toISOString(),
       actor: actor?.label ?? 'unknown',
       ...(actor?.kind === 'lane' ? { lane: actor.lane } : {}),
       ...(actor?.session ? { session: actor.session } : {}),
+      ...decisionScope(root, actor?.session),
       names: [names].flat(),
       what: String(what).slice(0, 200),
       why: String(why).slice(0, 300),
@@ -701,6 +746,7 @@ export function approvalHistory(root, now = Date.now()) {
       return found;
     }
     const grant = {
+      tool: g.tool ?? 'claude',
       at: g.at,
       name: g.name,
       lane: g.lane ?? null,
@@ -865,8 +911,8 @@ export function dependencyChange(actor, rel, root, config) {
 }
 
 /** The protected entry a repo-relative path falls under, or undefined. The log and state are not. */
-export function protectedEntry(rel, config) {
-  if (rel === APPROVAL_LOG || matchesAny(rel, ['.claude/state/**'])) return undefined;
+export function protectedEntry(rel, config, paths = active) {
+  if (rel === paths.approvalLog || matchesAny(rel, [`${paths.state}/**`])) return undefined;
   return config.protected.find((p) => globToRegExp(p.glob).test(rel));
 }
 
@@ -879,6 +925,36 @@ export const SECRETS = (rel) =>
 
 /** Why `actor` may not write `rel` (relative to worktree `root`), or null if allowed. */
 export function writeProblem(actor, rel, root, config) {
+  const paths = record(root);
+  const alternate = paths === LAYOUTS.old ? LAYOUTS.new : LAYOUTS.old;
+  const inside = (folder) => rel === folder || rel.startsWith(folder + '/');
+  if (
+    (alternate === LAYOUTS.new && inside(alternate.dir)) ||
+    [
+      alternate.config,
+      alternate.approvalLog,
+      alternate.draft,
+      alternate.baseline,
+      alternate.approvals,
+      alternate.state,
+    ].some(inside)
+  )
+    return rel + ' belongs to the other record. Only code-kit migrate moves the record.';
+  if (paths === LAYOUTS.new) {
+    if (inside(paths.config))
+      return rel + ' is the project record. The lead uses code-kit init with the reviewed draft.';
+    if (inside(paths.state))
+      return (
+        rel + ' is code-kit state. Use code-kit save-report or the command that owns this record.'
+      );
+    if (inside(paths.approvals) || inside(paths.approvalLog))
+      return (
+        rel +
+        ' is the approval record. Use code-kit approve. Only the commit hook appends to the log.'
+      );
+    if (inside(paths.ignore) || inside(paths.attributes))
+      return rel + ' is managed by code-kit. Run code-kit check to restore it.';
+  }
   const approvals = approvalsDir(root);
   const target = realPath(resolve(root, rel));
   if (target === approvals || target.startsWith(`${approvals}/`))
@@ -890,7 +966,7 @@ export function writeProblem(actor, rel, root, config) {
   if (rel === APPROVAL_LOG)
     return `${rel} is the approval audit log. Only the commit hook appends to it; nobody edits it.`;
   // POINT-4: what the person points at goes into a session's message; only their own tool writes it.
-  if (matchesAny(rel, ['.claude/state/pointing/**']))
+  if (matchesAny(rel, [`${statePath(root, 'pointing')}/**`]))
     return `${rel} is what the person points at, which goes with their next message. Only their own tool sets it; name the id in what you write instead.`;
   if (matchesAny(rel, NEVER_WRITABLE))
     return `${rel} is an approval. Only a person creates approvals, with a \`!\` shell command.`;
@@ -1045,12 +1121,12 @@ export function ownerOf(rel, config) {
  * questions. The lead's context gets a short hand-back naming this file, and reads it when it reviews.
  */
 export function reportPath(root) {
-  return `.claude/state/reports/${currentBranch(root).replace(/[^\w.-]+/g, '_')}.md`;
+  return reportFile(root, currentBranch(root));
 }
 
 // Lane work starts with the spec-check skill: its report for the branch must exist first.
 export function specCheckPath(root) {
-  return `.claude/state/spec-check/${currentBranch(root).replace(/[^\w.-]+/g, '_')}.md`;
+  return specCheckFile(root, currentBranch(root));
 }
 
 function specCheckProblem(rel, root) {
@@ -1071,7 +1147,8 @@ function specCheckProblem(rel, root) {
     untabled = true;
     return false;
   };
-  if (read(root) || read(projectWorktrees(root)[0] ?? root)) return null;
+  if ((record(root) === LAYOUTS.old && read(root)) || read(projectWorktrees(root)[0] ?? root))
+    return null;
   if (untabled)
     return `${report} has no requirement table: the gate looks for the table's header row, which starts \`| Requirement |\` (that word, not an abbreviation), as the spec-check skill writes it. Rewrite the table with that header, one row per requirement, then continue.`;
   return `Run the spec-check skill before writing code on this branch. Save its report (the requirement table, questions and recommendation) to ${report}, then continue.`;

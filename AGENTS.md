@@ -1,11 +1,14 @@
 # Working on code-kit
 
-code-kit is a Claude Code plugin: hooks (`hooks/`), skills (`skills/<name>/SKILL.md`), templates (`templates/`) and a command line (`bin/code-kit.mjs`). It's plain Node ESM with no dependencies and no build step. Node 22 or later.
+code-kit supports Claude Code and Codex through hooks (`hooks/`), skills (`skills/<name>/SKILL.md`), templates (`templates/`) and a command line (`bin/code-kit.mjs`). It's plain Node ESM with no dependencies and no build step. Node 22 or later.
 
 ## Layout
 
 - `hooks/*.mjs`: one file per hook event, wired in `hooks/hooks.json` (`guard-agent.mjs` claims a lane as its agent starts, and notes the lane for `worktree-create.mjs`, which gives a lane agent its lane's worktree; `worktree-done.mjs` takes away an unchanged agent's own worktree as it stops; `session.mjs` records a session as the lead or a working one as it starts, and frees its lanes as it ends; `lead-prompt.mjs` makes a session the lead, of the stream named, when the person types `/code-kit:lead [stream]`; `answer-prompt.mjs` tells the session that asked a question of its answer given anywhere but its own conversation, once). Each reads the tool call from stdin, and exits 2 with a message to refuse it. `act.mjs` writes the event log: each tool call before and after it runs, and a lane agent handing back (spec 26).
 - `hooks/lib/`: the shared rules.
+  - `paths.mjs` names both record layouts. `record.mjs` looks up the main checkout and maintains its Git rules. `migrate.mjs` performs the preview and resumable migration. `hook.mjs` receives neutral acts through `adapters/agents.mjs`. The Codex entry uses `adapters/route.mjs` and `adapters/codex.mjs`. `run.mjs` owns the lane process, checks, local commit and hand-back. Keep tool fields, environment variables and transcript reads inside the adapters.
+  - `lead-engine.mjs` selects a step from the project scheduler and coordinates opt-in continuation. `board.mjs` reuses the mod's pure panel functions for the terminal. `skills.mjs` reads the plugin catalogue, sends it through the selected adapter and checks generated content before refreshing.
+  - `lead.mjs` rebuilds the handover using the ordinary plan, Git and replay reads. `sessions.mjs` and `session-lock.mjs` coordinate the lead role across tool sessions.
   - `rules.mjs`: who may write where;
   - `config.mjs`: loading and validation;
   - `layers.mjs`: imports;
@@ -33,9 +36,9 @@ code-kit is a Claude Code plugin: hooks (`hooks/`), skills (`skills/<name>/SKILL
   - `characters.mjs`: each lane's character from its name, in every pose and move; `surface/`: the surface modules that animate on the surface's own frame clock (`character.mjs`, `clock.mjs`, `rail.mjs`);
   - `view.mjs` (the project's state and the band's lines), `panes.mjs` (the full views: a story, the Trail, the Code map, the Decide pane and the Journal), `art.mjs` (half-block cells and the timelines), `loop.mjs`, `hold.mjs`, `review.mjs`, `mission.mjs` (the milestone and the next step), `codemap.mjs` (the code map), `trail.mjs` (the trail), `decisions.mjs` (each decision that needs the person, with its lineage and how it's answered in the Decide pane), `teamview.mjs` (the team's band lines and the Team pane), `streamview.mjs` (a stream lead's views scoped to its own stream, and a line per other stream, STRM-10);
   - `register.test.ts` (run by `claude plugin test`, through `test/mod.mjs`). It reads the CLI's JSON and never enforces anything.
-- `bin/code-kit.mjs`: the CLI (`check`, `who`, `unowned`, `diff`, `baseline`, `graph`, `verify`, `security`, `status`, `next`, `instructions`, `standards`, `conform`, `worktrees`, `adapters`, `trace`, `approve`, `merge`, `defer`, `requests`, `stops`, `sent-back`, `settings`, `lanes`, `sessions`, `task`, `decisions`, `hold`, `queue`, `story`, `timeline`, `loop`, `map`, `trail`, `journal`, `team`, `intend`, `ci`, `cost`, `cloud`, `release`, `publish`, `replay`, `reconcile`, `streams`, `core`, `promote`).
+- `bin/code-kit.mjs`: the CLI (`init`, `lead`, `run`, `board`, `skill`, `migrate`, `save-report`, `check`, `who`, `unowned`, `diff`, `baseline`, `graph`, `verify`, `security`, `status`, `next`, `instructions`, `standards`, `conform`, `worktrees`, `adapters`, `trace`, `approve`, `merge`, `defer`, `requests`, `stops`, `sent-back`, `settings`, `lanes`, `sessions`, `task`, `decisions`, `hold`, `queue`, `story`, `timeline`, `loop`, `map`, `trail`, `journal`, `team`, `intend`, `ci`, `cost`, `cloud`, `release`, `publish`, `replay`, `reconcile`, `streams`, `core`, `promote`).
 - `skills/`: instructions for Claude, not code. They call the CLI as `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs"`.
-- `test/units.test.mjs` (pure functions), `test/hooks.test.mjs` (every hook end to end in throwaway git repositories), `test/fixture.json` (the config they use), `test/mod.mjs` (the mod's tests, skipped on older Claude Code).
+- `test/units.test.mjs` (pure functions), `test/hooks.test.mjs` (every hook end to end in throwaway git repositories, including `test/phase-one.mjs` for migrations, layouts and adapters, `test/phase-two.mjs` for wiring and patch guards, `test/lead.mjs` for two-way transfers and recovery, and `test/claude-cli.mjs` and `test/codex-cli.mjs` for installed CLIs with local protocol drivers), `test/fixture.json` (the config they use), `test/mod.mjs` (the mod's tests, skipped on older Claude Code).
 
 ## Rules
 
@@ -44,5 +47,5 @@ code-kit is a Claude Code plugin: hooks (`hooks/`), skills (`skills/<name>/SKILL
 - The core never names another tool: tool-specific rules belong in `hooks/lib/adapters/`.
 - Refusals say why, and what to do instead, in plain sentences an agent can act on.
 - Keep the README's config table and CLI list in step with the code.
-- When the instructions change (`templates/claude-md.md`, `templates/agent.md` or the facts that fill them), raise `INSTRUCTIONS_VERSION`. A session on an older code-kit relies on it to leave a newer one's instructions alone; `test/units.test.mjs` fails until it's raised.
+- When the instructions change (`templates/lead.md`, `templates/claude-md.md`, `templates/agent.md` or the facts that fill them), raise `INSTRUCTIONS_VERSION`. A session on an older code-kit relies on it to leave a newer one's instructions alone; `test/units.test.mjs` fails until it's raised.
 - Every release adds an entry at the top of `CHANGELOG.md`: the version, the date, and what changed for someone using code-kit, in plain sentences. The GitHub Release notes use the same text.

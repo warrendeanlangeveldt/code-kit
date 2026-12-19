@@ -1,25 +1,26 @@
 // The merge queue (docs/specs/09-merge-queue.md): branches that passed the lead's review, merged one at
 // a time in the order they passed, each verified against the base as it is then. Kept in the main
 // checkout, beside the requests and reviews, so every worktree and a restarted session see the same.
+import { statePath } from './record.mjs';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { projectWorktrees } from './rules.mjs';
 import { GIT, commandsOf } from './shell.mjs';
 import { storyOfBranch } from './teamfacts.mjs';
 
-export const QUEUE_FILE = '.claude/state/merge-queue.json';
 /** Merged and sent-back entries kept for the pane, newest last. */
 const DONE_KEPT = 20;
 
-const queueFile = (root) => join(projectWorktrees(root)[0] ?? root, QUEUE_FILE);
+const queueFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'merge-queue.json'));
 
 /**
  * The queue's entries: [{ branch, commit, passed, state, at?, reason? }], waiting ones in merge order.
  * `commit` is the one the lead's review passed; entries queued before 0.13.0 have none.
  */
-export function readQueue(root) {
+export function readQueue(root, file = queueFile(root)) {
   try {
-    const entries = JSON.parse(readFileSync(queueFile(root), 'utf8'));
+    const entries = JSON.parse(readFileSync(file, 'utf8'));
     return Array.isArray(entries) ? entries.filter((e) => e && typeof e.branch === 'string') : [];
   } catch {
     return [];
@@ -44,22 +45,39 @@ export const waiting = (entries) => entries.filter((e) => ['waiting', 'merging']
  * Adds a branch the lead's review passed at `commit`, at the back; a branch already waiting keeps its
  * place, with the commit its latest review passed.
  */
-export function enqueue(root, branch, commit, now = Date.now()) {
+export function enqueue(root, branch, commit, now = Date.now(), provisional = null) {
   const entries = readQueue(root);
   const queued = waiting(entries).find((e) => e.branch === branch);
   if (queued) {
-    if (queued.commit === commit) return false;
+    if (
+      queued.commit === commit &&
+      JSON.stringify(queued.provisional ?? null) === JSON.stringify(provisional)
+    )
+      return false;
     writeQueue(
       root,
       entries.map((e) =>
-        e === queued ? { ...e, commit, passed: new Date(now).toISOString() } : e,
+        e === queued
+          ? {
+              ...e,
+              commit,
+              provisional: provisional ?? undefined,
+              passed: new Date(now).toISOString(),
+            }
+          : e,
       ),
     );
     return 'updated';
   }
   writeQueue(root, [
     ...entries.filter((e) => e.branch !== branch),
-    { branch, commit, passed: new Date(now).toISOString(), state: 'waiting' },
+    {
+      branch,
+      commit,
+      ...(provisional ? { provisional } : {}),
+      passed: new Date(now).toISOString(),
+      state: 'waiting',
+    },
   ]);
   return true;
 }
@@ -108,9 +126,9 @@ export function markMerging(root, branch, pid, now = Date.now()) {
   );
 }
 
-const LOCK_FILE = '.claude/state/merge-queue.lock';
-const lockFile = (root) => join(projectWorktrees(root)[0] ?? root, LOCK_FILE);
-const running = (pid) => {
+const lockFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'merge-queue.lock'));
+export const running = (pid) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -217,9 +235,8 @@ export function nextToMerge(entries, drift = new Map(), deferredBy = new Map()) 
   return { head, partners, held, drifting, deferred };
 }
 
-export const PAUSE_FILE = '.claude/state/merge-queue-paused.json';
-
-const pauseFile = (root) => join(projectWorktrees(root)[0] ?? root, PAUSE_FILE);
+const pauseFile = (root) =>
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'merge-queue-paused.json'));
 
 /**
  * MQ-8: the lead's deliberate pause of the whole queue, { reason, at, session } or null: while it's

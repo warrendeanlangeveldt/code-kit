@@ -5,7 +5,9 @@ description: Turn an idea into a buildable specification by working it through w
 
 # Spec design
 
-The argument is either the idea itself, in a sentence or a paragraph, or the path to the docs folder to write to (default `docs/`). If `.claude/code-kit.json` exists, use its `docs.specs`, `docs.standards`, `docs.principles` and `docs.plan` paths instead of the defaults.
+Use `node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" check --json` to locate the project record. The paths below show the new layout. For an existing project use the returned `record` paths in its main checkout. In an old layout, check the lane worktree for reports too.
+
+The argument is either the idea itself, in a sentence or a paragraph, or the path to the docs folder to write to (default `docs/`). If `.code-kit/config.json` exists, use its `docs.specs`, `docs.standards`, `docs.principles` and `docs.plan` paths instead of the defaults.
 
 The job is to think the idea through **with** the person, not for them. You propose, question and push back; they decide. Every decision ends up in a document, so the build never depends on a conversation nobody can read later.
 
@@ -20,6 +22,14 @@ The output is what the rest of code-kit runs on:
 | `docs/standards.md`       | The engineering rules, each a named standard: graded, and how firmly code-kit applies it (spec 22)                               | `init` (enforced rules), lanes, reviews   |
 | `docs/plan.md`            | Milestones, stories that cite requirement IDs, the work split into lanes, sequencing                                             | `init` (lanes), the lead delegating work  |
 
+## Hand the agreed spec to contract design before planning stories
+
+Plan epic validation from the first milestone. Group stories around a usable outcome and list the checks each story needs immediately. Identify any expensive suite the group shares and the exact scenario and guarantee IDs it proves. Keep fast suites immediate. When adding a feature to an existing project, reuse its vocabulary and leave completed history intact. Review the proposed timing with the person in init.
+
+After agreeing the capability and requirements, use the `contract-design` skill before splitting work. Spec design records what the person needs and why. Contract design defines observable behaviour, including failures and forbidden side effects, and identifies the owners, consumers and proof that keep it under contract. Revisit this step for new capabilities midway through a build.
+
+When the project uses `product`, run `code-kit impact --all --json`. Group changes by an independently usable outcome. Give the stories a stable `**Epic:**` and `**Scenarios:** feature/scenario` links. Preserve the IDs when the heading, lane or story changes. Plan focused regression assertions, integrated journeys, affected consumers and assigned human decisions before dispatch. Refer to the product contract section in the README for the runner protocol.
+
 ## Which situation
 
 - **A new idea, no docs** → all phases, from 1.
@@ -30,7 +40,7 @@ Say which one applies before you start.
 
 ## How to ask
 
-**Under vibe** (`harness.autonomy` is `vibe` in `.claude/code-kit.json`, set once the first spec was done), you shape later milestones without the person. Ask each question below of yourself instead: answer it from the brief, the specs, the principles and what's built, take your recommended option, and write it in the brief's decision log as the lead's, with why. Ask the person only for what nobody else can give (`code-kit ask … --needs account|key|payment|outside`), and leave nothing open that you can decide.
+**Under vibe** (`harness.autonomy` is `vibe` in `.code-kit/config.json`, set once the first spec was done), you shape later milestones without the person. Ask each question below of yourself instead: answer it from the brief, the specs, the principles and what's built, take your recommended option, and write it in the brief's decision log as the lead's, with why. Ask the person only for what nobody else can give (`code-kit ask … --needs account|key|payment|outside`), and leave nothing open that you can decide.
 
 The questions are the skill. Ask well:
 

@@ -1,17 +1,20 @@
-// The project's rules live in .claude/code-kit.json. The hooks read it from the project the session
-// was opened in; a project without one is not governed by the kit, and an invalid one fails closed.
+// The main checkout owns the rules. A project without a config is ungoverned and an invalid config fails closed.
+import { active, record, recordRoot, LAYOUTS } from './record.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { VIBE, harnessProblems, harnessSettings } from './harness.mjs';
+import { validateProduct } from './productconfig.mjs';
 import { streamProblems } from './streamconfig.mjs';
 import { teamProblems } from './team.mjs';
 import { cloudProblems } from './cloudconfig.mjs';
 import { previewProblems } from './preview.mjs';
 import { join } from 'node:path';
 import { DEFAULT_REGISTER } from './costs.mjs';
+import { wiringPaths } from './adapters/agents.mjs';
 import { ADAPTERS, applyAdapters } from './adapters/index.mjs';
 
-export const CONFIG_FILE = '.claude/code-kit.json';
+// The command's or hook's active project.
+export const CONFIG_FILE = active.config;
 // Claude's own memory and session scratchpad, which the lead always writes.
 // Claude's memory. The session's own temporary folder is the lead's and the lanes' too (rules.mjs).
 export const CLAUDE_OWN = ['~/.claude/projects/*/memory/**'];
@@ -19,7 +22,8 @@ const KIT = { glob: '.claude/**', approval: 'kit', why: 'the rules that constrai
 
 /** `{ config }` when the project has a valid config, `{ error }` when it is invalid, `{}` when it has none. */
 export function loadConfig(projectDir) {
-  const file = join(projectDir, CONFIG_FILE);
+  const CONFIG_FILE = record(projectDir).config;
+  const file = join(recordRoot(projectDir), CONFIG_FILE);
   if (!existsSync(file)) return {};
   let raw;
   try {
@@ -70,7 +74,8 @@ export function mergeDelegation(root, config, file = CONFIG_FILE) {
 }
 
 /** The rules the hooks enforce: the project's config, the kit's defaults, and any active adapters. */
-export const effectiveConfig = (raw, root) => applyAdapters(withDefaults(raw), raw, root);
+export const effectiveConfig = (raw, root) =>
+  applyAdapters(withDefaults(raw, record(root)), raw, root);
 
 /**
  * An anyActor entry's glob: entries are globs, or { glob, reviewer, adds } naming who reviews changes to
@@ -82,17 +87,21 @@ export const anyActorGlob = (e) => (typeof e === 'string' ? e : e?.glob);
  * The engine's fixed rules, merged into the project's: the kit and Claude's own files belong to the
  * lead, the project's MCP servers (`.mcp.json`, which a team provider's connect writes) among them.
  */
-export function withDefaults(c) {
+export function withDefaults(c, paths = active) {
+  const scoped =
+    paths === LAYOUTS.new
+      ? [paths.dir + '/**', ...wiringPaths].map((glob) => ({ ...KIT, glob }))
+      : [];
   return {
     ...c,
     lead: {
-      paths: [...c.lead.paths, '.claude/**', '.mcp.json'],
+      paths: [...c.lead.paths, ...scoped.map((p) => p.glob), '.claude/**', '.mcp.json'],
       outside: [...(c.lead.outside ?? []), ...CLAUDE_OWN],
     },
     // Spec 29: the cost register, which a lane changes with the infrastructure its story adds.
     anyActor: [
       ...(c.anyActor ?? []).map(anyActorGlob),
-      '.claude/state/**',
+      `${paths.state}/**`,
       ...(c.cost ? [c.docs?.costs ?? DEFAULT_REGISTER] : []),
     ],
     // Who reviews changes to files any agent may write; the lead unless an entry names a lane.
@@ -101,7 +110,7 @@ export function withDefaults(c) {
       .map((e) => ({ glob: e.glob, reviewer: e.reviewer })),
     // STRM-6: shared lists (an allow-list, a catalogue), which every stream's branches add entries to.
     sharedLists: (c.anyActor ?? []).filter((e) => e?.adds === true).map((e) => e.glob),
-    protected: [KIT, ...(c.protected ?? []).filter((p) => p.glob !== KIT.glob)],
+    protected: [KIT, ...scoped, ...(c.protected ?? []).filter((p) => p.glob !== KIT.glob)],
     layers: c.layers ?? [],
     // Spec 31: the project's streams; none is one stream holding every lane.
     streams: c.streams ?? null,
@@ -432,6 +441,7 @@ export function validate(c) {
     need(e.exclude === undefined || isList(e.exclude), `${at}.exclude must be a list of globs`);
   });
   each('checks', (e, at) => validateCheck(e, at, lanes, need));
+  validateProduct(c, need);
   need(c.tests === undefined || isList(c.tests), '"tests" must be a list of globs: the test files');
   need(
     c.regression === undefined ||
@@ -541,7 +551,10 @@ function validateLanes(c, need) {
       isList(lane.paths) && lane.paths.length > 0,
       `lanes.${name}.paths must list the globs the lane owns`,
     );
-    need(isStr(lane.agent), `lanes.${name}.agent must name the lane's agent`);
+    const component = (value) =>
+      isStr(value) && !/[\\/\x00-\x1f]/.test(value) && value !== '.' && value !== '..';
+    need(component(name), 'A lane name must be a single folder name.');
+    need(component(lane.agent), `lanes.${name}.agent must name the lane's agent`);
     need(
       lane.exclude === undefined || isList(lane.exclude),
       `lanes.${name}.exclude must be a list of globs`,

@@ -3,6 +3,7 @@
 // only kinds and ids, in a format each kind's ids have; the UserPromptSubmit hook looks each one up in
 // code-kit's own record and adds it to that session's next message, quoted as data, then clears it.
 // Kept in the main checkout, one file per session, so a session never hears another's.
+import { statePath } from './record.mjs';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readRegister } from './designs.mjs';
@@ -10,7 +11,6 @@ import { readRequirements, readStories } from './plan.mjs';
 import { readQuestions } from './questions.mjs';
 import { projectWorktrees } from './rules.mjs';
 
-export const POINTING_DIR = '.claude/state/pointing';
 export const POINTING_MOST = 5;
 
 // Each kind's ids, as code-kit records them. A design state is its screen's file in the register and the
@@ -37,7 +37,7 @@ export const isPointingItem = (item) =>
   ID_OF[item.kind].test(item.id);
 
 const fileOf = (root, session) =>
-  join(projectWorktrees(root)[0] ?? root, POINTING_DIR, `${session}.json`);
+  join(projectWorktrees(root)[0] ?? root, statePath(root, 'pointing'), `${session}.json`);
 
 /**
  * POINT-1: sets what the person points at in `session` (an empty list clears it). Refuses an item that

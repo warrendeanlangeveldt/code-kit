@@ -12,6 +12,7 @@
 // installs were made for. The folder's name ends in .noindex, which Spotlight leaves alone. The OS
 // empties old files out of its temporary folder and leaves the folders and links, so a run counts the
 // kept installs' files, and copies them again when any have gone.
+import { evidenceMergeOptions } from './paused.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -19,6 +20,7 @@ import {
   constants,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -149,10 +151,25 @@ function dependencyHashes(dir) {
 const countOf = (dir) => `${dir}.installs.count`;
 function installedFiles(dir) {
   let files = 0;
+  // A recursive readdir can follow directory links, enumerating the same
+  // pnpm package through every path in its dependency graph. Count physical
+  // entries only, keeping at most one listing and a stack of directories.
+  const pending = [];
   for (const rel of installsOf(dir)) {
+    const root = join(dir, rel);
     try {
-      for (const e of readdirSync(join(dir, rel), { recursive: true, withFileTypes: true }))
-        if (e.isFile() && !/[\\/]\.cache(?:[\\/]|$)/.test(e.parentPath)) files++;
+      if (lstatSync(root).isDirectory()) pending.push(root);
+    } catch {
+      // An inaccessible install counts as empty.
+    }
+  }
+  while (pending.length) {
+    const folder = pending.pop();
+    try {
+      for (const e of readdirSync(folder, { withFileTypes: true })) {
+        if (e.isFile()) files++;
+        else if (e.isDirectory() && e.name !== '.cache') pending.push(join(folder, e.name));
+      }
     } catch {
       // gone while being read: fewer files, so it's copied again
     }
@@ -287,6 +304,7 @@ export function freshCheckout(
         'user.name=code-kit',
         '-c',
         'user.email=code-kit@localhost',
+        ...evidenceMergeOptions(dir, merge),
         'merge',
         '--no-ff',
         '--no-edit',

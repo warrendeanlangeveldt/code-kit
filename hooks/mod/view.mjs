@@ -7,6 +7,7 @@ export const NOT_CODE_KIT = "This project doesn't use code-kit.";
 const LEAD = 'lead';
 
 /** A CLI run's stdout as JSON, or null when it printed none. */
+import { LAYOUTS, pathPattern } from '../lib/paths.mjs';
 import { limitText, talkingText } from './loop.mjs';
 import { teamLines } from './teamview.mjs';
 
@@ -307,6 +308,7 @@ export function bandLines({
   // progress, the loop's state and the agents at work are the Build panel's and the band's one line
   // (spec 27, UI-2 and UI-9), not lines here.
   const lines = [];
+  if (check?.migration) lines.push({ kind: 'notice', text: check.migration, actions: [] });
   // SESS-4: a working session's task, or that it records one before changing code.
   if (working)
     lines.push({
@@ -789,8 +791,12 @@ export function resultPane(result, { Box, Text }) {
 
 // --- refusal cards and the commands ------------------------------------------------------------
 
-const APPROVAL_LINE =
-  /^\s*! echo "<what you are approving>" > .*?\.claude\/approvals\/(?:([^/\s]+)\/)?([^/\s]+)\s*$/gm;
+const APPROVAL_LINE = new RegExp(
+  `^\\s*! echo "<what you are approving>" > .*?(?:${Object.values(LAYOUTS)
+    .map((l) => pathPattern(l.approvals))
+    .join('|')})/(?:([^/\\s]+)/)?([^/\\s]+)\\s*$`,
+  'gm',
+);
 const LEAD_LINE =
   /^\s*Decided by the lead: node "[^"]*" approve (.+?)(?: --lane (\S+))? --delegated\b/m;
 
@@ -982,7 +988,13 @@ const shown = (v) =>
  * The Settings view: each setting from `code-kit settings --json` with a control, and, once one is
  * changed, a confirmation asking the person's reason before anything is written.
  */
-export function settingsView(rows, pending, { Box, Text, Select, Input, Button }, handlers) {
+export function settingsView(
+  rows,
+  pending,
+  { Box, Text, Select, Input, Button },
+  handlers,
+  { configFile = LAYOUTS.old.config } = {},
+) {
   const control = (r) => {
     const listed =
       r.choices ?? CHOICES[r.key] ?? (typeof r.default === 'boolean' ? [true, false] : null);
@@ -1075,9 +1087,7 @@ export function settingsView(rows, pending, { Box, Text, Select, Input, Button }
             }),
             Text({
               dimColor: true,
-              children: [
-                'It goes into .claude/code-kit.json, and the approval log keeps your reason.',
-              ],
+              children: [`It goes into ${configFile}, and the approval log keeps your reason.`],
             }),
             Input({
               key: 'settings-reason',

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { globToRegExp, matchesAny } from '../hooks/lib/glob.mjs';
 import { limitOf } from '../hooks/lib/hook.mjs';
 import { loadConfig, validate, withDefaults } from '../hooks/lib/config.mjs';
+import { active } from '../hooks/lib/record.mjs';
 import { importsOf, layerProblems } from '../hooks/lib/layers.mjs';
 import { diffConfigs, ownershipMoves } from '../hooks/lib/diff.mjs';
 import { newProblems } from '../hooks/lib/baseline.mjs';
@@ -24,7 +25,12 @@ import { remembered, withReadMemory } from '../hooks/lib/readcache.mjs';
 import { addedPackages, dependencyApproval, isDependencyFile } from '../hooks/lib/dependencies.mjs';
 import { commandsOf, readsOnly, runs, withoutHeredocs } from '../hooks/lib/shell.mjs';
 import { storyMerges } from '../hooks/lib/queue.mjs';
-import { INSTRUCTIONS_VERSION, agentRules, leadSection } from '../hooks/lib/instructions.mjs';
+import {
+  INSTRUCTIONS_VERSION,
+  agentRules,
+  leadSection,
+  processRules,
+} from '../hooks/lib/instructions.mjs';
 import { createHash } from 'node:crypto';
 import {
   ownerStreamOf,
@@ -3882,6 +3888,14 @@ test('UI-2 the Build bar: requirements by kind, the milestone the plan names, un
     12,
   );
   assert.equal(buildProgress(state, { requirements: [] }), null);
+  const spikes = {
+    stories: [{ id: 'ST-3', milestone: 'Spikes', state: 'ready', requirements: [] }],
+  };
+  const { goalOf } = await import('../hooks/mod/mission.mjs');
+  assert.equal(
+    buildWords(buildProgress(spikes, status), goalOf(spikes.stories)),
+    'Spikes · 0 of 1 stories done',
+  );
   assert.equal(buildState({ state: 'running' }, { atWork: 2 }), 'moving');
   assert.equal(buildState({ state: 'running' }), 'still');
   assert.equal(buildState({ state: 'paused' }, { atWork: 2 }), 'paused');
@@ -4083,6 +4097,11 @@ test("a check's long output never stops it: its exit code decides, and its end i
     assert.match(failure.title, /fails\. Fix it:$/);
     assert.match(failure.output, /not ok: the last test\s*$/);
     assert.ok(failure.output.length <= 256 * 1024 + 2);
+    // Long enough for the shell to start on a busy machine; the sleep still outlasts it.
+    const slow = check('timeout', 'echo last-started-test >&2 && exec sleep 30');
+    const result = runChecks({ checks: [{ ...slow, timeoutSeconds: 5 }] }, ['a.ts'], dir, actor);
+    assert.equal(result.failure.timedOut, true);
+    assert.match(result.failure.output, /last-started-test/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -4430,11 +4449,32 @@ test('HAND-6 the loop hands over designs only in the design tool', async () => {
   assert.notEqual(stepKey(step), stepKey({ step: 'design', args: 'ST-1' }));
 });
 
+test('PROC-2 managed workers leave configured full checks to the runner', () => {
+  const root = mkdtempSync(join(tmpdir(), 'code-kit-managed-'));
+  try {
+    const config = withDefaults(clone());
+    const managed = processRules(root, config);
+    assert.match(managed, /runner will run the full suite once/);
+    assert.doesNotMatch(managed, /run the full suite once, before handing back/);
+    assert.match(agentRules(root, config), /run the full suite once, before you commit/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // A session on an older code-kit tells a newer one's instructions from out-of-date ones by this number.
 test('ONB-8 the instructions version is raised whenever what they say changes', () => {
   const root = mkdtempSync(join(tmpdir(), 'code-kit-rendered-'));
   const config = withDefaults(clone());
-  const rendered = [leadSection(root, config), agentRules(root, config)]
+  const epic = { ...config, product: { mode: 'enforce' }, checks: [{ phase: 'epic' }] };
+  const rendered = [
+    leadSection(root, config),
+    agentRules(root, config),
+    processRules(root, config),
+    leadSection(root, epic),
+    agentRules(root, epic),
+    processRules(root, epic),
+  ]
     .join('\n')
     .replace(/code-kit:begin v\d+/g, 'code-kit:begin');
   rmSync(root, { recursive: true, force: true });
@@ -4443,7 +4483,7 @@ test('ONB-8 the instructions version is raised whenever what they say changes', 
       version: INSTRUCTIONS_VERSION,
       rendered: createHash('sha256').update(rendered).digest('hex'),
     },
-    { version: 18, rendered: 'bdb14f15b1f4d2ec405224cb3f28adffd89ead3a05fe38b7ca093c818a479d7e' },
+    { version: 24, rendered: 'cf0878f0d6b367c4bea993191d683f253d59c88ab041ba2f9f4d5c4228a9a150' },
     'The instructions changed: raise INSTRUCTIONS_VERSION in hooks/lib/instructions.mjs, then set this version and hash.',
   );
 });
@@ -5080,7 +5120,8 @@ test('CLOUD-8 the work on a machine waits for the usage limit while it lasts, an
   const dir = mkdtempSync(join(tmpdir(), 'code-kit-wait-'));
   const now = Date.parse('2026-11-24T02:00:00Z');
   try {
-    mkdirSync(join(dir, '.claude/state'), { recursive: true });
+    mkdirSync(join(dir, active.state), { recursive: true });
+    writeFileSync(join(dir, active.config), JSON.stringify(fixture));
     assert.equal(cloudLib.waitOf(dir, now), null);
     // Off its machine a project keeps no limit: the computer's own session is the person's to see.
     cloudLib.noteLimit(dir, '2026-11-24T05:10:00.000Z', now);
@@ -5502,6 +5543,27 @@ test('PREV-1 the preview section is checked, each problem naming its field', () 
     previewLib.previewProblems({ preview: { ...preview, ...p }, designGate });
   assert.deepEqual(previewLib.previewProblems({}), []);
   assert.deepEqual(problems({}), []);
+  const ios = {
+    deviceType: 'iPhone 16',
+    build: 'npm run build-ios',
+    app: 'build/Field.app',
+    bundleId: 'com.example.field',
+  };
+  assert.deepEqual(problems({ ios }), []);
+  assert.match(problems({ platforms: ['web'], ios })[0], /preview.ios/);
+  for (const field of Object.keys(ios)) {
+    assert.match(problems({ ios: { ...ios, [field]: ' ' } })[0], /preview.ios/);
+    assert.match(problems({ ios: { ...ios, [field]: 1 } })[0], /preview.ios/);
+  }
+  for (const app of [
+    '/tmp/Field.app',
+    '../Field.app',
+    'a/../Field.app',
+    'Field.zip',
+    'C:\\Field.app',
+  ])
+    assert.match(problems({ ios: { ...ios, app } })[0], /preview.ios/);
+  assert.match(problems({ ios: { ...ios, bundleId: '-bad id' } })[0], /preview.ios/);
   assert.deepEqual(problems({ platforms: ['web'], devScreen: undefined, current: undefined }), []);
   assert.match(problems({ start: 'vite --port 5173' })[0], /"preview.start" .* with \{port\}/);
   for (const port of [0, 70000, '8081', 80.5])
@@ -6027,4 +6089,115 @@ test('an approval in force is a plain file: a link to one is not', async () => {
   writeFileSync(join(dir, '.claude', 'approvals', 'spec'), 'a reason\n');
   assert.equal(approval(dir, 'spec', { kind: 'lead' })?.reason, 'a reason');
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('DIR-2 no file in hooks/ or bin/ but the paths module spells a path in the record', () => {
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const record =
+    /\.(?:claude|code-kit)\/((?:code-kit\.(?:draft\.|baseline\.)?|config\.(?:draft\.)?|baseline\.)json|\.gitignore|\.gitattributes|approval-log\.jsonl|approvals|state|worktrees)\b/;
+  const joined =
+    /['"`]\.(?:claude|code-kit)['"`],\s*['"`](code-kit\.json|approval-log\.jsonl|approvals|state|worktrees)['"`]/;
+  const files = (dir) =>
+    readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory()
+        ? files(join(dir, e.name))
+        : /\.m?js$/.test(e.name)
+          ? [join(dir, e.name)]
+          : [],
+    );
+  const found = [...files('hooks'), ...files('bin')]
+    .filter((f) => f !== join('hooks', 'lib', 'paths.mjs') && !/\.test\./.test(f))
+    .flatMap((f) =>
+      readFileSync(join(repo, f), 'utf8')
+        .split('\n')
+        .map((line, i) => ({ f, i: i + 1, line }))
+        .filter(({ line }) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .filter(({ line }) => record.test(line.replace(/\\(?=[./])/g, '')) || joined.test(line)),
+    )
+    .map(({ f, i, line }) => `${f}:${i}: ${line.trim()}`);
+  assert.deepEqual(found, []);
+});
+
+test('ADPT-3 only agent adapters read wire fields, hook stdin and the tool environment', () => {
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const violations = [];
+  for (const dir of ['hooks', 'bin']) {
+    for (const rel of readdirSync(join(repo, dir), { recursive: true })) {
+      if (!rel.endsWith('.mjs') || rel.includes('adapters/') || rel.includes('.test.')) continue;
+      const lines = readFileSync(join(repo, dir, rel), 'utf8').split('\n');
+      lines.forEach((line, i) => {
+        if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return;
+        if (
+          /\b(tool_input|tool_name|agent_id|agent_type|session_id|transcript_path|agent_transcript_path|hook_event_name|CLAUDE_PROJECT_DIR)\b/.test(
+            line,
+          ) ||
+          (dir === 'hooks' && !rel.includes('/') && /readFileSync\(0\b/.test(line))
+        )
+          violations.push(rel + ':' + (i + 1));
+      });
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+test('ADPT-1 to ADPT-5 every Claude event and answer, and an absent worktree capability', async () => {
+  const { actOf, capabilities } = await import('../hooks/lib/adapters/claude.mjs');
+  const { capabilityNotes } = await import('../hooks/lib/hook.mjs');
+  const names = [
+    'SessionStart',
+    'SessionEnd',
+    'UserPromptSubmit',
+    'PreToolUse',
+    'PostToolUse',
+    'PostToolUseFailure',
+    'Stop',
+    'SubagentStop',
+    'WorktreeCreate',
+  ];
+  assert.deepEqual(
+    names.map(
+      (hook_event_name) =>
+        actOf({ hook_event_name, tool_name: 'Bash', tool_input: { command: 'git status' } }).event,
+    ),
+    capabilities.events,
+  );
+  for (const tool_name of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']) {
+    const act = actOf({
+      hook_event_name: 'PreToolUse',
+      tool_name,
+      tool_input: { file_path: 'src/a.ts' },
+    });
+    assert.equal(act.call.kind, 'write');
+    assert.equal(act.call.paths[0], join(process.cwd(), 'src/a.ts'));
+  }
+  assert.throws(
+    () => actOf({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: {} }),
+    /file path/,
+  );
+  assert.deepEqual(capabilityNotes(capabilities, 'lead'), []);
+  assert.match(
+    capabilityNotes({ ...capabilities, events: ['before'] }, 'lead')[0],
+    /separate processes/,
+  );
+});
+
+test('PROC-3 a Codex lane runs on a model its CLI lists: --model, else configured, else default', async () => {
+  const { availableModel } = await import('../hooks/lib/adapters/codex-hooks.mjs');
+  const models = [
+    { id: 'gpt-5.4', model: 'gpt-5.4', isDefault: true },
+    { id: 'gpt-5.5', model: 'gpt-5.5' },
+    { id: 'gpt-6.3', model: 'gpt-6.3', hidden: true },
+  ];
+  assert.equal(availableModel({}, models), 'gpt-5.4');
+  assert.equal(availableModel({ configured: 'gpt-5.5' }, models), 'gpt-5.5');
+  assert.equal(availableModel({ chosen: 'gpt-5.5', configured: 'gpt-5.4' }, models), 'gpt-5.5');
+  assert.throws(
+    () => availableModel({ chosen: 'gpt-6.3' }, models),
+    /"gpt-6\.3" is not available.*with --model.*Available models: gpt-5\.4, gpt-5\.5\./,
+  );
+  assert.throws(
+    () => availableModel({ configured: 'gpt-6.3' }, models),
+    /\.codex\/config\.toml.*update Codex/,
+  );
+  assert.throws(() => availableModel({}, [{ model: 'gpt-5.5' }]), /no selected or default/);
+  assert.throws(() => availableModel({}, []), /no available models/);
 });

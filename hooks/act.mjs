@@ -6,8 +6,9 @@
 import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { decisionScope } from './lib/sessions.mjs';
 import { asksPerson, noteAct } from './lib/cloud.mjs';
-import { apiStopOf, start } from './lib/hook.mjs';
+import { answer, start } from './lib/hook.mjs';
 import { actorFor, currentBranch, sessionRoot } from './lib/rules.mjs';
 import {
   agentIdOf,
@@ -47,14 +48,15 @@ try {
   // as idle. A question to the person is noted apart: it waits, and nothing runs. A machine made for a
   // repository with no config yet notes them too.
   const begun = start({
+    event: { start: 'before', end: 'after', fail: 'failed', handback: 'agent-stop' }[mode],
     first: (input, project) => {
       if (['start', 'end', 'fail'].includes(mode))
         noteAct(
           project,
-          input.tool_use_id ??
-            `${input.session_id}:${input.agent_id}:${input.tool_name}:${JSON.stringify(input.tool_input)}`,
+          input.id ??
+            `${input.session}:${input.agent?.id}:${input.call.name}:${JSON.stringify(input.call.raw)}`,
           mode === 'start' ? 'start' : 'end',
-          { session: input.session_id, agent: input.agent_id, asks: asksPerson(input.tool_name) },
+          { session: input.session, agent: input.agent?.id, asks: asksPerson(input.call.name) },
         );
     },
   });
@@ -70,10 +72,16 @@ try {
     // not a git repository yet
   }
   const who = actor.kind === 'lane' ? actor.lane : actor.kind === 'lead' ? 'lead' : actor.label;
-  const ctx = { session: input.session_id ?? null, agent: input.agent_id ?? null, actor: who };
-  if (mode === 'handback' && isSecurityReviewer(input.agent_type)) {
+  const ctx = {
+    tool: input.tool,
+    session: input.session ?? null,
+    agent: input.agent?.id ?? null,
+    actor: who,
+    ...(who === 'lead' && !input.agent ? decisionScope(project, input.session) : {}),
+  };
+  if (mode === 'handback' && isSecurityReviewer(input.agent?.type)) {
     // HUBR-2: the security review that ran, on the story it was started for, with what it found.
-    const review = securityReviewFor(root, input.agent_id ?? null);
+    const review = securityReviewFor(root, input.agent?.id ?? null);
     if (review)
       recordNote(root, {
         ...ctx,
@@ -81,15 +89,15 @@ try {
         story: review.story,
         branch: review.branch,
         kind: 'security-review',
-        agentType: input.agent_type,
-        result: securityOutcome(input.last_assistant_message) ?? { unread: true },
+        agentType: input.agent?.type,
+        result: securityOutcome(input.message) ?? { unread: true },
       });
     process.exit(0);
   }
   if (mode === 'handback') {
     const story = storyOf({ kind: 'handback', target: '', branch }).story;
     // An agent Claude's API stopped (its usage limit) didn't hand back: it stopped, mid-story.
-    const error = apiStopOf(input);
+    const error = input.stoppedOn?.error;
     if (actor.kind === 'lane' && story)
       recordNote(root, {
         ...ctx,
@@ -101,15 +109,17 @@ try {
       });
     process.exit(0);
   }
-  const { kind, target } = classify(input.tool_name, input.tool_input, config);
+  const { kind, target } = input.call.changes
+    ? { kind: 'edit', target: input.call.paths.map((p) => inRoot(root, p)).join(', ') }
+    : classify(input.call.name, input.call.raw, config);
   const shown = kind === 'edit' || kind === 'read' ? inRoot(root, target) : target;
   const { story, branch: storyBranch } = storyOf({ kind, target: shown, branch, root });
-  const started = ['Agent', 'Task'].includes(input.tool_name)
-    ? (input.tool_input?.subagent_type ?? null)
+  const started = ['Agent', 'Task'].includes(input.call.name)
+    ? (input.call.agent?.type ?? null)
     : null;
   const act = {
     ...ctx,
-    act: input.tool_use_id ?? null,
+    act: input.id ?? null,
     story,
     kind,
     target: shown,
@@ -118,7 +128,7 @@ try {
     agentType: started,
   };
   // A security reviewer started in the background: its id, so its findings find this review as it stops.
-  const launched = isSecurityReviewer(started) ? agentIdOf(input.tool_response) : null;
+  const launched = isSecurityReviewer(started) ? agentIdOf(input.response) : null;
   if (mode === 'start') recordStart(root, act);
   else if (mode === 'end')
     recordEnd(root, act, {
@@ -130,7 +140,7 @@ try {
   // DUR-2: once per session, the person hears the log isn't being kept; the call goes on.
   const marker = join(
     tmpdir(),
-    `code-kit-events-${String(input.session_id ?? 'session').replace(/[^\w-]/g, '')}`,
+    `code-kit-events-${String(input.session ?? 'session').replace(/[^\w-]/g, '')}`,
   );
   if (!existsSync(marker)) {
     try {
@@ -138,10 +148,9 @@ try {
     } catch {
       // nowhere to note it
     }
-    process.stdout.write(
-      JSON.stringify({
-        systemMessage: `code-kit couldn't write its event log (${String(e?.message ?? e).split('\n')[0]}), so recovery after a crash falls back to git. Work goes on as before.`,
-      }),
+    answer(
+      'warning',
+      `code-kit couldn't write its event log (${String(e?.message ?? e).split('\n')[0]}), so recovery after a crash falls back to git. Work goes on as before.`,
     );
   }
 }

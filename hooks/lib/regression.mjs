@@ -7,7 +7,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshCheckout, matchInstalls } from './checkout.mjs';
-import { runChecks } from './checks.mjs';
+import { runChecks, runCommand } from './checks.mjs';
+import { enforcing } from './productconfig.mjs';
 import { isDependencyFile } from './dependencies.mjs';
 import { literalPath, matchesAny } from './glob.mjs';
 import { changesBetween, movesIn } from './moves.mjs';
@@ -275,7 +276,8 @@ export function fixOf(root, branch, config) {
   const story = branch.match(/^[^/]+\/(st-\d+)$/i)?.[1]?.toUpperCase();
   if (story && config.docs?.plan) {
     const s = readStories(root, config.docs.plan).find((x) => x.id === story);
-    if (s?.fixes) return { story: s.id, what: s.fixes };
+    if (s?.fixes)
+      return { story: s.id, what: s.fixes, ...(s.regression ? { regression: s.regression } : {}) };
   }
   if (/^[^/]+\/fix-/.test(branch))
     return { story: null, what: branch.split('/').slice(1).join('/').slice(4).replace(/-/g, ' ') };
@@ -307,6 +309,35 @@ function missingNames(output) {
 export const onlyUnreachable = (output) =>
   UNREACHABLE.test(output) && !ASSERTED.test(output.replace(UNREACHABLE, ''));
 
+// REG-1 runs in a separate checkout from the full integration check. Only
+// forward paths to a known, unchanged npm script that takes file arguments.
+// Leave custom commands, workspaces and ambiguous shell arguments alone.
+function proofChecks(root, from, checks, tests) {
+  const suite = (c) => !c.each && c.run.length === 1 && c.run[0] === 'npm test';
+  if (!checks.some(suite)) return checks;
+  const manifest = showAt(root, 'HEAD', 'package.json');
+  if (!manifest || manifest !== showAt(root, from, 'package.json')) return checks;
+  let pkg;
+  try {
+    pkg = JSON.parse(manifest);
+  } catch {
+    return checks;
+  }
+  const scripts = pkg?.scripts;
+  if (!scripts || pkg.workspaces || scripts.pretest || scripts.posttest) return checks;
+  const node = scripts.test === 'node --test';
+  if (!node && scripts.test !== 'vitest run') return checks;
+  const named = node ? /\.test\.[cm]?js$/ : /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+  if (!tests.every((f) => named.test(f) && /^[\w.-]+(?:\/[\w.-]+)*$/.test(f))) return checks;
+  return checks.map((c) => {
+    if (!suite(c)) return c;
+    const files = tests.filter((f) => matchesAny(f, c.files) && !matchesAny(f, c.exclude));
+    if (!files.length) return c;
+    const command = 'npm test -- ' + files.map((f) => './' + f).join(' ');
+    return command.length <= 8000 ? { ...c, run: [command] } : c;
+  });
+}
+
 /**
  * REG-1: whether a fix's tests prove its bug. In a fresh checkout of the branch (with its own copy of
  * the checkout's installs, after `regression.prepare`), the checks covering the tests it added
@@ -315,7 +346,7 @@ export const onlyUnreachable = (output) =>
  * failed, a tool that isn't installed, a run out of time), the list is marked `unrun`: that says nothing
  * against the branch, so the queue keeps it in its place.
  */
-export function proveFix({ root, from, base, changed, config, fix }) {
+export function proveFix({ root, from, base, changed, config, fix, installsFrom = root }) {
   const what = `This branch fixes ${fix.what}${fix.story ? ` (${fix.story})` : ''}`;
   // A test file, named as one or in a test folder (a smoke folder's scripts), brings the fix a test.
   const brought = changed.filter(
@@ -346,17 +377,40 @@ export function proveFix({ root, from, base, changed, config, fix }) {
       !SNAPSHOT.test(f) &&
       !(isTestFile(f, config) && showAt(root, from, f) === null),
   );
-  const covering = config.checks.filter((c) =>
-    tests.some((f) => matchesAny(f, c.files) && !matchesAny(f, c.exclude)),
+  const focused = enforcing(config);
+  const covering = config.checks.filter(
+    (c) =>
+      (!focused || (c.phase === 'regression' && (!fix.regression || fix.regression === c.id))) &&
+      tests.some((f) => matchesAny(f, c.files) && !matchesAny(f, c.exclude)),
   );
+  if (focused && covering.length !== 1)
+    return [
+      what +
+        '. Bind exactly one regression check to the changed test with **Regression:** in the plan.',
+    ];
   if (!covering.length)
     return [
       `${what}, but no check runs its tests (${tests.join(', ')}), so code-kit can't show they fail without it. Add a check whose files match them.`,
     ];
   const strict = { ...config, checks: covering.map((c) => ({ ...c, ifMissing: 'fail' })) };
+  const checkTests = (files, withoutFix = false) => {
+    const checks = proofChecks(root, from, strict.checks, files);
+    // All covering checks must pass with the fix. The old implementation can
+    // have a different type signature. Only a test failure proves the bug.
+    if (withoutFix) {
+      const selected = checks.filter((c, i) => c !== strict.checks[i]);
+      if (
+        files.every((f) =>
+          selected.some((c) => matchesAny(f, c.files) && !matchesAny(f, c.exclude)),
+        )
+      )
+        return { ...strict, checks: selected };
+    }
+    return { ...strict, checks };
+  };
   const actor = { kind: 'lead', label: 'lead' };
   const unrun = (text) => Object.assign([text], { unrun: true });
-  const { dir, remove } = freshCheckout(root, 'HEAD', { prefix: 'code-kit-fix-' });
+  const { dir, remove } = freshCheckout(root, 'HEAD', { prefix: 'code-kit-fix-', installsFrom });
   try {
     const prepare = config.regression?.prepare;
     if (prepare) {
@@ -368,13 +422,55 @@ export function proveFix({ root, from, base, changed, config, fix }) {
     } else {
       // As the queue's merged tree does (MQ-1): the installs copied in match this tree, or the
       // project's install runs here first.
-      const installs = matchInstalls(dir, root);
+      const installs = matchInstalls(dir, installsFrom);
       if (installs.failed)
         return unrun(
           `The fix's tests couldn't run: the fresh checkout's ${installs.differ.join(', ')} differ from the installs copied in, and \`${installs.command}\` ${installs.failed.missing ? "isn't installed here" : 'failed'} there${installs.failed.output ? `:\n${installs.failed.output}` : '.'}`,
         );
     }
-    const { failure: withFix } = runChecks(strict, tests, dir, actor);
+    const undo = () => {
+      for (const f of revert) {
+        if (showAt(root, from, f) !== null) git(dir, 'checkout', from, '--', literalPath(f));
+        else rmSync(join(dir, f), { force: true });
+      }
+    };
+    if (focused) {
+      const check = covering[0];
+      // The runner attests to a single selected assertion and the changed test that ran.
+      const proves = (expected, code) => {
+        const res = runCommand(check.run[0], dir, (check.timeoutSeconds ?? 240) * 1000);
+        if (res.error || res.status !== code) return false;
+        try {
+          const report = JSON.parse(res.output);
+          return (
+            report.assertion === check.assertion &&
+            tests.includes(report.file) &&
+            report.selected === 1 &&
+            report.outcome === expected
+          );
+        } catch {
+          return false;
+        }
+      };
+      if (!proves('passed', 0))
+        return [
+          what +
+            '. Run exactly ' +
+            check.assertion +
+            ' from a changed test and show that it passed with the fix.',
+        ];
+      undo();
+      return proves('assertion-failed', 1)
+        ? []
+        : [
+            what +
+              '. Reproduce assertion ' +
+              check.assertion +
+              ' without the fix. A startup failure, skip or unrelated failure proves nothing.',
+          ];
+    }
+    const proof = checkTests(tests);
+    const { failure: withFix } = runChecks(proof, tests, dir, actor);
     if (withFix?.missing || withFix?.timedOut)
       return unrun(
         `${what}, but its tests couldn't run in a fresh checkout of the branch (${withFix.title.replace(/ Fix it:$/, '')}). That says nothing against the fix; if they need an install or a build first, set regression.prepare.`,
@@ -383,11 +479,13 @@ export function proveFix({ root, from, base, changed, config, fix }) {
       return [
         `${what}, but its tests don't pass in a fresh checkout of the branch (${withFix.title.replace(/ Fix it:$/, '')}), so code-kit can't tell whether they fail without it. If they need an install or a build first, set regression.prepare.${withFix.output ? `\n${String(withFix.output).trim().split('\n').slice(-20).join('\n')}` : ''}`,
       ];
-    for (const f of revert) {
-      if (showAt(root, from, f) !== null) git(dir, 'checkout', from, '--', literalPath(f));
-      else rmSync(join(dir, f), { force: true });
-    }
-    const { failure: without } = runChecks(strict, tests, dir, actor);
+    undo();
+    const comparison = checkTests(tests, true);
+    const { failure: without } = runChecks(comparison, tests, dir, actor);
+    if (without?.timedOut || without?.missing)
+      return unrun(
+        what + '. The regression check could not finish without the fix. ' + without.title,
+      );
     // Test code the branch adds was kept for the tests to load. Where they pass without the rest of
     // the fix, and fail without that code, the fix is the new test code itself: the base's code never
     // had it, so the tests can't show the bug there, like tests that call only what a fix adds.
@@ -400,7 +498,7 @@ export function proveFix({ root, from, base, changed, config, fix }) {
     );
     if (!without && added.length) {
       for (const f of added) rmSync(join(dir, f), { force: true });
-      const { failure: unloaded } = runChecks(strict, tests, dir, actor);
+      const { failure: unloaded } = runChecks(comparison, tests, dir, actor);
       if (unloaded)
         return [
           `${what}, but its tests (${tests.join(', ')}) pass without the fix's other changes, and fail without it only because they load test code the fix adds (${added.join(', ')}), which the base never had. A test that goes through the code the fix changed fails on an assertion when the bug is there: write that one. If the fix is only in the tests and their helpers, keep the branch to test files.`,
@@ -410,7 +508,7 @@ export function proveFix({ root, from, base, changed, config, fix }) {
       // A check can pass without running a test at all (its runner's config leaves the file out). Broken
       // on purpose, a test it runs fails: one that still passes was never run, so it shows nothing.
       for (const f of tests) writeFileSync(join(dir, f), UNPARSEABLE);
-      const { failure: broken } = runChecks(strict, tests, dir, actor);
+      const { failure: broken } = runChecks(comparison, tests, dir, actor);
       if (!broken)
         return [
           `${what}, but the checks covering its tests (${covering.map((c) => c.name).join(', ')}) pass even with them broken, so they don't run them (${tests.join(', ')}), and code-kit can't tell whether they fail without the fix. Give the tests a check that runs them: where the test runner's default config leaves them out, a check that runs them with the config that includes them.`,
@@ -432,7 +530,9 @@ export function proveFix({ root, from, base, changed, config, fix }) {
       const rest = tests.filter((f) => !aside.includes(f));
       if (aside.length && rest.length) {
         for (const f of aside) rmSync(join(dir, f), { force: true });
-        const { failure: again } = runChecks(strict, rest, dir, actor);
+        const { failure: again } = runChecks(checkTests(rest, true), rest, dir, actor);
+        if (again?.timedOut || again?.missing)
+          return unrun(what + '. The remaining tests could not finish. ' + again.title);
         if (again) output = `${again.title}\n${again.output ?? ''}`;
       }
     }
@@ -446,6 +546,12 @@ export function proveFix({ root, from, base, changed, config, fix }) {
         `${what}, but its tests fail without the fix only because they call what the fix adds (${clip(line, 120)}). A test that goes through the existing code fails on an assertion when the bug is there: write that one.`,
       ];
     }
+    if (proof.checks.some((c, i) => c !== strict.checks[i]) && !ASSERTED.test(output))
+      return [
+        what +
+          '. The selected tests failed without showing an assertion. Check the runner output.\n' +
+          output.split('\n').slice(-20).join('\n'),
+      ];
     return [];
   } finally {
     remove();
