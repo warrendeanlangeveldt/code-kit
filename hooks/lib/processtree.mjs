@@ -6,8 +6,13 @@ import { fileURLToPath } from 'node:url';
 
 const REAP = fileURLToPath(new URL('./reap.mjs', import.meta.url));
 
-/** spawnSync(command, { shell: true, ...options }), with the command's whole process tree ended. */
+/**
+ * spawnSync(command, { shell: true, ...options }), with the command's whole process tree ended. Given
+ * a fourth stdio entry (a pipe), reap.mjs writes there the length of the command's output file when
+ * the command finished, before what it left behind logs its shutdown.
+ */
 export function runTree(command, options = {}) {
   const { shell, ...rest } = options;
-  return spawnSync(process.execPath, [REAP, command], rest);
+  const size = Array.isArray(rest.stdio) && rest.stdio.length > 3 ? ['--size'] : [];
+  return spawnSync(process.execPath, [REAP, command, ...size], rest);
 }

@@ -1,16 +1,14 @@
 // The project's checks (config.checks): each runs when files matching it changed. Shared by the stop
 // hook (before an agent finishes) and `code-kit verify` (in CI, for a branch's changes).
 import { checkPhase, enforcing } from './productconfig.mjs';
-import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { globToRegExp, matchesAny } from './glob.mjs';
+import { runTree } from './processtree.mjs';
 
 /** How much of a check's output is kept to show: its end, where test runners put the failures. */
 const OUTPUT_KEPT = 256 * 1024;
-const supervisor = fileURLToPath(new URL('./check-process.mjs', import.meta.url));
 
 /**
  * Runs a check's command with its output going to a file rather than a buffer, so a long run's output
@@ -22,19 +20,10 @@ export function runCommand(command, cwd, timeout) {
   const file = join(dir, 'output');
   const fd = openSync(file, 'w+');
   try {
-    const options = { cwd, timeout, stdio: ['ignore', fd, fd] };
-    // spawnSync signals only its direct child on timeout. On POSIX let that
-    // child own the group so it can also stop the shell's test workers.
-    const res =
-      process.platform === 'win32'
-        ? spawnSync(command, { ...options, shell: true })
-        : spawnSync(process.execPath, [supervisor, String(process.pid), command], {
-            ...options,
-            stdio: [...options.stdio, 'pipe'],
-          });
-    // Only the supervisor inherits fd 3. A shell that finished before the
-    // timeout can report its output length before workers log their shutdown.
-    // spawnSync closes the pipe on timeout, even if cleanup is still running.
+    // reap.mjs ends the shell's workers with it, and alone gets fd 3: a shell that finished before the
+    // timeout reports its output's length there before its workers log their shutdown. spawnSync closes
+    // the pipe on timeout, even if that cleanup is still running.
+    const res = runTree(command, { cwd, timeout, stdio: ['ignore', fd, fd, 'pipe'] });
     const finished = res.output?.[3]?.toString();
     const size = finished ? Number(finished) : fstatSync(fd).size;
     const length = Math.min(size, OUTPUT_KEPT);
