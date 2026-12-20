@@ -26,12 +26,17 @@ import { fileURLToPath } from 'node:url';
 import { refusalCard } from '../hooks/mod/view.mjs';
 import { holdable } from '../hooks/mod/hold.mjs';
 import { claimLane, releaseLane } from '../hooks/lib/laneclaims.mjs';
-import { markMerging } from '../hooks/lib/queue.mjs';
+import { markMerging, running } from '../hooks/lib/queue.mjs';
 import { openRequests, recordRequest } from '../hooks/lib/rules.mjs';
 import { keptCheckoutOf } from '../hooks/lib/checkout.mjs';
 
-// SESS-1: the CLI reads the calling session from Claude Code's environment; these tests say it themselves.
-delete process.env.CLAUDE_CODE_SESSION_ID;
+// SESS-1: only a test can supply the CLI's caller or the session passed to a provider.
+function clearSession(env) {
+  delete env.CLAUDE_CODE_SESSION_ID;
+  delete env.CODEX_THREAD_ID;
+  delete env.CODE_KIT_SESSION;
+}
+clearSession(process.env);
 // The throwaway repositories ignore only what their own .gitignore says. A machine's global ignore file
 // (a cloud dev machine's ignores .env.* and build/) would keep the tests' files out of their commits.
 process.env.GIT_CONFIG_COUNT = '1';
@@ -14844,6 +14849,7 @@ else process.exit(1);
     const root = mkdtempSync(join(tmpdir(), 'ck-hub-'));
     cleanups.push(root);
     const hubServer = spawn('node', ['-e', HUB_SERVER]);
+    const hubExit = new Promise((resolve) => hubServer.once('exit', resolve));
     const hubPort = await new Promise((r) =>
       hubServer.stdout.once('data', (d) => r(String(d).trim())),
     );
@@ -14867,13 +14873,15 @@ else process.exit(1);
     );
     const env = {
       ...process.env,
+      // Exercise the inherited caller even when the suite runs outside an agent.
+      CODEX_THREAD_ID: 'outer-codex',
+      CLAUDE_CODE_SESSION_ID: 'outer-claude',
+      CODE_KIT_SESSION: 'outer-kit',
       HOME: home,
       GIT_CONFIG_GLOBAL: gitConfig,
       CLAUDE_PROJECT_DIR: repo,
     };
-    // The calling session is each test's to say, not the session running the tests.
-    delete env.CLAUDE_CODE_SESSION_ID;
-    delete env.CODE_KIT_SESSION;
+    clearSession(env);
     const g = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', env });
     execFileSync('git', ['init', '-q', '-b', 'main', repo]);
     g('remote', 'add', 'origin', 'https://github.com/acme/booking.git');
@@ -14966,6 +14974,24 @@ else process.exit(1);
       spawnSync('node', [kitCli, ...args], { cwd: repo, encoding: 'utf8', env });
     const kitIn = (input, ...args) =>
       spawnSync('node', [kitCli, ...args], { cwd: repo, encoding: 'utf8', env, input });
+    // A detached child publishes its own PID after the command returns. Keep it until
+    // exit, since the daemon removes its files before the process is gone.
+    const stateDir = join(repo, '.claude/state');
+    const links = new Map();
+    const readLinks = () => {
+      for (const file of readdirSync(stateDir)) {
+        const session = file.match(/^hub-daemon-([\w-]+)\.json$/)?.[1];
+        if (!session || links.has(session)) continue;
+        const { pid } = JSON.parse(readFileSync(join(stateDir, file), 'utf8'));
+        if (!Number.isSafeInteger(pid) || pid <= 1) throw Error(`Invalid PID in ${file}.`);
+        links.set(session, pid);
+      }
+      return links;
+    };
+    const trackLink = (session) => {
+      if (!waitUntil(() => (session ? readLinks().has(session) : readLinks().size)))
+        throw Error(`No Hub daemon registered for ${session ?? 'connect'}.`);
+    };
     try {
       expect('HUBR-6 a hosted provider named by its address is a valid config', kit('check'), 0);
       const checked = kit('check');
@@ -15509,13 +15535,25 @@ else process.exit(1);
         '--session',
         's1',
       );
-      const sessionHook = (event) =>
-        spawnSync('node', [join(hooks, 'team-session.mjs'), event], {
-          input: JSON.stringify({ session_id: 's1', cwd: repo }),
-          env,
-          encoding: 'utf8',
-        });
-      expect('HUBR-6 the session hook starts the live link', sessionHook('start'), 0);
+      const endLink = (session) => {
+        const pid = links.get(session);
+        const ended = hookIn('team-session.mjs', { session_id: session }, 'end');
+        expect(`the session hook ends ${session}`, ended, 0);
+        if (!waitUntil(() => !running(pid))) throw Error(`Hub daemon ${pid} did not exit.`);
+        links.delete(session);
+        expect(
+          `the Hub daemon for ${session} exits, removes both records and tells the hub it left`,
+          truth(
+            !existsSync(join(stateDir, `hub-daemon-${session}.json`)) &&
+              !existsSync(join(stateDir, `hub-stream-${session}.json`)) &&
+              seen().calls.some((c) => c.op === 'leave' && c.input.session === session),
+          ),
+          0,
+        );
+      };
+      const started = hookIn('team-session.mjs', {}, 'start');
+      trackLink('s1');
+      expect('HUBR-6 the session hook starts the live link', started, 0);
       const stream = () => {
         try {
           return JSON.parse(readFileSync(join(repo, '.claude/state/hub-stream-s1.json'), 'utf8'));
@@ -15599,14 +15637,7 @@ else process.exit(1);
         ),
         0,
       );
-      sessionHook('end');
-      expect(
-        'the session hook ends it, and the hub hears the session leave',
-        truth(
-          waitUntil(() => seen().calls.some((c) => c.op === 'leave' && c.input.session === 's1')),
-        ),
-        0,
-      );
+      endLink('s1');
       expect(
         'and the ended session no longer looks live',
         truth(
@@ -15726,6 +15757,7 @@ else process.exit(1);
 
       // HUBR-6: connect adds the hub's MCP server for every teammate, and leaves the provider as it is.
       const connected = kit('team', 'provider', 'connect');
+      if (connected.stdout.includes('This session is linked')) trackLink();
       const mcp = JSON.parse(readFileSync(join(repo, '.mcp.json'), 'utf8'));
       expect(
         'team provider connect adds the MCP server, through the adapter',
@@ -15738,9 +15770,20 @@ else process.exit(1);
         ),
         0,
       );
+      const status = kit('team', 'provider', 'status');
       expect(
         'team provider status says who this machine is signed in as',
-        truth(kit('team', 'provider', 'status').stdout.includes('as kim')),
+        truth(status.stdout.includes('as kim')),
+        0,
+      );
+      expect(
+        'HUBR-6 connect outside a session starts no live link for the test runner',
+        truth(
+          readLinks().size === 0 &&
+            !connected.stdout.includes('This session is linked') &&
+            status.stdout.includes('0 sessions on this checkout linked'),
+          connected.stdout + status.stdout,
+        ),
         0,
       );
       // Connect, run from a session, links that session at once: no restart.
@@ -15749,13 +15792,7 @@ else process.exit(1);
         encoding: 'utf8',
         env: { ...env, CLAUDE_CODE_SESSION_ID: 's3' },
       });
-      const daemonOf = () => {
-        try {
-          return JSON.parse(readFileSync(join(repo, '.claude/state/hub-daemon-s3.json'), 'utf8'));
-        } catch {
-          return {};
-        }
-      };
+      trackLink('s3');
       expect(
         'team provider connect, run from a session, links that session without a restart',
         truth(
@@ -15765,13 +15802,14 @@ else process.exit(1);
         ),
         0,
       );
-      if (daemonOf().pid) process.kill(daemonOf().pid, 'SIGTERM');
+      endLink('s3');
+      if (readLinks().size) throw Error(`Unexpected Hub sessions: ${[...links.keys()].join(', ')}`);
 
       // TEAM-8 and HUBR-7: the hub gone, claims go through GitHub, and intents wait for the hub. HUBR-9:
       // the finding it last held web/st-4 for can't be checked, so nothing is held for it.
       post('/test/drift', { mergeHolds: 'any', findings: [finding] });
       hubServer.kill();
-      pause(200);
+      await hubExit;
       const fellBack = JSON.parse(kit('team', '--json', '--fresh').stdout || '{}');
       expect(
         'with the hub gone, the state comes through GitHub, with the mirrored claim, and asks for no Discussions',
@@ -15806,7 +15844,21 @@ else process.exit(1);
         'kept by its hosted provider',
       );
     } finally {
-      hubServer.kill();
+      try {
+        // Also clean up if a check throws, or the end hook itself fails.
+        for (const pid of readLinks().values()) {
+          try {
+            process.kill(pid, 'SIGTERM');
+          } catch (e) {
+            if (e.code !== 'ESRCH') throw e;
+          }
+        }
+        if (!waitUntil(() => [...links.values()].every((pid) => !running(pid))))
+          throw Error('A Hub test daemon did not exit.');
+      } finally {
+        hubServer.kill();
+        await hubExit;
+      }
     }
 
     // HUBR-1, HUBR-8: GitHub keeps no reports, and a project that names no hosted provider hears of none.
