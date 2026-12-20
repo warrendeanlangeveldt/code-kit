@@ -410,6 +410,14 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
   };
   const actor = { kind: 'lead', label: 'lead' };
   const unrun = (text) => Object.assign([text], { unrun: true });
+  // Record only the paths the proof edits, including any tests it breaks or sets aside.
+  const restore = [];
+  const edit = (files, change) => {
+    for (const f of files) {
+      change(f);
+      restore.push(f);
+    }
+  };
   const { dir, remove } = freshCheckout(root, 'HEAD', { prefix: 'code-kit-fix-', installsFrom });
   try {
     const prepare = config.regression?.prepare;
@@ -428,12 +436,12 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
           `The fix's tests couldn't run: the fresh checkout's ${installs.differ.join(', ')} differ from the installs copied in, and \`${installs.command}\` ${installs.failed.missing ? "isn't installed here" : 'failed'} there${installs.failed.output ? `:\n${installs.failed.output}` : '.'}`,
         );
     }
-    const undo = () => {
-      for (const f of revert) {
+    const drop = (f) => rmSync(join(dir, f), { force: true });
+    const undo = () =>
+      edit(revert, (f) => {
         if (showAt(root, from, f) !== null) git(dir, 'checkout', from, '--', literalPath(f));
-        else rmSync(join(dir, f), { force: true });
-      }
-    };
+        else drop(f);
+      });
     if (focused) {
       const check = covering[0];
       // The runner attests to a single selected assertion and the changed test that ran.
@@ -497,7 +505,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
         showAt(root, from, f) === null,
     );
     if (!without && added.length) {
-      for (const f of added) rmSync(join(dir, f), { force: true });
+      edit(added, drop);
       const { failure: unloaded } = runChecks(comparison, tests, dir, actor);
       if (unloaded)
         return [
@@ -507,7 +515,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
     if (!without) {
       // A check can pass without running a test at all (its runner's config leaves the file out). Broken
       // on purpose, a test it runs fails: one that still passes was never run, so it shows nothing.
-      for (const f of tests) writeFileSync(join(dir, f), UNPARSEABLE);
+      edit(tests, (f) => writeFileSync(join(dir, f), UNPARSEABLE));
       const { failure: broken } = runChecks(comparison, tests, dir, actor);
       if (!broken)
         return [
@@ -529,7 +537,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
       });
       const rest = tests.filter((f) => !aside.includes(f));
       if (aside.length && rest.length) {
-        for (const f of aside) rmSync(join(dir, f), { force: true });
+        edit(aside, drop);
         const { failure: again } = runChecks(checkTests(rest, true), rest, dir, actor);
         if (again?.timedOut || again?.missing)
           return unrun(what + '. The remaining tests could not finish. ' + again.title);
@@ -554,6 +562,6 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
       ];
     return [];
   } finally {
-    remove();
+    remove({ restore });
   }
 }

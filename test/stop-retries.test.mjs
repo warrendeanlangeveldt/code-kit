@@ -13,13 +13,16 @@ import { headOf } from '../hooks/lib/events.mjs';
 import { reportFile } from '../hooks/lib/record.mjs';
 import { runChecks, runCommand } from '../hooks/lib/checks.mjs';
 import { proveFix } from '../hooks/lib/regression.mjs';
+import { startSession } from '../hooks/lib/sessions.mjs';
 
 for (const missing of [false, true]) {
   test(
     'MQ-7 grouped fix ' + (missing ? 'stays queued without its tool' : 'uses the project install'),
     (t) => {
-      const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-partners-')));
-      t.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const parent = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-partners-')));
+      t.after(() => rmSync(parent, { recursive: true, force: true }));
+      const cwd = join(parent, 'project');
+      mkdirSync(cwd);
       const git = (...args) => execFileSync('git', args, { cwd });
       const put = (name, text) => writeFileSync(join(cwd, name), text);
       const commit = () => {
@@ -32,16 +35,16 @@ for (const missing of [false, true]) {
           [fileURLToPath(new URL('../bin/code-kit.mjs', import.meta.url)), ...args],
           {
             cwd,
-            env: { PATH: process.env.PATH, HOME: cwd },
+            env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: parent },
             encoding: 'utf8',
           },
         );
       git('init', '-q', '-b', 'main');
       git('config', 'user.name', 'Test');
       git('config', 'user.email', 'fixture@localhost');
-      for (const dir of ['.claude', 'node_modules', 'apps/office'])
+      for (const dir of ['.code-kit', 'node_modules', 'apps/office'])
         mkdirSync(join(cwd, dir), { recursive: true });
-      put('.gitignore', 'node_modules/\n.claude/state/\n.claude/approvals/\n');
+      put('.gitignore', 'node_modules/\n.code-kit/state/\n.code-kit/approvals/\n');
       put('node_modules/installed.cjs', 'module.exports = 1;');
       const fixture = JSON.parse(readFileSync(new URL('fixture.json', import.meta.url)));
       fixture.approvals = { delegate: { merge: true } };
@@ -49,7 +52,7 @@ for (const missing of [false, true]) {
         ? 'test -f apps/office/partner || code-kit-unavailable-check'
         : 'test -f node_modules/installed.cjs || exit 127; node apps/office/value.test.cjs';
       fixture.checks = [{ name: 'unit', files: ['apps/office/**'], run: [command] }];
-      put('.claude/code-kit.json', JSON.stringify(fixture));
+      put('.code-kit/config.json', JSON.stringify(fixture));
       put('apps/office/value.cjs', 'module.exports = 0;');
       commit();
       git('checkout', '-qb', 'web/fix-value');
@@ -74,6 +77,12 @@ for (const missing of [false, true]) {
         Array(2).fill(missing ? 'waiting' : 'merged'),
         report,
       );
+      if (!missing) {
+        startSession(cwd, 'lead');
+        const brief = cli('lead', '--json');
+        assert.equal(brief.status, 0, brief.stderr);
+        assert.deepEqual(JSON.parse(brief.stdout).worktrees, []);
+      }
     },
   );
 }

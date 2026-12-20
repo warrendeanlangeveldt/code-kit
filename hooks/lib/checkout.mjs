@@ -229,7 +229,8 @@ const isWorktreeOf = (root, dir) => {
  * where another run holds that one, a temporary worktree. Installs are copied from `installsFrom` only
  * into a checkout that has none (null copies none). `{ dir, remove }`; a merge that conflicts throws a
  * `conflict` error after putting things back. `remove` never throws: it frees the kept checkout, or
- * takes the temporary one away, leaving a folder that won't go to the OS.
+ * takes the temporary one away. Pass `{ restore: paths }` to put just the comparison's files back
+ * in the index and worktree before unlocking.
  */
 export function freshCheckout(
   root,
@@ -268,13 +269,21 @@ export function freshCheckout(
       git(root, 'worktree', 'prune');
       git(root, 'worktree', 'add', '--quiet', '--detach', dir, ref);
     }
-    remove = () => {
+    remove = ({ restore = [] } = {}) => {
       try {
         git(dir, 'merge', '--abort');
       } catch {
         // no merge in progress
       }
-      unlock();
+      try {
+        // A comparison may have staged the old code or changed files only on disk.
+        if (restore.length)
+          git(dir, '--literal-pathspecs', 'restore', '--staged', '--worktree', '--', ...restore);
+      } catch {
+        // Leave any remaining edits visible to the lead without changing the check's verdict.
+      } finally {
+        unlock();
+      }
     };
   } else {
     dir = mkdtempSync(join(CHECKOUTS_DIR, prefix));
