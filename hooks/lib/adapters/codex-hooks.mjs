@@ -125,8 +125,8 @@ export function availableModel({ chosen = null, configured = null } = {}, models
 export async function installedHooks(cwd, env = process.env) {
   return (await inspectCodex(cwd, env, false)).hooks;
 }
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { events, command, hooksFile } from './codex.mjs';
 
 export function hookState(root) {
@@ -178,8 +178,42 @@ export function hookState(root) {
     next: changed ? JSON.stringify(doc, null, 2) + '\n' : null,
   };
 }
+
+// Inspect files without executing them. Node must also be able to read the CLI script.
+function executable(file, script = false) {
+  try {
+    const stat = statSync(file);
+    if (!stat.isFile() || (script && !(stat.mode & 0o444))) return false;
+    accessSync(file, script ? constants.R_OK | constants.X_OK : constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Relative entries can resolve differently in the lane checkout.
+function executableOnPath(name) {
+  return (process.env.PATH ?? '')
+    .split(delimiter)
+    .some((dir) => isAbsolute(dir) && executable(join(dir, name)));
+}
+
 // The hooks Codex will run in the checkout, and the model the lane will run on, which it returns.
-export async function checkHooks(cwd, main, { model: chosen = null } = {}) {
+export async function checkHooks(cwd, main, { model: chosen = null, cli } = {}) {
+  if (cli !== undefined && (!isAbsolute(cli) || !executable(cli, true)))
+    throw Error(
+      'Codex hooks need a readable and executable Code-Kit CLI at ' +
+        cli +
+        '. Restore the file and its permissions, then retry.',
+    );
+  const commands = cli === undefined ? ['code-kit', 'node'] : ['node'];
+  const unavailable = commands.filter((name) => !executableOnPath(name));
+  if (unavailable.length)
+    throw Error(
+      'Codex hooks cannot find ' +
+        unavailable.join(' or ') +
+        ' on PATH. Add the absolute directory of each missing executable to the PATH of the app or shell starting the lane, then restart it and retry.',
+    );
   const { hooks: rows, model } = await inspectCodex(cwd, process.env, chosen);
   const missing = Object.keys(events).filter((e) => {
     const found = rows.filter(

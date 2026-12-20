@@ -6,12 +6,15 @@ import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, delimiter } from 'node:path';
@@ -23,6 +26,8 @@ import { readEvents } from '../hooks/lib/events.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = join(here, '../bin/code-kit.mjs');
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-routing-')));
+const install = join(root, 'Local Code Kit');
+const target = join(install, 'bin/code-kit.mjs');
 const home = join(root, 'home');
 const bin = join(root, 'bin');
 const cwd = join(root, 'project');
@@ -46,8 +51,8 @@ writeFileSync(
   join(bin, 'codex'),
   `#!${process.execPath}
 import { createInterface } from 'node:readline';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { events, command, hooksFile } from ${JSON.stringify(adapter)};
 const argv = process.argv.slice(2);
 if (argv[0] === '--version') console.log('codex-cli 0.174.0');
@@ -73,6 +78,8 @@ else if (argv[0] === 'app-server') {
       );
     if (m.method === 'hooks/list') {
       const dir = m.params.cwds[0];
+      if (process.env.FAKE_CODEX_DISABLE_KIT && dir === ${JSON.stringify(cwd)})
+        chmodSync(${JSON.stringify(target)}, 0o644);
       const hooks = Object.keys(events).map((e) => ({
         eventName: e[0].toLowerCase() + e.slice(1),
         command: command(e),
@@ -87,9 +94,10 @@ else if (argv[0] === 'app-server') {
     }
   });
 } else if (argv[0] === 'exec') {
+  const link = readlinkSync(join(process.env.PATH.split(delimiter)[0], 'code-kit'));
   writeFileSync(
     process.env.FAKE_CODEX_LOG,
-    JSON.stringify({ argv, stdin: readFileSync(0, 'utf8'), cwd: process.cwd() }),
+    JSON.stringify({ argv, stdin: readFileSync(0, 'utf8'), cwd: process.cwd(), link }),
   );
   process.exit(1);
 } else process.exit(64);
@@ -97,8 +105,9 @@ else if (argv[0] === 'app-server') {
 );
 chmodSync(join(bin, 'codex'), 0o755);
 const git = (...a) => execFileSync('git', a, { cwd, env, encoding: 'utf8' }).trim();
-const kit = (...args) =>
-  spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: 'utf8', timeout: 60000 });
+const node = (...args) =>
+  spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', timeout: 60000 });
+const kit = (...args) => node(cli, ...args);
 const put = (rel, body) => {
   mkdirSync(dirname(join(cwd, rel)), { recursive: true });
   writeFileSync(join(cwd, rel), body);
@@ -128,9 +137,82 @@ try {
   git('commit', '-qm', 'Setup');
   const base = git('rev-parse', 'HEAD');
 
+  // WIRE-2. The launcher and registry driver use absolute Node paths. Control
+  // hook command discovery independently of any global installs.
+  const dry = (...extra) => kit('run', 'ST-1', '--tool', 'codex', ...extra, '--dry-run', '--json');
+  const nodeBin = join(root, 'Node tools');
+  const kitBin = join(root, 'Code Kit tools');
+  mkdirSync(nodeBin);
+  mkdirSync(kitBin);
+  symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(bin, 'git'));
+  symlinkSync(process.execPath, join(nodeBin, 'node'));
+  symlinkSync(cli, join(kitBin, 'code-kit'));
+  const invalid = join(root, 'Invalid tools');
+  mkdirSync(invalid);
+  writeFileSync(join(invalid, 'code-kit'), '', { mode: 0o644 });
+  mkdirSync(join(invalid, 'node'));
+
+  // Without the runner's private link, preflight needs both commands on PATH.
+  const bare = () =>
+    node(
+      '--input-type=module',
+      '-e',
+      `import { preflight } from ${JSON.stringify(adapter)};
+       await preflight(process.cwd(), process.cwd());`,
+    );
+  for (const [dirs, missing] of [
+    [[], 'code-kit or node'],
+    [[nodeBin], 'code-kit'],
+    [[kitBin], 'node'],
+    [[invalid], 'code-kit or node'],
+    [['../Node tools', '../Code Kit tools'], 'code-kit or node'],
+  ]) {
+    env.PATH = [bin, ...dirs].join(delimiter);
+    refused(bare(), new RegExp('Codex hooks cannot find ' + missing + ' on PATH.*Add'), env.PATH);
+  }
+  env.PATH = [bin, invalid, nodeBin, kitBin].join(delimiter);
+  const found = bare();
+  assert.equal(found.status, 0, found.stderr);
+  console.log('ok   WIRE-2 independent preflight requires both commands on absolute PATH entries');
+
+  const args = ['run', 'ST-1', '--tool', 'codex'];
+  const noClaim = (entry, pattern, what) => {
+    refused(node(entry, ...args, '--dry-run'), pattern, what + ' at preview');
+    refused(node(entry, ...args), pattern, what + ' at launch');
+    assert.ok(!existsSync(lane), what + ' made the lane worktree');
+    assert.ok(!existsSync(join(cwd, '.code-kit/state/lanes')), what + ' took a claim');
+  };
+  env.PATH = bin;
+  noClaim(cli, /Codex hooks cannot find node on PATH.*Add/, 'missing node');
+  env.PATH = [bin, invalid, '../Node tools'].join(delimiter);
+  noClaim(cli, /Codex hooks cannot find node on PATH.*Add/, 'directory and relative node');
+
+  // Use a second entry point so Node can start even when the actual private
+  // link target is broken. An unrelated working code-kit on PATH cannot help.
+  const entry = join(install, 'bin/launcher.mjs');
+  mkdirSync(dirname(entry), { recursive: true });
+  copyFileSync(cli, entry);
+  cpSync(join(here, '../hooks'), join(install, 'hooks'), { recursive: true });
+  for (const name of ['templates', 'skills', '.claude-plugin', 'package.json'])
+    symlinkSync(join(here, '..', name), join(install, name));
+  env.PATH = [bin, nodeBin, kitBin].join(delimiter);
+  const broken = /Codex hooks.*readable and executable.*Local Code Kit\/bin\/code-kit\.mjs/;
+  noClaim(entry, broken, 'missing CLI');
+  mkdirSync(target);
+  noClaim(entry, broken, 'CLI directory');
+  rmSync(target, { recursive: true });
+  copyFileSync(cli, target);
+  chmodSync(target, 0o644);
+  noClaim(entry, broken, 'non-executable CLI');
+  chmodSync(target, 0o111);
+  noClaim(entry, broken, 'unreadable CLI');
+  chmodSync(target, 0o755);
+  console.log('ok   WIRE-2 invalid managed hook commands stop preview and launch before a claim');
+
   // A dry run builds the worker as a launch would, and starts nothing. Without --model, the lane
   // runs on the default Codex lists, named outright rather than left to codex exec.
-  const dry = (...extra) => kit('run', 'ST-1', '--tool', 'codex', ...extra, '--dry-run', '--json');
+  // Only Git, Codex and Node are available for both preview and launch.
+  env.PATH = [bin, nodeBin].join(delimiter);
   const unrouted = dry();
   assert.equal(unrouted.status, 0, unrouted.stderr);
   const shown = JSON.parse(unrouted.stdout);
@@ -197,6 +279,7 @@ try {
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stderr, /Lane process stopped \(1\)/);
   const worker = JSON.parse(readFileSync(log, 'utf8'));
+  assert.equal(worker.link, cli);
   assert.deepEqual(worker.argv, routed);
   assert.equal(worker.cwd, lane);
   assert.match(worker.stdin, /Keep the office files short\. --model is a word here\.$/);
@@ -218,6 +301,15 @@ try {
   git('-C', lane, 'merge', '--ff-only', 'lead/setup');
   const back = kit('sent-back', 'web/st-1', '--reason', 'Restore the incomplete work');
   assert.equal(back.status, 0, back.stderr);
+  // The first registry read removes execute permission after the initial check.
+  // A working code-kit on PATH must not mask the change in the lane checkout.
+  rmSync(log);
+  env.PATH = [bin, nodeBin, kitBin].join(delimiter);
+  env.FAKE_CODEX_DISABLE_KIT = '1';
+  refused(node(entry, ...args), broken, 'CLI disabled between checks');
+  delete env.FAKE_CODEX_DISABLE_KIT;
+  env.PATH = [bin, nodeBin].join(delimiter);
+  console.log('ok   WIRE-2 the private CLI is checked again before the worker starts');
   const replay = dry('--model', 'gpt-5.5');
   assert.equal(replay.status, 0, replay.stderr);
   assert.equal(JSON.parse(replay.stdout).branch, 'web/st-1');
