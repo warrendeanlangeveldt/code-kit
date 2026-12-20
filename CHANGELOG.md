@@ -2,6 +2,13 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 0.48.0 (2026-12-20)
+
+- **code-kit starts no new lane while the computer is under strain.** Each lane brings its own browsers, dev servers and test runs, and on a busy computer they push the prompt hooks past their time and the computer into swap. Strain is a load of 1.5 a core over both the last minute and the last five, memory pressure at warning or critical, or swap up 512 MB within 10 minutes. While it lasts, `next` waits instead of dispatching, and says which stories could start and why they don't; the lanes already running and the lead's own work carry on. The band shows it, and each prompt is told in one line.
+- **`code-kit health` shows what's using the computer.** It gives the load against the cores, memory and its pressure, and swap, groups every process (Claude and Codex sessions, their MCP servers and tools, browsers, code-kit, everything else) with its CPU and memory, and names what's left running: code-kit's own leftovers, and interpreters something else started and left a day or more ago. `--json` gives the same, with the five busiest processes.
+- **`code-kit health --clean` ends code-kit's own leftovers.** A hub link whose project, code or session is gone is ended, and code-kit's temporary folders a day old or more are removed. What something else left is only named, never ended.
+- **The hub's background link no longer remakes a removed project, even for a moment.** When it found the hub down just as its project was removed, the note it wrote could make the project's folder again. It now writes only into folders that are still there, and ends.
+
 ## 0.47.1 (2026-12-20)
 
 - **Prompt hooks no longer time out in projects with many worktrees.** Every hook that keeps its record in the main checkout found it by listing all of the project's worktrees and resolving each one's path. With dozens of worktrees on a busy machine, that took seconds, and the four hooks that run on each message (`turn-prompt`, `lead-prompt`, `point-prompt`, `answer-prompt`) went past their 10 second limit, so Claude Code discarded what they said. They now find the main checkout with a single git call and finish in well under a second. Nothing changes in what they record or say.
