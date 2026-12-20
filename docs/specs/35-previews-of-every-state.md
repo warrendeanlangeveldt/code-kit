@@ -55,6 +55,7 @@ The config's `preview`:
 | `devScreen` | the dev-only screen's file, through which an iOS development build asks its dev server which entry to show                                                                                                                                                | with `ios` only  |
 | `current`   | `{ file, address }`: where the tool writes the current entry as JSON `{ "screen", "state", "address" }`, a path in a folder the dev server already serves (`public/__preview.json`), and the path the dev-only screen fetches it from (`/__preview.json`) | with `devScreen` |
 | `build`     | `{ run, output }`: the command that builds the production app, and the folder in the repository it writes, which `verify` searches for the entries (PREV-5)                                                                                               | no               |
+| `ios`       | `{ deviceType, build, app, bundleId }` for a simulator. Run the development build command in the preview checkout. The app path is relative to it and ends in .app.                                                                                       | no, iOS only     |
 
 A project with a `preview` has a design gate with a register: previews are of the register's screens.
 
@@ -79,6 +80,7 @@ A preview entry, as the read gives it:
 - Given `start` without `{port}`, then `check` fails, saying the command needs `{port}` where the port goes.
 - Given `platforms` naming `android`, then `check` fails, naming `web`, `expo-web` and `ios`.
 - Given `ios` among the platforms and no `devScreen`, then `check` fails, saying an iOS development build needs the dev-only screen.
+- Given `preview.ios` without the iOS platform, a required field, a valid bundle id or a project-relative .app path, `check` identifies the invalid configuration.
 - Given a `preview` and no `designGate`, then `check` fails, saying previews are of the design register's screens.
 
 ### PREV-2 Init asks for previews when lanes own screens
@@ -120,6 +122,8 @@ The preview entries and the dev-only screen are served only by the development b
 
 ### PREV-6 The dev-only screen for iOS
 
+When a project opts into automatic simulator builds with `preview.ios`, its development server accepts a plain-text POST of the selected entry address at `current.address` on loopback. It checks the address against the project's own entries and returns success once the entry is available to the screen. The screen still reads the current entry by GET. The file-only setup below remains available to projects without this block.
+
 A project previewing `ios` has one small screen, at `devScreen`, that only a development build has. Opened when the development build starts, it asks its own dev server which entry to show and shows it (the tool writes the current entry as JSON `{ "screen", "state", "address" }` to `preview.current.file`, in a folder the dev server already serves, and the screen fetches it from `preview.current.address`, so the project has no server code of its own for this), and asks again when told the entry changed, so a tool can move the simulator from state to state without a deep link per entry, Simulator automation or the Accessibility permission. Each lane's development build asks its own lane's dev server. The lane that owns the app's navigation writes it, once, and the review checks it is dev-only (PREV-5).
 
 **Acceptance**
@@ -130,7 +134,7 @@ A project previewing `ios` has one small screen, at `devScreen`, that only a dev
 
 ### PREV-7 The read gives the previews
 
-`read --json` gives `preview`: null when the config has none, so the tool can say there's no preview set up and what the config needs; otherwise the config's fields (`devScreen` and `current` null when the config has none), and:
+`read --json` gives `preview`: null when the config has none, so the tool can say there's no preview set up and what the config needs; otherwise the config's fields (`devScreen`, `current` and `ios` null when the config has none), and:
 
 - `screens`: each register screen, with its `file`, `screen` and `story`, and its `entries` (PREV-3) as the folder read holds them; a screen whose states neither its spec nor its register entry names has no entries and a `problem` saying so;
 - `lanes`: each lane whose story is under way in a worktree (in progress, in review, sent back or waiting on the person), with its `lane`, `story`, `branch`, `worktree` and the `screens` its story builds, each with its `entries` as that worktree holds them.

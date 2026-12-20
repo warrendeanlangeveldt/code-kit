@@ -24,7 +24,7 @@ export function previewProblems(c) {
   if (preview === undefined) return [];
   if (!isObj(preview))
     return [
-      '"preview" must be an object: { start, port, platforms, entries, address, devScreen?, current?, build? }',
+      '"preview" must be an object: { start, port, platforms, entries, address, devScreen?, current?, build?, ios? }',
     ];
   const p = [];
   const need = (ok, msg) => ok || p.push(msg);
@@ -56,6 +56,25 @@ export function previewProblems(c) {
     '"preview.address" must be the path the dev server serves each entry at, starting with / and with {screen} and {state}, such as "/__preview/{screen}/{state}"',
   );
   const ios = Array.isArray(platforms) && platforms.includes('ios');
+  const dev = preview.ios;
+  if (dev !== undefined) {
+    need(ios, '"preview.ios" requires "ios" in preview.platforms.');
+    need(
+      isObj(dev) &&
+        isStr(dev.deviceType) &&
+        !dev.deviceType.includes('\0') &&
+        isStr(dev.build) &&
+        !dev.build.includes('\0') &&
+        isStr(dev.app) &&
+        !isAbsolute(dev.app) &&
+        !/^[a-z]:|[\\\0]/i.test(dev.app) &&
+        !dev.app.split('/').includes('..') &&
+        /[^/]\.app$/.test(dev.app) &&
+        isStr(dev.bundleId) &&
+        /^[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*$/.test(dev.bundleId),
+      '"preview.ios" needs a deviceType, a development build command (build), the path to its .app inside the project (app) and its bundleId.',
+    );
+  }
   need(
     ios ? isStr(preview.devScreen) : preview.devScreen === undefined || isStr(preview.devScreen),
     ios
@@ -176,6 +195,14 @@ export function previewRead(root, config, entries, stories, specs) {
     address: preview.address,
     devScreen: preview.devScreen ?? null,
     current: preview.current ?? null,
+    ios: preview.ios
+      ? {
+          deviceType: preview.ios.deviceType,
+          build: preview.ios.build,
+          app: preview.ios.app,
+          bundleId: preview.ios.bundleId,
+        }
+      : null,
     build: preview.build ?? null,
     screens: entries.map((e) => screenOf(e, root)),
     lanes: stories

@@ -5502,6 +5502,27 @@ test('PREV-1 the preview section is checked, each problem naming its field', () 
     previewLib.previewProblems({ preview: { ...preview, ...p }, designGate });
   assert.deepEqual(previewLib.previewProblems({}), []);
   assert.deepEqual(problems({}), []);
+  const ios = {
+    deviceType: 'iPhone 16',
+    build: 'npm run build-ios',
+    app: 'build/Field.app',
+    bundleId: 'com.example.field',
+  };
+  assert.deepEqual(problems({ ios }), []);
+  assert.match(problems({ platforms: ['web'], ios })[0], /preview.ios/);
+  for (const field of Object.keys(ios)) {
+    assert.match(problems({ ios: { ...ios, [field]: ' ' } })[0], /preview.ios/);
+    assert.match(problems({ ios: { ...ios, [field]: 1 } })[0], /preview.ios/);
+  }
+  for (const app of [
+    '/tmp/Field.app',
+    '../Field.app',
+    'a/../Field.app',
+    'Field.zip',
+    'C:\\Field.app',
+  ])
+    assert.match(problems({ ios: { ...ios, app } })[0], /preview.ios/);
+  assert.match(problems({ ios: { ...ios, bundleId: '-bad id' } })[0], /preview.ios/);
   assert.deepEqual(problems({ platforms: ['web'], devScreen: undefined, current: undefined }), []);
   assert.match(problems({ start: 'vite --port 5173' })[0], /"preview.start" .* with \{port\}/);
   for (const port of [0, 70000, '8081', 80.5])
