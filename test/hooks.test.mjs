@@ -15961,11 +15961,14 @@ else process.exit(1);
       }
     };
     const linked = waitUntil(() => existsSync(join(repo, '.claude/state/hub-daemon-gone.json')));
+    // Taken away as the daemon finds the hub down and is about to note it: that note must not make
+    // the project's folders again.
     const moved = `${repo}-moved`;
     renameSync(repo, moved);
     const ended = waitUntil(() => !orphanAlive(), 15000);
     if (!ended) process.kill(orphanPid, 'SIGKILL');
     const remade = existsSync(repo);
+    if (remade) rmSync(repo, { recursive: true, force: true });
     renameSync(moved, repo);
     expect(
       'a hub daemon whose project is taken away ends, and leaves no folders behind it',
