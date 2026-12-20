@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { matchesAny } from './glob.mjs';
-import { CLI, projectWorktrees } from './rules.mjs';
+import { CLI, mainWorktree } from './rules.mjs';
 import { shortSession } from './laneclaims.mjs';
 import { isHandle } from './teamfacts.mjs';
 import { hasStreams, otherStreamsPlan, otherStreamsSpec } from './streams.mjs';
@@ -33,7 +33,7 @@ const KIT_VERSION = (() => {
   }
 })();
 
-const main = (root) => projectWorktrees(root)[0] ?? root;
+const main = (root) => mainWorktree(root);
 const dirOf = (root) => join(main(root), SESSIONS_DIR);
 const safe = (id) => String(id).replace(/[^\w.-]/g, '_');
 const fileOf = (root, id) => join(dirOf(root), `${safe(id)}.json`);

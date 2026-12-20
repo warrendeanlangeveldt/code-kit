@@ -20,7 +20,7 @@ import { CODE_KIT, GIT, commandsOf, ruleMatches } from './shell.mjs';
 import { addedPackages } from './dependencies.mjs';
 import { storyOfBranch } from './teamfacts.mjs';
 import { globToRegExp, literalPath } from './glob.mjs';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { readQueue, settle, waiting } from './queue.mjs';
 import { sessions } from './sessions.mjs';
 import { isSecurityReviewer } from './security.mjs';
@@ -37,7 +37,7 @@ const TARGET_MAX = 300;
 // The main checkout, looked up once per root: a hook writes several events, each asking.
 const mains = new Map();
 const mainOf = (root) => {
-  if (!mains.has(root)) mains.set(root, projectWorktrees(root)[0] ?? root);
+  if (!mains.has(root)) mains.set(root, mainWorktree(root));
   return mains.get(root);
 };
 const logFile = (root, story) => join(mainOf(root), EVENTS_DIR, `${story ?? 'lead'}.jsonl`);

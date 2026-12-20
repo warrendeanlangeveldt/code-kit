@@ -5,11 +5,11 @@
 // every worktree and a restarted session see the same.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 export const DEFERRED_FILE = '.claude/state/deferred.json';
 
-const deferredFile = (root) => join(projectWorktrees(root)[0] ?? root, DEFERRED_FILE);
+const deferredFile = (root) => join(mainWorktree(root), DEFERRED_FILE);
 
 /** Every hold recorded, past ones included: [{ story, reason, until, at, session? }]. */
 function readAll(root) {

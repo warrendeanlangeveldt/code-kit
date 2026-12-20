@@ -14,6 +14,7 @@
 // kept installs' files, and copies them again when any have gone.
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { runTree } from './processtree.mjs';
 import {
   closeSync,
   constants,
@@ -435,9 +436,8 @@ export function matchInstalls(dir, from, { prepare = null, timeout = 900000 } = 
   let res;
   let printed = '';
   for (const s of steps) {
-    res = spawnSync(s.run, {
+    res = runTree(s.run, {
       cwd: join(dir, s.folder),
-      shell: true,
       encoding: 'utf8',
       timeout: Math.max(1, until - Date.now()),
     });

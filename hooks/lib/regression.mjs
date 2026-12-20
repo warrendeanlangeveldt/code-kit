@@ -3,7 +3,8 @@
 // rewritten) without a `tests` approval: the lead's on a lane's branch where tests are delegated (spec 23,
 // WHO-2), the person's otherwise and always on the lead's own. The commit hook
 // refuses a weakening commit; verify finds what a branch weakened, from git.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { runTree } from './processtree.mjs';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshCheckout, matchInstalls } from './checkout.mjs';
@@ -360,7 +361,7 @@ export function proveFix({ root, from, base, changed, config, fix }) {
   try {
     const prepare = config.regression?.prepare;
     if (prepare) {
-      const res = spawnSync(prepare, { cwd: dir, shell: true, encoding: 'utf8', timeout: 900000 });
+      const res = runTree(prepare, { cwd: dir, encoding: 'utf8', timeout: 900000 });
       if (res.status !== 0)
         return unrun(
           `regression.prepare (\`${prepare}\`) failed in a fresh checkout, so the fix's tests couldn't run:\n${`${res.stdout ?? ''}${res.stderr ?? ''}`.trim().split('\n').slice(-20).join('\n')}`,

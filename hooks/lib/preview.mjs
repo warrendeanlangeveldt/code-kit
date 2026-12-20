@@ -1,7 +1,7 @@
 // Previews of every state (docs/specs/35-previews-of-every-state.md). The config's `preview` says how a
 // project's dev server starts and where each state's preview entry is, so a tool beside the sessions can
 // draw every state of every register screen from the main checkout or a lane's worktree (PREV-1, PREV-7).
-import { spawnSync } from 'node:child_process';
+import { runTree } from './processtree.mjs';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, relative } from 'node:path';
 import { designsFor, screenStates } from './designs.mjs';
@@ -347,9 +347,8 @@ export function shippingProblems(root, config, specs, screens) {
     return [`preview.build couldn't start: no fresh checkout of the branch (${e.message}).`];
   }
   try {
-    const built = spawnSync(run, {
+    const built = runTree(run, {
       cwd: checkout.dir,
-      shell: true,
       encoding: 'utf8',
       timeout: 600_000,
     });

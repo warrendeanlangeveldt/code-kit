@@ -4,10 +4,10 @@
 // screen's approved design (HAND-7). Kept beside the requests, in the main checkout.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 export const REVIEWS_FILE = '.claude/state/reviews.jsonl';
-const reviewsFile = (root) => join(projectWorktrees(root)[0] ?? root, REVIEWS_FILE);
+const reviewsFile = (root) => join(mainWorktree(root), REVIEWS_FILE);
 
 /** Records that the review of `branch` at commit `sha` sent it back, and why. */
 export function recordSentBack(root, branch, sha, reason, now = Date.now()) {
@@ -59,7 +59,7 @@ export function sendBacks(root) {
 
 /** HAND-7: where the review keeps the screenshots it compared, in the main checkout. */
 export const EVIDENCE_DIR = '.claude/state/reviews';
-export const evidenceDir = (root) => join(projectWorktrees(root)[0] ?? root, EVIDENCE_DIR);
+export const evidenceDir = (root) => join(mainWorktree(root), EVIDENCE_DIR);
 
 /**
  * HAND-7: records that the review of `branch` at commit `sha` took a screenshot of a screen's approved

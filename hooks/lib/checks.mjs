@@ -1,6 +1,6 @@
 // The project's checks (config.checks): each runs when files matching it changed. Shared by the stop
 // hook (before an agent finishes) and `code-kit verify` (in CI, for a branch's changes).
-import { spawnSync } from 'node:child_process';
+import { runTree } from './processtree.mjs';
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ function runCommand(command, cwd, timeout) {
   const file = join(dir, 'output');
   const fd = openSync(file, 'w+');
   try {
-    const res = spawnSync(command, { cwd, shell: true, timeout, stdio: ['ignore', fd, fd] });
+    const res = runTree(command, { cwd, timeout, stdio: ['ignore', fd, fd] });
     const size = fstatSync(fd).size;
     const length = Math.min(size, OUTPUT_KEPT);
     const tail = Buffer.alloc(length);

@@ -1,6 +1,7 @@
 // Teams (docs/specs/16-teams.md): several people in one repository, each with their own agents. This
 // file holds the team's part of the config (TEAM-1) and who the developer at this machine is.
 import { spawnSync } from 'node:child_process';
+import { runTree } from './processtree.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { matchesAny } from './glob.mjs';
@@ -767,7 +768,7 @@ function githubProvider(root, team) {
 
 function commandProvider(root, team, command) {
   const call = (op, input = {}) => {
-    const r = spawnSync('sh', ['-c', `${command} ${op}`], {
+    const r = runTree(`${command} ${op}`, {
       cwd: root,
       encoding: 'utf8',
       timeout: 30_000,

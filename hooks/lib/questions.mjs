@@ -5,11 +5,11 @@
 // worktree sees the same questions.
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 export const QUESTIONS_FILE = '.claude/state/questions.jsonl';
 
-const fileOf = (root) => join(projectWorktrees(root)[0] ?? root, QUESTIONS_FILE);
+const fileOf = (root) => join(mainWorktree(root), QUESTIONS_FILE);
 
 function records(root) {
   try {

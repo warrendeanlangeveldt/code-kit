@@ -20,7 +20,7 @@ import {
 import { homedir, platform, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree, projectWorktrees } from './rules.mjs';
 
 export const REPORTS_FILE = '.claude/state/reports.jsonl';
 const PLUGIN = JSON.parse(
@@ -29,7 +29,7 @@ const PLUGIN = JSON.parse(
 /** code-kit's own repository, where reports go: `owner/name`. */
 export const REPO = PLUGIN.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
 
-const fileOf = (root) => join(projectWorktrees(root)[0] ?? root, REPORTS_FILE);
+const fileOf = (root) => join(mainWorktree(root), REPORTS_FILE);
 /** REPORT-3: held while a report is being sent, so a second Send can't file it again. */
 const sendingOf = (root, id) => join(dirname(fileOf(root)), `report-sending-${id}`);
 /** A send that's held its claim this long died before it finished, and the report is a draft again. */
