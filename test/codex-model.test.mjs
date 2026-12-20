@@ -2,21 +2,30 @@
 // home keeps the local CLI's catalog independent of the person's account and config.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { launch, preflight } from '../hooks/lib/adapters/codex.mjs';
 import { availableModel } from '../hooks/lib/adapters/codex-hooks.mjs';
 
-test('Codex preflight rejects an unavailable model before dispatch and preserves the trust check', async (t) => {
+function project(t) {
   const root = mkdtempSync(join(tmpdir(), 'code-kit-model-'));
   const previous = process.env.CODEX_HOME;
+  const path = process.env.PATH;
   t.after(() => {
+    process.env.PATH = path;
     if (previous === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previous;
     rmSync(root, { recursive: true, force: true });
   });
+  symlinkSync(new URL('../bin/code-kit.mjs', import.meta.url), join(root, 'code-kit'));
+  process.env.PATH = root + delimiter + path;
+  return root;
+}
+
+test('Codex preflight rejects an unavailable model before dispatch and preserves the trust check', async (t) => {
+  const root = project(t);
   const home = join(root, 'codex');
   mkdirSync(home);
   process.env.CODEX_HOME = home;
@@ -57,13 +66,7 @@ test('An empty Codex catalog cannot authorize a launch', () => {
 });
 
 test('A model chosen with --model must be one this Codex can run', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'code-kit-model-'));
-  const previous = process.env.CODEX_HOME;
-  t.after(() => {
-    if (previous === undefined) delete process.env.CODEX_HOME;
-    else process.env.CODEX_HOME = previous;
-    rmSync(root, { recursive: true, force: true });
-  });
+  const root = project(t);
   process.env.CODEX_HOME = root;
   const absent = 'absent-' + randomUUID();
   await assert.rejects(preflight(root, root, { model: absent }), /not available.*with --model/);

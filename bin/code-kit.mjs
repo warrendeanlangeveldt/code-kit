@@ -2796,7 +2796,12 @@ async function hold(id) {
   out('timed out');
 }
 
+const VERIFY_USAGE = 'Usage: code-kit verify [--base ref] [--branch name] [--no-checks] [--json]';
 function verify() {
+  // A request for usage must not load a project or start its checks and regression proofs.
+  if (rest.length === 1 && ['--help', '-h', 'help'].includes(rest[0]) && flag(rest[0]))
+    return out(VERIFY_USAGE);
+  if (rest.length) die(VERIFY_USAGE);
   const { config } = load();
   const from = base(config, true);
   let branch = branchName;

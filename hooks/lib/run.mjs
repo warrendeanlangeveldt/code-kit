@@ -465,11 +465,13 @@ export async function runLane({ root, session, story, tool, brief, dryRun, route
     ).trim()
   )
     throw Error('Commit the project wiring, config and story first.');
-  // The tool may settle the model itself (Codex checks it against the models its CLI can run).
-  const settle = (checked) => {
+  // Check the same CLI that execute() links into the worker's private bin.
+  // The tool may also settle the model on the first pass.
+  const preflight = async (cwd) => {
+    const checked = await adapter.preflight(cwd, root, { model: job.planned ?? null, cli: CLI });
     if (checked) job.planned = laneRoute({ model: checked }).model;
   };
-  settle(await adapter.preflight(root, root, { model: job.planned ?? null }));
+  await preflight(root);
   if (dryRun) {
     // The worker exactly as a launch would start it, built by the same adapter call, so the dry run
     // shows what would run rather than what was asked for.
@@ -542,7 +544,7 @@ export async function runLane({ root, session, story, tool, brief, dryRun, route
       }
     }
     check(job.cwd);
-    settle(await adapter.preflight(job.cwd, root, { model: job.planned ?? null }));
+    await preflight(job.cwd);
     job.started = Date.now();
     job.head = headOf(job.cwd);
     save(job);

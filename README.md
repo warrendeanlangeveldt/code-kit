@@ -175,7 +175,7 @@ To update later, run `/plugin marketplace update code-kit` and restart Claude Co
 }
 ```
 
-**The command line** is required on PATH for Codex project hooks and managed runs. Claude Code's plugin can run its own bundled CLI. For a published build, check the available version first, then run it directly or install it globally.
+**The command line** can run directly from a checkout. Managed lanes get a private `code-kit` link to the CLI that started the run. Independent Codex sessions need both `code-kit` and `node` on their own PATH for project hooks. Claude Code's plugin can run its own bundled CLI. For a published build, check the available version first, then run it directly or install it globally.
 
 ```sh
 npm view @warren-dean/code-kit version   # check the published version
@@ -345,9 +345,13 @@ The lead takes one scheduled step at a time. After each successful Stop check, C
 The current lead or the person can run a ready or sent-back story with either CLI. The installed CLI tests use Codex 0.174.0 and Claude Code 2.1.336. Claude Code's ordinary native dispatch remains available.
 
 1. In the main checkout, use the new layout and run `code-kit init` after migration. Review and commit the project config, plan, relevant specs, `CLAUDE.md`, `AGENTS.md`, `.codex/hooks.json` and generated project skills. `code-kit instructions --json` reports missing or stale wiring and `code-kit instructions --write` refreshes it.
-2. Keep `code-kit` on PATH. For Codex, inspect project trust and the six Code-Kit commands in `/hooks`. See [Codex hook trust](https://developers.openai.com/codex/hooks). For a Claude process, use Claude Code 2.1.336 or later with hooks enabled. Code-Kit supplies the managed process hooks at launch.
+2. Keep Git, `node` and the chosen agent CLI on PATH. For Codex, inspect project trust and the six Code-Kit commands in `/hooks`. See [Codex hook trust](https://developers.openai.com/codex/hooks). For a Claude process, use Claude Code 2.1.336 or later with hooks enabled. Code-Kit supplies the managed process hooks at launch.
 3. Choose a ready story from `code-kit next`. For example, preview with `code-kit run ST-12 --tool claude --dry-run` and launch with `code-kit run ST-12 --tool claude`. Use `--tool codex` for Codex. Choose the worker's model with `--model <name>` (for example `code-kit run ST-12 --tool codex --model gpt-5.5 --dry-run`): the runner passes it to the tool itself, refuses a name that could be read as a flag, and never reads an option as part of the brief. A Codex lane always runs on a named model: the one chosen, else the one in its configuration, else its default, and it must be one the installed Codex CLI and account list, so an outdated CLI is refused, with the models it can run, instead of falling back. The runner checks it again in the lane checkout before the worker starts, and never changes your Codex settings. The dry run prints the exact worker command and starts nothing. A brief can follow `--`. Add `--json` before the separator for the branch, session, report and resulting commit.
 4. Code-Kit claims the lane, checks the worktree and starts `claude -p` or `codex exec`. The worker submits its requirement table and report with `code-kit save-report spec-check` and `code-kit save-report report` on stdin. The runner checks the changes, commits locally on the story branch and runs the normal Stop check. Review the branch and report before queueing it.
+
+For a managed Codex run, you can use `node /path/to/code-kit/bin/code-kit.mjs run ST-12 --tool codex` without a global install. Before claiming the lane, Code-Kit checks that the private link's target is a readable, executable file and that an absolute directory on the launcher's PATH contains an executable `node`. A dry run includes this check. A launch repeats it in the lane checkout before starting the worker. The file checks run neither command and load no shell startup files.
+
+An independent Codex desktop session can inherit a different PATH. A successful terminal preview cannot verify that session. If its hooks report `command not found`, add the absolute directories containing `code-kit` and `node` to the app's PATH at startup, restart it and check `/hooks`.
 
 If a run stops, inspect `code-kit replay ST-12 --brief` and `code-kit worktrees`. A dirty lane stays in place until you recover its work. A stopped run records no successful hand-back. The launcher checks trusted hooks for managed runs. A separate invocation of Codex can skip untrusted project hooks.
 
@@ -748,6 +752,7 @@ code-kit diff --config .code-kit/config.draft.json  # what a draft changes
 code-kit baseline [--write] # layer violations in the code as it is
 code-kit graph [--depth N]  # which folders import which
 code-kit verify [--base ref] [--branch name] [--no-checks] [--json]  # a branch's changes, for CI and review
+code-kit verify --help                                           # show usage without running any checks
 code-kit security [--base ref] [--branch name] [--json]  # whether a branch needs the security review, and why: sign-in, permissions, outside input, personal data, payments, secrets, dependencies
 code-kit status [--base ref] [--json]  # stories and requirements against the spec
 code-kit next [--base ref] [--json]    # the step to take now, from the project's state
