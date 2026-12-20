@@ -57,6 +57,8 @@ export function actOf(data, expected) {
     } else if (name === 'view_image') {
       call.kind = 'read';
       if (raw.path) call.paths = [resolve(cwd, raw.path)];
+    } else if (name === 'list_agent_models') {
+      call.kind = 'read';
     } else if (name.startsWith('mcp__')) {
       call.paths = [raw.path, raw.file_path, ...(raw.paths ?? [])]
         .filter(Boolean)
@@ -67,7 +69,10 @@ export function actOf(data, expected) {
         'get_goal',
         'update_goal',
         'create_goal',
+        // User contact stays 'other' so managed lanes cannot initiate it.
         'request_user_input',
+        'request_user_input_async',
+        'send_message_to_user_async',
         'tool_search',
         'search_tool_bm25',
         'list_mcp_resources',
