@@ -312,7 +312,7 @@ export const onlyUnreachable = (output) =>
 // REG-1 runs in a separate checkout from the full integration check. Only
 // forward paths to a known, unchanged npm script that takes file arguments.
 // Leave custom commands, workspaces and ambiguous shell arguments alone.
-function proofChecks(root, from, checks, tests) {
+function proofChecks(root, from, checks, tests, withoutFix) {
   const suite = (c) => !c.each && c.run.length === 1 && c.run[0] === 'npm test';
   if (!checks.some(suite)) return checks;
   const manifest = showAt(root, 'HEAD', 'package.json');
@@ -326,15 +326,22 @@ function proofChecks(root, from, checks, tests) {
   const scripts = pkg?.scripts;
   if (!scripts || pkg.workspaces || scripts.pretest || scripts.posttest) return checks;
   const node = scripts.test === 'node --test';
-  if (!node && scripts.test !== 'vitest run') return checks;
+  const vitest = scripts.test === 'vitest run';
+  if (!node && !vitest) return checks;
   const named = node ? /\.test\.[cm]?js$/ : /\.(?:test|spec)\.[cm]?[jt]sx?$/;
   if (!tests.every((f) => named.test(f) && /^[\w.-]+(?:\/[\w.-]+)*$/.test(f))) return checks;
+  const maxLength = 8000;
   return checks.map((c) => {
     if (!suite(c)) return c;
     const files = tests.filter((f) => matchesAny(f, c.files) && !matchesAny(f, c.exclude));
     if (!files.length) return c;
-    const command = 'npm test -- ' + files.map((f) => './' + f).join(' ');
-    return command.length <= 8000 ? { ...c, run: [command] } : c;
+    const paths = files.map((f) => './' + f).join(' ');
+    const command = 'npm test -- ' + paths;
+    if (command.length > maxLength) return c;
+    // Let Vitest finish after one failure on old code. Keep the file selection
+    // even when the extra flag would put the command over the limit.
+    const early = withoutFix && vitest ? 'npm test -- --bail=1 ' + paths : command;
+    return { ...c, run: [early.length <= maxLength ? early : command] };
   });
 }
 
@@ -394,7 +401,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
     ];
   const strict = { ...config, checks: covering.map((c) => ({ ...c, ifMissing: 'fail' })) };
   const checkTests = (files, withoutFix = false) => {
-    const checks = proofChecks(root, from, strict.checks, files);
+    const checks = proofChecks(root, from, strict.checks, files, withoutFix);
     // All covering checks must pass with the fix. The old implementation can
     // have a different type signature. Only a test failure proves the bug.
     if (withoutFix) {

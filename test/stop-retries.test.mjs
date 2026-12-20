@@ -12,6 +12,7 @@ import { claimLane } from '../hooks/lib/laneclaims.mjs';
 import { headOf } from '../hooks/lib/events.mjs';
 import { reportFile } from '../hooks/lib/record.mjs';
 import { runChecks, runCommand } from '../hooks/lib/checks.mjs';
+import { keptCheckoutOf } from '../hooks/lib/checkout.mjs';
 import { proveFix } from '../hooks/lib/regression.mjs';
 import { startSession } from '../hooks/lib/sessions.mjs';
 
@@ -87,13 +88,8 @@ for (const missing of [false, true]) {
   );
 }
 
-test('REG-1 npm runs the whole suite once and only the changed test for both proofs', (t) => {
-  // A nested Node test runner detects recursion and silently declines to run.
-  const context = process.env.NODE_TEST_CONTEXT;
-  delete process.env.NODE_TEST_CONTEXT;
-  if (context !== undefined) t.after(() => (process.env.NODE_TEST_CONTEXT = context));
+function npmProject(t, script) {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), 'code-kit-regression-')));
-  t.after(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, 'project');
   mkdirSync(root);
   const git = (...args) => execFileSync('git', args, { cwd: root });
@@ -101,14 +97,30 @@ test('REG-1 npm runs the whole suite once and only the changed test for both pro
     git('add', '-A');
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'test');
   };
+  git('init', '-q', '-b', 'main');
+  const kept = keptCheckoutOf(root, 'code-kit-fix-');
+  t.after(() => {
+    for (const dir of [kept, parent]) rmSync(dir, { recursive: true, force: true });
+    for (const ext of ['.installs.count', '.installs.json', '.lock'])
+      rmSync(kept + ext, { force: true });
+  });
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: script } }));
+  const config = { anyActor: [], checks: [{ name: 'unit', files: ['**'], run: ['npm test'] }] };
+  return { parent, root, save, config };
+}
+
+test('REG-1 npm runs the whole suite once and only the changed test for both proofs', (t) => {
+  // A nested Node test runner detects recursion and silently declines to run.
+  const context = process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_TEST_CONTEXT;
+  if (context !== undefined) t.after(() => (process.env.NODE_TEST_CONTEXT = context));
+  const { parent, root, save, config } = npmProject(t, 'node --test');
   const log = (text) =>
     "import {appendFileSync} from 'node:fs'; appendFileSync(" +
     JSON.stringify(join(parent, 'runs')) +
     ', ' +
     text +
     ');\n';
-  git('init', '-q', '-b', 'main');
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }));
   writeFileSync(join(root, 'value.mjs'), 'export default 0;');
   writeFileSync(join(root, 'unrelated.test.mjs'), log("'other'"));
   save();
@@ -121,7 +133,6 @@ test('REG-1 npm runs the whole suite once and only the changed test for both pro
       'assert.equal(value, 1);',
   );
   save();
-  const config = { anyActor: [], checks: [{ name: 'unit', files: ['**'], run: ['npm test'] }] };
   const changed = ['value.mjs', 'value.test.mjs'];
   const checks = runChecks(config, changed, root, { kind: 'lead' });
   assert.equal(checks.failure, null, checks.failure?.output);
@@ -163,6 +174,127 @@ test('REG-1 npm runs the whole suite once and only the changed test for both pro
   changed.push('package.json');
   assert.deepEqual(prove(), []);
   assert.equal(readFileSync(join(parent, 'runs'), 'utf8').match(/other/g)?.length, 3);
+});
+
+function vitestProject(t, script = 'vitest run') {
+  const { parent, root, save, config } = npmProject(t, script);
+  const put = (file, text) => writeFileSync(join(root, file), text);
+  const log = join(parent, 'runs');
+  // Let npm forward the arguments to a local runner. Record the files it actually
+  // executes so the test can detect extra work without relying on timing.
+  mkdirSync(join(root, 'node_modules/.bin'), { recursive: true });
+  put('.gitignore', 'node_modules/\n');
+  writeFileSync(
+    join(root, 'node_modules/.bin/vitest'),
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const { resolve } = require('node:path');
+const args = process.argv.slice(2);
+const files = args.filter(f => f.startsWith('./'));
+if (!files.length) files.push(...fs.readdirSync('test').sort().map(f => './test/' + f));
+const ran = [];
+for (const file of files) {
+  ran.push(file);
+  try {
+    require(resolve(file));
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+    if (args.includes('--bail=1')) break;
+  }
+}
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([args, ran]) + '\\n');
+`,
+    { mode: 0o755 },
+  );
+  if (process.platform === 'win32') put('node_modules/.bin/vitest.cmd', '@node "%~dp0vitest" %*');
+  mkdirSync(join(root, 'test'));
+  mkdirSync(join(root, 'e2e'));
+  put('value.cjs', 'module.exports = 0;');
+  put('e2e/helper.cjs', "module.exports = require('../value.cjs');");
+  put('test/unrelated.test.cjs', '');
+  save();
+  const from = headOf(root);
+  put('value.cjs', 'module.exports = 1;');
+  // The assertion fails only if both the changed helper and the code go back.
+  put('e2e/helper.cjs', 'module.exports = 1;');
+  put('test/a.test.cjs', "require('node:assert/strict').equal(require('../e2e/helper.cjs'), 1);");
+  put('test/b.spec.cjs', "require('node:assert/strict').equal(require('../value.cjs'), 1);");
+  save();
+  const changed = ['value.cjs', 'e2e/helper.cjs', 'test/a.test.cjs', 'test/b.spec.cjs'];
+  const prove = () =>
+    proveFix({ root, from, base: 'main', changed, config, fix: { what: 'value' } });
+  const runs = () => readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+  return { root, config, changed, put, save, prove, runs };
+}
+
+test('REG-1 Vitest stops after the first failure only when comparing against old code', (t) => {
+  const { root, config, changed, prove, runs } = vitestProject(t);
+  const { failure } = runChecks(config, changed, root, { kind: 'lead' });
+  assert.equal(failure, null, failure?.output);
+  assert.deepEqual(prove(), []);
+  const files = ['./test/a.test.cjs', './test/b.spec.cjs'];
+  assert.deepEqual(runs(), [
+    [['run'], [...files, './test/unrelated.test.cjs']],
+    [['run', ...files], files],
+    [['run', '--bail=1', ...files], [files[0]]],
+  ]);
+  assert.deepEqual(config.checks[0].run, ['npm test']);
+});
+
+test('REG-1 Vitest still needs a failing assertion on old code', (t) => {
+  const { put, save, prove } = vitestProject(t);
+  put('test/b.spec.cjs', '');
+  for (const [failure, reason] of [
+    ['process.exitCode = 1;', /without showing an assertion/],
+    ["throw Error('startup failed');", /without showing an assertion/],
+    ["require('./absent.cjs');", /only because they call what the fix adds/],
+    ["require('../value.cjs').missing();", /only because they call what the fix adds/],
+  ]) {
+    put('test/a.test.cjs', "if (!require('../value.cjs')) " + failure);
+    save();
+    assert.match(prove().join(' '), reason, failure);
+  }
+});
+
+test('REG-1 Vitest can still prove the fix after setting aside an unreachable test', (t) => {
+  const { put, save, prove, runs } = vitestProject(t);
+  put('test/a.test.cjs', "if (!require('../value.cjs')) require('addedHelper');");
+  save();
+  assert.deepEqual(prove(), []);
+  assert.deepEqual(
+    runs().map(([args]) => args),
+    [
+      ['run', './test/a.test.cjs', './test/b.spec.cjs'],
+      ['run', '--bail=1', './test/a.test.cjs', './test/b.spec.cjs'],
+      ['run', '--bail=1', './test/b.spec.cjs'],
+    ],
+  );
+});
+
+test('REG-1 a Vitest timeout after an assertion still leaves the proof unfinished', (t) => {
+  const { config, put, save, prove } = vitestProject(t);
+  config.checks[0].timeoutSeconds = 2;
+  put(
+    'test/a.test.cjs',
+    "if (!require('../value.cjs')) { setTimeout(() => {}, 5000); require('node:assert').fail(); }",
+  );
+  save();
+  const problems = prove();
+  assert.equal(problems.unrun, true);
+  assert.match(problems.join(' '), /could not finish without the fix/);
+});
+
+test('REG-1 leaves custom Vitest scripts alone on both sides of the proof', (t) => {
+  const { prove, runs } = vitestProject(t, 'vitest run --coverage');
+  assert.deepEqual(prove(), []);
+  assert.deepEqual(
+    runs().map(([args]) => args),
+    [
+      ['run', '--coverage'],
+      ['run', '--coverage'],
+    ],
+  );
 });
 
 test('a timed-out suite cannot keep working behind the next check', async (t) => {
