@@ -7,12 +7,12 @@
 import { statePath } from './record.mjs';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
 /** A claim this old is taken to be left over from an agent nobody saw stop. */
 export const LANE_CLAIM_STALE_MS = 12 * 3600_000;
 
-const dirOf = (root) => join(projectWorktrees(root)[0] ?? root, statePath(root, 'lanes'));
+const dirOf = (root) => join(mainWorktree(root), statePath(root, 'lanes'));
 const fileOf = (root, lane) => join(dirOf(root), `${lane.replace(/[^\w.-]/g, '_')}.json`);
 
 /** A session's id as people read it: its first 8 characters. */

@@ -81,6 +81,7 @@ export const FLAGS = [
   '--unattended',
   '--detached',
   '--visit',
+  '--clean',
 ];
 
 /**

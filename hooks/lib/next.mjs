@@ -45,6 +45,7 @@ import {
   streamOfStory,
 } from './streams.mjs';
 import { reconcileAll } from './events.mjs';
+import { readHealth, strainWords } from './health.mjs';
 import { readCache, teamOf } from './team.mjs';
 import { driftHoldWords, driftHolds, driftUnchecked, storyOfBranch } from './teamfacts.mjs';
 
@@ -203,6 +204,10 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   // STRM-3: the merge queue's head, for another stream's lead to merge when it has nothing of its own.
   let idleMerge = null;
   let epics = [];
+  // HLTH-6: the computer's strain in words, or null, for the band and the prompt's note.
+  const strain = strainWords(readHealth());
+  // HLTH-6: the stories that could start now but wait for the computer to ease.
+  let heldForStrain = [];
   const result = (step, why, extra = {}) =>
     idleMerge && ['wait', 'done'].includes(step)
       ? result(
@@ -222,6 +227,7 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
           deferred,
           queuePaused,
           ...(epics.length ? { epics } : {}),
+          health: strain,
           ...extra,
         };
   const isRepo = git(root, 'rev-parse', '--is-inside-work-tree') === 'true';
@@ -715,6 +721,14 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
   });
   for (const list of [fixes, ready])
     list.splice(0, list.length, ...list.filter((id) => sched.pick.includes(id)));
+  // HLTH-6: under strain no new lane starts; the lanes running and the lead's own work carry on.
+  if (strain && fixes.length + ready.length) {
+    heldForStrain = [...fixes, ...ready];
+    fixes.length = ready.length = 0;
+    attention.push(
+      `${heldForStrain.join(', ')} ${heldForStrain.length === 1 ? 'waits' : 'wait'} for the computer: it's under strain (${strain}). code-kit health shows what's using it.`,
+    );
+  }
   for (const a of sched.ahead)
     attention.push(
       `${a.id} is ahead of its slice (${a.slice}): its lane has nothing ready in the open slice.`,
@@ -809,6 +823,11 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
           '; ',
         )}${forCore.length > 3 ? '; …' : ''}. Decide each: promote it with a platform story, or keep it in its module with why.`,
       { args: forCore.map((c) => c.id).join(' ') },
+    );
+  if (heldForStrain.length)
+    return result(
+      'wait',
+      `${heldForStrain.join(', ')} can start, but this computer is under strain (${strain}); code-kit starts no new lane until it eases. code-kit health shows what's using it.`,
     );
   // ONB-6: with nothing in flight, the setup is brought up to date before the next story.
   // STRM-3: another stream's lead brings the setup up to date, from the main checkout; this one waits.

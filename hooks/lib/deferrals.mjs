@@ -6,10 +6,9 @@
 import { statePath } from './record.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
-const deferredFile = (root) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'deferred.json'));
+const deferredFile = (root) => join(mainWorktree(root), statePath(root, 'deferred.json'));
 
 /** Every hold recorded, past ones included: [{ story, reason, until, at, session? }]. */
 function readAll(root) {

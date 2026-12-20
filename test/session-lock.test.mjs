@@ -72,7 +72,8 @@ test('SESS-2 and SESS-5 resolve paths before the election, including nested star
     writeFileSync(log, '');
     run();
     const calls = readFileSync(log, 'utf8').trim().split('\n');
-    assert.ok(calls.includes('outside list'), name);
+    // The main checkout comes from --git-common-dir; a full worktree list is the slow path.
+    assert.ok(calls.includes('outside common'), name);
     assert.deepEqual(
       calls.filter((line) => line.startsWith('locked ')),
       [],
@@ -98,7 +99,7 @@ test('SESS-2 and SESS-5 resolve paths before the election, including nested star
   // takeTask -> setTask -> startSession all run in one election.
   assert.equal(
     count('take', () => kit(tree, 'task', 'take', 'former', '--session', 'second')),
-    1,
+    0,
   );
   const list = () =>
     Object.fromEntries(JSON.parse(kit(root, 'sessions', '--json')).map((s) => [s.id, s]));

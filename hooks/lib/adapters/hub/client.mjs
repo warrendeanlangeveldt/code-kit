@@ -48,6 +48,9 @@ const OPS = [
 const SIGN_IN = 'code-kit team provider signin';
 const DOWN_AFTER_MS = 60_000;
 const PRESENCE_MS = 30_000;
+// A daemon with no session process to watch (a tool code-kit can't find the process of) ends once the
+// hub has been out of reach this long: nothing else would end it, and the next session starts another.
+const UNWATCHED_DOWN_MS = 2 * 60 * 60_000;
 const EVENTS_KEPT = 500;
 
 // --- where things are kept ---------------------------------------------------------------------
@@ -59,8 +62,10 @@ const readJson = (file, fallback = null) => {
     return fallback;
   }
 };
-const writeJson = (file, value, mode) => {
-  mkdirSync(dirname(file), { recursive: true });
+// The daemon passes create false: its project's folders exist when it starts, and a write after the
+// project is taken away must fail rather than make them again.
+const writeJson = (file, value, mode, create = true) => {
+  if (create) mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', mode ? { mode } : undefined);
   renameSync(tmp, file);
@@ -245,14 +250,14 @@ function named(state, root) {
   };
 }
 
-function markDown(root) {
+function markDown(root, create = true) {
   const file = join(stateDir(root), 'hub-down.json');
   const d = readJson(file, {});
-  writeJson(file, { since: d.since ?? Date.now(), tried: Date.now() });
+  writeJson(file, { since: d.since ?? Date.now(), tried: Date.now() }, undefined, create);
 }
-function markUp(root) {
+function markUp(root, create = true) {
   const file = join(stateDir(root), 'hub-down.json');
-  if (existsSync(file)) writeJson(file, {});
+  if (existsSync(file)) writeJson(file, {}, undefined, create);
 }
 
 /**
@@ -630,14 +635,17 @@ async function daemon({ root, session, watch }) {
   const streamFile = streamFileOf(root, session);
   const eventsFile = join(dir, 'team-events.jsonl');
   writeJson(join(dir, `hub-daemon-${session}.json`), { pid: process.pid, started: Date.now() });
+  // From here on nothing it writes makes a folder: a project taken away stays away.
+  const keep = (file, value) => writeJson(file, value, undefined, false);
   let lastId = readJson(streamFile, {}).lastId ?? 0;
   let refreshing = null;
+  let downSince = null;
   const refresh = () => {
     refreshing ??= (async () => {
       await new Promise((r) => setTimeout(r, 300));
       try {
         const { status, json } = await hub('POST', `/v1/repos/${repo}/state`, {});
-        if (status === 200 && json.hub) writeJson(join(dir, 'team.json'), json);
+        if (status === 200 && json.hub) keep(join(dir, 'team.json'), json);
       } catch {
         // the stream's reconnect reports the hub down
       }
@@ -660,7 +668,11 @@ async function daemon({ root, session, watch }) {
     }
   };
   const tick = setInterval(() => {
-    if (watch && !alive(watch)) stop();
+    // Its session ended, its project was taken away, or, watching nothing, it can't reach the hub.
+    const orphaned = watch
+      ? !alive(watch)
+      : downSince !== null && Date.now() - downSince > UNWATCHED_DOWN_MS;
+    if (orphaned || !existsSync(root)) stop();
     else presence();
   }, PRESENCE_MS);
   let stopping = false;
@@ -690,7 +702,8 @@ async function daemon({ root, session, watch }) {
         },
       });
       if (res.status === 401 || res.status === 403 || res.status === 404) {
-        writeJson(streamFile, {
+        downSince ??= Date.now();
+        keep(streamFile, {
           lastId,
           connected: false,
           why: (await res.json().catch(() => ({}))).why,
@@ -699,9 +712,10 @@ async function daemon({ root, session, watch }) {
         continue;
       }
       if (!res.ok || !res.body) throw new Error(`hub answered ${res.status}`);
-      markUp(root);
-      writeJson(streamFile, { lastId, connected: true, at: Date.now() });
+      markUp(root, false);
+      keep(streamFile, { lastId, connected: true, at: Date.now() });
       backoff = 1000;
+      downSince = null;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -719,16 +733,28 @@ async function daemon({ root, session, watch }) {
           if (event.id) lastId = event.id;
           // Each event, a line code-kit's mod reads; and the state on disk, for code-kit's hooks.
           appendFileSync(eventsFile, JSON.stringify(event) + '\n');
-          writeJson(streamFile, { lastId, connected: true, at: Date.now() });
+          keep(streamFile, { lastId, connected: true, at: Date.now() });
           refresh();
         }
       }
     } catch {
-      markDown(root);
-      writeJson(streamFile, { lastId, connected: false, at: Date.now() });
+      downSince ??= Date.now();
+      // Writing now would make the folders of a project taken away again.
+      if (stopping || !existsSync(root)) return stop();
+      try {
+        markDown(root, false);
+        keep(streamFile, { lastId, connected: false, at: Date.now() });
+      } catch {
+        // its project went in the moment since it looked
+        if (!existsSync(root)) return stop();
+      }
     }
     trim(eventsFile);
-    await new Promise((r) => setTimeout(r, backoff));
+    // Waits out the backoff a second at a time, so a project taken away meanwhile ends it at once.
+    for (const until = Date.now() + backoff; Date.now() < until;) {
+      if (stopping || !existsSync(root)) return stop();
+      await new Promise((r) => setTimeout(r, Math.min(1000, until - Date.now())));
+    }
     backoff = Math.min(backoff * 2, 30_000);
   }
 }

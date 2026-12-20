@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { citedIds, specCheckRows } from './plan.mjs';
 import { globsOverlap } from './teamfacts.mjs';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { checkPhase } from './productconfig.mjs';
 
 const jsonLines = (file) => {
@@ -62,8 +62,7 @@ export function readAgent(root, agent) {
 }
 
 /** The approval log's entries, oldest first (the main checkout's: what's merged). Read once per read. */
-export const approvalLog = (root) =>
-  jsonLines(join(projectWorktrees(root)[0] ?? root, record(root).approvalLog));
+export const approvalLog = (root) => jsonLines(join(mainWorktree(root), record(root).approvalLog));
 
 const said = (e) => ({ words: e.reason ?? '', at: e.grantedAt ?? e.at });
 
@@ -113,7 +112,7 @@ export function reviewerFact(root) {
 
 /** READ-9: every review's screenshot record, oldest first, paths as recorded. */
 export function evidenceFacts(root) {
-  const file = join(projectWorktrees(root)[0] ?? root, statePath(root, 'reviews.jsonl'));
+  const file = join(mainWorktree(root), statePath(root, 'reviews.jsonl'));
   return jsonLines(file)
     .filter((r) => r.verdict === 'evidence')
     .map((r) => ({
@@ -133,7 +132,7 @@ export function evidenceFacts(root) {
 export function specCheckFact(root, story) {
   if (!story.branch) return null;
   const rel = specCheckFile(root, story.branch);
-  const file = join(projectWorktrees(root)[0] ?? root, rel);
+  const file = join(mainWorktree(root), rel);
   if (!existsSync(file)) return null;
   const rows = specCheckRows(readFileSync(file, 'utf8')).map(
     ({ requirement, status, where, note }) => ({ requirement, status, where, note }),

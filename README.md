@@ -666,6 +666,17 @@ Spec 29. A build that nobody costs ends up on each provider's production default
 - **Over the budget is the person's.** A commit that takes an environment past its budget, or further past it, is refused until the person approves `cost` (the lead can't, under vibe either); the log records the totals it allowed. A lane takes it to the lead, and the lead to the person with the options that fit and the cost of the one that doesn't.
 - **Existing projects.** `next` names a project with infrastructure and no budget, and init's next run asks for one; the lead then costs what's built.
 
+## The computer's health
+
+Spec 39. Every lane brings its own load: a browser for its end-to-end tests, a dev server, a test run, and the agent's own MCP servers and tools. With several projects and a dozen sessions open on one computer, that adds up until the prompt hooks run out of time and the computer swaps. code-kit watches for it and doesn't add to it.
+
+- **Strain, in plain words.** The computer is under strain when its load is 1.5 a core or more over both the last minute and the last five, when memory pressure is at warning or critical (macOS, or Linux's pressure stall information), or when swap grew 512 MB or more within 10 minutes. Swap in use on its own isn't strain: macOS keeps what it swapped out. The thresholds are the same for every project on the computer, so there's nothing to configure.
+- **No new lane under strain.** While it lasts, `code-kit next` dispatches nothing, sent back or ready, and waits, naming the stories that could start, the strain and `code-kit health`. The lanes already running finish, and the lead's own work carries on. The band shows the strain, and each prompt in the project's sessions is told in one line, so an agent keeps what it starts small.
+- **Where it goes.** `code-kit health` gives the load against the computer's cores, memory and its pressure, and swap, then every process grouped: Claude and Codex sessions, their helpers (each session's MCP servers and tools), browsers, code-kit, and everything else, each with its count, CPU and memory. `--json` adds the five busiest processes.
+- **What's left over.** It names code-kit's own leftovers (a hub link whose project, code or session is gone, and code-kit's temporary folders a day old or more), which `code-kit health --clean` ends and removes, and, apart from them, what something else left running: an interpreter whose starter has ended, running a day or more. code-kit never ends those: they're named for you to judge.
+
+Reading it is cheap enough for every prompt: the load costs nothing, and swap and memory pressure are sampled at most once a minute, into one file every project on the computer shares. Existing projects pick this up with the update; nothing to re-run. When one computer can't carry the work, a project can move to a cloud machine (below).
+
 ## A project on a cloud machine
 
 Spec 32. Several projects building at once load one computer with what their agents run: test suites, browser tests, simulations, and the merge queue's checks of every merged tree. A project can move all of that onto a cloud machine of your own. The lead's session, its lane agents, their worktrees, the checks and the merge queue run there as they do on a computer, on your own Claude subscription, and the work reaches GitHub from there. Your computer only connects to it.
@@ -788,6 +799,7 @@ code-kit ci check [--json]                                     # a step that run
 code-kit ci usage [--days N] [--json]                          # the project's GitHub Actions runs and minutes, by workflow and trigger
 code-kit release <version>                                     # cut release/<version> from the base and push it: the project's full CI runs there once
 code-kit cost [--json]                                         # each environment's estimated running cost against its budget, the register's problems and the prices to recheck
+code-kit health [--json] [--clean]                             # the computer's load, memory pressure and swap, whether it's under strain, where it goes, and leftovers; --clean ends code-kit's own
 code-kit cloud [--json]                                        # where the project's work is: on this computer, or on its cloud machine, with the machine's sign-ins, what's open on it, its awake hours and what isn't on the remote yet
 code-kit cloud up                                              # make the project's machine ready (yours, on the platform the config names) and move the work there; asks before installing or signing in to anything; names the address of its terminal in a browser
 code-kit cloud signin | cloud console                          # join your terminal to Claude Code's sign-in on the machine, or to a shell there

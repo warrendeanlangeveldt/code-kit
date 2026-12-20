@@ -2,6 +2,8 @@
 // UserPromptSubmit (docs/specs/23-the-team.md, SESS-2; docs/specs/31-streams-and-platform.md, STRM-2):
 // the person typing `/code-kit:lead [stream]` is their own choice of lead, so it's recorded as the prompt
 // arrives. The agent can't run `sessions lead` itself (guard-bash refuses it); the skill only confirms.
+// HLTH-6 (docs/specs/39-the-computers-health.md): every prompt in a code-kit project is told, in one line,
+// when the computer is under strain.
 import { hookAct, answer } from './lib/hook.mjs';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +12,7 @@ import { toolOf } from './lib/adapters/agents.mjs';
 import { fileURLToPath } from 'node:url';
 import { notePrompt } from './lib/cloud.mjs';
 import { loadConfig } from './lib/config.mjs';
+import { readHealth, strainWords } from './lib/health.mjs';
 import { leadStep, startCycle } from './lib/lead-engine.mjs';
 import { leadBrief, leadText } from './lib/lead.mjs';
 import { LAYOUTS, record } from './lib/record.mjs';
@@ -87,6 +90,10 @@ if (shared) {
   if (me?.cycle) rememberLead(project, session, { cycle: null }, null, me.cycle.token);
   if (continuing && !asked) resumeLead(project, session, facts);
 }
+const strain = strainWords(readHealth());
+const strained = strain
+  ? `code-kit: this computer is under strain (${strain}), so code-kit starts no new lane until it eases. Keep what you start small, and end what you started and no longer need; \`code-kit health\` shows what's using it.`
+  : '';
 let note = '';
 let ready = false;
 if (asked) {
@@ -140,4 +147,4 @@ if (shared && (!asked || ready)) {
     note = leadText(leadBrief(project, session));
   }
 }
-if (note) answer('context', note);
+if (strained || note) answer('context', [strained, note].filter(Boolean).join('\n'));

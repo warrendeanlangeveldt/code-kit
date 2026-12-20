@@ -7,10 +7,9 @@ import { decisionOwners, decisionScope } from './sessions.mjs';
 import { statePath } from './record.mjs';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 
-const fileOf = (root) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'questions.jsonl'));
+const fileOf = (root) => join(mainWorktree(root), statePath(root, 'questions.jsonl'));
 
 function records(root) {
   try {

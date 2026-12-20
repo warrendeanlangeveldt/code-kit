@@ -214,6 +214,7 @@ export function buildState(loop, { atWork = 0, leadBusy = false } = {}) {
 const URGENCY = [
   'notice',
   'limited',
+  'health',
   'held',
   'question',
   'waiting',
@@ -247,6 +248,7 @@ const NOTES = new Set([
 const NEED_WORD = {
   notice: 'failed',
   limited: 'usage limit',
+  health: 'computer strained',
   held: 'held call',
   question: 'question',
   waiting: 'the lead waits',

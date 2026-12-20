@@ -8,15 +8,14 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { markdownFiles, readStories, storyBranch } from './plan.mjs';
 import { sendBacks } from './reviews.mjs';
-import { projectWorktrees } from './rules.mjs';
+import { mainWorktree } from './rules.mjs';
 import { agentFileModel, storyModel } from './schedule.mjs';
 import { securityRequirementIds } from './security.mjs';
 
 /** The plan's lanes for the lead's own stories and its designs, which no lane agent builds. */
 const LEAD_LANES = ['lead', 'design'];
 
-const dispatchesFile = (root) =>
-  join(projectWorktrees(root)[0] ?? root, statePath(root, 'dispatches.jsonl'));
+const dispatchesFile = (root) => join(mainWorktree(root), statePath(root, 'dispatches.jsonl'));
 
 const readText = (path) => {
   try {

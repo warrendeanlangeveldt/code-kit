@@ -1,4 +1,4 @@
-// Exercise the same supervisor as verify, including the result it returns to runChecks.
+// Exercise reap.mjs as verify runs it, including the result it returns to runChecks.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
