@@ -238,9 +238,11 @@ process.env.PATH = `${signedOut}:${process.env.PATH}`;
 try {
   const { prove } = await import('./contracts.mjs');
   prove('record', 'phase-one');
-  execFileSync(process.execPath, ['--test', join(here, 'report-migration.test.mjs')], {
-    stdio: 'inherit',
-  });
+  execFileSync(
+    process.execPath,
+    ['--test', join(here, 'report-migration.test.mjs'), join(here, 'session-lock.test.mjs')],
+    { stdio: 'inherit' },
+  );
   await import('./phase-two.mjs');
   await import('./check-process.mjs');
   prove('product', 'product');

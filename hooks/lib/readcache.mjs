@@ -4,8 +4,9 @@
 // then lists them sees the new one.
 let memory = null;
 
-/** Runs `fn` with a memory for `remembered`, and drops it afterwards. */
-export function withReadMemory(fn) {
+/** Runs `fn` with a fresh memory unless a nested helper asks to reuse the enclosing read. */
+export function withReadMemory(fn, { reuse = false } = {}) {
+  if (reuse && memory) return fn();
   const outer = memory;
   memory = new Map();
   try {

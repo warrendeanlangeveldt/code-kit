@@ -6,6 +6,7 @@
 // `CLAUDE_CODE_SESSION_ID` in every command an agent runs. Kept in the main checkout, one file per session,
 // so every session and worktree on the machine reads the same: this is the local provider of SESS-1.
 import { withSessionLock } from './session-lock.mjs';
+import { withReadMemory } from './readcache.mjs';
 import { randomUUID } from 'node:crypto';
 import { LAYOUTS, record, statePath } from './record.mjs';
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -173,7 +174,10 @@ export const leadSessions = (root, now = Date.now()) =>
 export const mainCheckoutLead = (root, now = Date.now()) => leadSessions(root, now)[0] ?? null;
 
 const shared = (root) => record(root) === LAYOUTS.new;
-const locked = (root, fn) => (shared(root) ? withSessionLock(dirOf(root), fn) : fn());
+// Resolve Git paths before taking the election. Nested changes (e.g. starting a session
+// while taking a task) reuse those paths, but still read the session files under the lock.
+const locked = (root, fn) =>
+  withReadMemory(() => (shared(root) ? withSessionLock(dirOf(root), fn) : fn()), { reuse: true });
 
 // A change of tool is an ordinary session election. The session files remain the
 // source of truth. Only project work follows the role, never a worker's private task.
