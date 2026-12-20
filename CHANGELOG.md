@@ -2,6 +2,15 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
+## 1.0.0-rc.4 (unreleased)
+
+- **code-kit starts no new lane while the computer is under strain** (from 0.48.0). Strain is a load of 1.5 a core over both the last minute and the last five, memory pressure at warning or critical, or swap up 512 MB within 10 minutes. While it lasts, `next` and the lead's brief wait instead of dispatching, and say which stories could start and why they don't; the lanes already running and the lead's own work carry on. The band shows it, and each prompt in a project session, Claude's or Codex's, is told in one line.
+- **`code-kit health` shows what's using the computer, and `--clean` ends code-kit's own leftovers** (from 0.48.0). It gives the load against the cores, memory and its pressure, and swap, groups every process with its CPU and memory, and names what's left running. `--clean` ends a hub link whose project, code or session is gone and removes code-kit's temporary folders a day old or more; what something else left is only named.
+- **Prompt hooks no longer time out in projects with many worktrees** (from 0.47.1). The hooks find the main checkout with one Git call instead of listing every worktree.
+- **Nothing a project command starts keeps running after it** (from 0.47.1). Checks, installs, `regression.prepare`, `preview.build` and post-edit checks run in a process group of their own, ended when the command finishes, runs out of time, or whatever ran it goes away. The command's leftovers get a second to stop before they're killed, and a check's output ends where the check did, without their shutdown messages.
+- **The hub's background link ends with its project, and never remakes its folder** (from 0.47.1 and 0.48.0).
+- **Managed Codex runs check the CLI they will use.** `code-kit run --tool codex` can run from a checkout without a global install: before claiming the lane, and again in the lane's checkout, it checks that the CLI it links for the worker is readable and executable and that `node` is on the PATH, and says what to add if not. `code-kit verify --help` shows its usage without running any checks.
+
 ## 1.0.0-rc.3 (2026-12-18)
 
 - `code-kit migrate` now carries each lane worktree's own old `.claude/state/` (its reports, spec checks and screenshots) into the shared record. Before, those files were left behind, and once the old ignore rule went, the lane audit refused every command in those lanes. A file the record lacks moves in, an identical copy is removed, and anything else is kept in `.code-kit/state/before-migration/lane-<lane>/`, so nothing is lost or replaced.
