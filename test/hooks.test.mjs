@@ -12133,6 +12133,22 @@ else process.exit(1);
     const gCli = (...args) =>
       spawnSync(process.execPath, [kitCli, ...args], { cwd: g.dir, encoding: 'utf8' });
     const gVerify = () => gCli('verify', '--base', 'main');
+    const kept = keptCheckoutOf(g.dir, 'code-kit-fix-');
+    cleanups.push(kept, `${kept}.installs.json`, `${kept}.installs.count`, `${kept}.lock`);
+    const expectCleanProof = (when) => {
+      // Check before another verify can clean up the previous comparison.
+      const status = g.git('-C', kept, 'status', '--porcelain');
+      expect(
+        `REG-1 ${when} leaves the fix checkout clean, unlocked and installed`,
+        truth(
+          status === '' &&
+            !existsSync(`${kept}.lock`) &&
+            existsSync(join(kept, 'node_modules/installed.cjs')),
+          status || kept,
+        ),
+        0,
+      );
+    };
     const gBash = (command, agent) =>
       spawnSync('node', [join(hooks, 'guard-bash.mjs')], {
         input: JSON.stringify({ cwd: g.dir, tool_input: { command }, ...as(agent) }),
@@ -12145,6 +12161,8 @@ else process.exit(1);
     const twoCases = `import { test } from 'node:test';\nimport assert from 'node:assert';\nimport { free } from './booking.mjs';\ntest('lists slots', () => { assert.equal(free([]).length, 0); assert.ok(true); });\ntest('keeps order', () => { assert.deepEqual(free([]), []); });\n`;
     gPut('design/approved-screens.json', JSON.stringify({ screens: [] }));
     gPut('docs/spec/plan.md', plan('two people could book the same slot'));
+    appendFileSync(join(g.dir, '.gitignore'), 'node_modules/\n');
+    gPut('node_modules/installed.cjs', 'module.exports = 1;\n');
     // The bug: taken slots are offered as free.
     gPut('apps/office/booking.mjs', 'export const free = (slots) => slots;\n');
     gPut('apps/office/old.test.mjs', twoCases);
@@ -12152,8 +12170,9 @@ else process.exit(1);
 
     // REG-1: a fix whose test fails without it, on an assertion.
     g.git('checkout', '-q', '-b', 'web/st-1');
+    gPut('apps/office/booking.mjs', "export { free } from './available.mjs';\n");
     gPut(
-      'apps/office/booking.mjs',
+      'apps/office/available.mjs',
       'export const free = (slots) => slots.filter((s) => !s.taken);\n',
     );
     gPut(
@@ -12167,6 +12186,7 @@ else process.exit(1);
       truth(res.status === 0 && !said(res).includes('Fixes and their tests'), said(res)),
       0,
     );
+    expectCleanProof('a successful proof');
     // A fix check whose tool isn't installed in the fresh checkout couldn't run: that's no finding
     // against the fix, so the merge queue keeps the branch in its place rather than send it back.
     gConfig({
@@ -12214,6 +12234,7 @@ else process.exit(1);
       ),
       0,
     );
+    expectCleanProof('a rejected proof that deliberately breaks a test');
 
     // REG-1: a test the check's runner leaves out passes everywhere, having never run.
     g.git('checkout', '-q', 'main');
@@ -12251,6 +12272,9 @@ else process.exit(1);
       `import { test } from 'node:test';\nimport assert from 'node:assert';\nimport { cancel } from './booking.mjs';\ntest('a cancelled slot is free', () => { assert.equal(cancel({ taken: true }).taken, false); });\n`,
     );
     gCommit('fix cancel');
+    gConfig({
+      regression: { prepare: 'echo prepared >> docs/spec/plan.md && echo ok > build.log' },
+    });
     res = gVerify();
     expect(
       'REG-1 a test failing without the fix only because it calls what the fix adds proves nothing',
@@ -12260,6 +12284,13 @@ else process.exit(1);
       ),
       0,
     );
+    const remaining = g.git('-C', kept, 'status', '--porcelain');
+    expect(
+      'REG-1 cleanup leaves unrelated tracked and untracked preparation output visible',
+      truth(remaining === ' M docs/spec/plan.md\n?? build.log\n', remaining),
+      0,
+    );
+    gConfig();
 
     // REG-1: a test that calls what the fix adds stops a run that halts at its first failure; set
     // aside, a test through the existing code shows the bug.
@@ -12293,6 +12324,7 @@ else process.exit(1);
       truth(!said(res).includes('only because they call what the fix adds'), said(res)),
       0,
     );
+    expectCleanProof('setting a test aside');
     gConfig();
     g.git('checkout', '-q', '--', '.');
 
@@ -12459,6 +12491,7 @@ else process.exit(1);
       ),
       0,
     );
+    expectCleanProof('removing an added test helper');
     gConfig();
     g.git('checkout', '-q', '--', '.');
 

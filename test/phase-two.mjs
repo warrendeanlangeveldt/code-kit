@@ -14,6 +14,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { patchFiles, preview } from '../hooks/lib/adapters/codex-patch.mjs';
+import { readEvents } from '../hooks/lib/events.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = join(here, '../bin/code-kit.mjs');
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'Codex-kit-events-')));
@@ -131,6 +132,24 @@ try {
   git('commit', '-qm', 'Setup');
   event('SessionStart', { model: 'test', source: 'startup' });
   event('UserPromptSubmit', { prompt: 'Read the guide.' });
+  for (const [tool_name, tool_input] of [
+    ['request_user_input', { questions: [{ question: 'Which file?' }] }],
+    ['request_user_input_async', { questions: [{ title: 'Which file?' }] }],
+    ['send_message_to_user_async', { message: 'The guide is ready.' }],
+    ['list_agent_models', {}],
+  ]) {
+    const call = { tool_name, tool_input, tool_use_id: tool_name };
+    event('PreToolUse', call);
+    event('PostToolUse', call);
+    assert.deepEqual(
+      readEvents(root)
+        .filter((e) => e.act === tool_name && e.tool === 'codex' && e.actor === 'lead')
+        .map((e) => e.phase),
+      ['start', 'end'],
+      tool_name,
+    );
+  }
+  console.log('ok   ADPT-1 Codex lead questions, messages and model catalogue reach both hooks');
   // The exact config activated by init survives subsequent tool audits until commit.
   const live = '.code-kit/config.json';
   const initial = read(live);
@@ -157,6 +176,12 @@ try {
   event('PostToolUse', '{');
   assert.match(read('.code-kit/state/events/lead.jsonl'), /unreadable/);
   event('PreToolUse', { tool_name: 'unsafe_edit', tool_input: {} }, 2);
+  for (const tool_name of ['unsafe_edit_async', 'send_message_to_user', 'list_agent_models_v2'])
+    assert.match(event('PreToolUse', { tool_name, tool_input: {} }, 2), /Unsupported tool/);
+  assert.match(
+    event('PreToolUse', { tool_name: 'write_stdin', tool_input: { chars: 'pwd' } }, 2),
+    /Interactive input is unavailable/,
+  );
   for (const command of [
     'git push --force',
     'code-kit hook codex SessionStart',

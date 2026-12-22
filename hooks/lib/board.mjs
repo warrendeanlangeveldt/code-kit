@@ -158,8 +158,13 @@ export function boardText(view, width = 96) {
   );
   for (const text of next.attention ?? []) lines.push('  ' + text);
   lines.push('', 'Needs you  ' + needs.length);
-  for (const n of needs)
-    lines.push('  ' + [n.id, n.member, n.subject, n.text, ...n.options].filter(Boolean).join('  '));
+  for (const n of needs) {
+    const options = n.options.map((o) => {
+      if (typeof o === 'string') return o;
+      return o.effect ? `${o.label} (${o.effect})` : o.label;
+    });
+    lines.push('  ' + [n.id, n.member, n.subject, n.text, ...options].filter(Boolean).join('  '));
+  }
   if (needs.length) lines.push('  See code-kit decisions --json in the responsible session.');
   lines.push('', 'Lanes');
   for (const lane of lanes)

@@ -313,7 +313,7 @@ export const onlyUnreachable = (output) =>
 // REG-1 runs in a separate checkout from the full integration check. Only
 // forward paths to a known, unchanged npm script that takes file arguments.
 // Leave custom commands, workspaces and ambiguous shell arguments alone.
-function proofChecks(root, from, checks, tests) {
+function proofChecks(root, from, checks, tests, withoutFix) {
   const suite = (c) => !c.each && c.run.length === 1 && c.run[0] === 'npm test';
   if (!checks.some(suite)) return checks;
   const manifest = showAt(root, 'HEAD', 'package.json');
@@ -327,15 +327,22 @@ function proofChecks(root, from, checks, tests) {
   const scripts = pkg?.scripts;
   if (!scripts || pkg.workspaces || scripts.pretest || scripts.posttest) return checks;
   const node = scripts.test === 'node --test';
-  if (!node && scripts.test !== 'vitest run') return checks;
+  const vitest = scripts.test === 'vitest run';
+  if (!node && !vitest) return checks;
   const named = node ? /\.test\.[cm]?js$/ : /\.(?:test|spec)\.[cm]?[jt]sx?$/;
   if (!tests.every((f) => named.test(f) && /^[\w.-]+(?:\/[\w.-]+)*$/.test(f))) return checks;
+  const maxLength = 8000;
   return checks.map((c) => {
     if (!suite(c)) return c;
     const files = tests.filter((f) => matchesAny(f, c.files) && !matchesAny(f, c.exclude));
     if (!files.length) return c;
-    const command = 'npm test -- ' + files.map((f) => './' + f).join(' ');
-    return command.length <= 8000 ? { ...c, run: [command] } : c;
+    const paths = files.map((f) => './' + f).join(' ');
+    const command = 'npm test -- ' + paths;
+    if (command.length > maxLength) return c;
+    // Let Vitest finish after one failure on old code. Keep the file selection
+    // even when the extra flag would put the command over the limit.
+    const early = withoutFix && vitest ? 'npm test -- --bail=1 ' + paths : command;
+    return { ...c, run: [early.length <= maxLength ? early : command] };
   });
 }
 
@@ -395,7 +402,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
     ];
   const strict = { ...config, checks: covering.map((c) => ({ ...c, ifMissing: 'fail' })) };
   const checkTests = (files, withoutFix = false) => {
-    const checks = proofChecks(root, from, strict.checks, files);
+    const checks = proofChecks(root, from, strict.checks, files, withoutFix);
     // All covering checks must pass with the fix. The old implementation can
     // have a different type signature. Only a test failure proves the bug.
     if (withoutFix) {
@@ -411,6 +418,14 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
   };
   const actor = { kind: 'lead', label: 'lead' };
   const unrun = (text) => Object.assign([text], { unrun: true });
+  // Record only the paths the proof edits, including any tests it breaks or sets aside.
+  const restore = [];
+  const edit = (files, change) => {
+    for (const f of files) {
+      change(f);
+      restore.push(f);
+    }
+  };
   const { dir, remove } = freshCheckout(root, 'HEAD', { prefix: 'code-kit-fix-', installsFrom });
   try {
     const prepare = config.regression?.prepare;
@@ -429,12 +444,12 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
           `The fix's tests couldn't run: the fresh checkout's ${installs.differ.join(', ')} differ from the installs copied in, and \`${installs.command}\` ${installs.failed.missing ? "isn't installed here" : 'failed'} there${installs.failed.output ? `:\n${installs.failed.output}` : '.'}`,
         );
     }
-    const undo = () => {
-      for (const f of revert) {
+    const drop = (f) => rmSync(join(dir, f), { force: true });
+    const undo = () =>
+      edit(revert, (f) => {
         if (showAt(root, from, f) !== null) git(dir, 'checkout', from, '--', literalPath(f));
-        else rmSync(join(dir, f), { force: true });
-      }
-    };
+        else drop(f);
+      });
     if (focused) {
       const check = covering[0];
       // The runner attests to a single selected assertion and the changed test that ran.
@@ -498,7 +513,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
         showAt(root, from, f) === null,
     );
     if (!without && added.length) {
-      for (const f of added) rmSync(join(dir, f), { force: true });
+      edit(added, drop);
       const { failure: unloaded } = runChecks(comparison, tests, dir, actor);
       if (unloaded)
         return [
@@ -508,7 +523,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
     if (!without) {
       // A check can pass without running a test at all (its runner's config leaves the file out). Broken
       // on purpose, a test it runs fails: one that still passes was never run, so it shows nothing.
-      for (const f of tests) writeFileSync(join(dir, f), UNPARSEABLE);
+      edit(tests, (f) => writeFileSync(join(dir, f), UNPARSEABLE));
       const { failure: broken } = runChecks(comparison, tests, dir, actor);
       if (!broken)
         return [
@@ -530,7 +545,7 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
       });
       const rest = tests.filter((f) => !aside.includes(f));
       if (aside.length && rest.length) {
-        for (const f of aside) rmSync(join(dir, f), { force: true });
+        edit(aside, drop);
         const { failure: again } = runChecks(checkTests(rest, true), rest, dir, actor);
         if (again?.timedOut || again?.missing)
           return unrun(what + '. The remaining tests could not finish. ' + again.title);
@@ -555,6 +570,6 @@ export function proveFix({ root, from, base, changed, config, fix, installsFrom 
       ];
     return [];
   } finally {
-    remove();
+    remove({ restore });
   }
 }

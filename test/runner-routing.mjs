@@ -50,6 +50,8 @@ const adapter = pathToFileURL(join(here, '../hooks/lib/adapters/codex.mjs')).hre
 writeFileSync(
   join(bin, 'codex'),
   `#!${process.execPath}
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { chmodSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
@@ -95,6 +97,22 @@ else if (argv[0] === 'app-server') {
   });
 } else if (argv[0] === 'exec') {
   const link = readlinkSync(join(process.env.PATH.split(delimiter)[0], 'code-kit'));
+  // Exercise the real hooks while this process owns the lane. No host tool runs.
+  const hook = (hook_event_name, tool_name, status = 0) => {
+    const result = spawnSync('code-kit', ['hook', 'codex', hook_event_name], {
+      input: JSON.stringify({
+        cwd: process.cwd(), session_id: 'worker', hook_event_name, tool_name, tool_input: {},
+      }),
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, status, (tool_name ?? hook_event_name) + ': ' + result.stderr);
+    return result.stderr;
+  };
+  hook('SessionStart');
+  for (const name of ['request_user_input', 'request_user_input_async', 'send_message_to_user_async'])
+    assert.match(hook('PreToolUse', name, 2), /assigned lane tools/);
+  hook('PreToolUse', 'list_agent_models');
+  hook('PostToolUse', 'list_agent_models');
   writeFileSync(
     process.env.FAKE_CODEX_LOG,
     JSON.stringify({ argv, stdin: readFileSync(0, 'utf8'), cwd: process.cwd(), link }),
@@ -278,6 +296,7 @@ try {
   );
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stderr, /Lane process stopped \(1\)/);
+  assert.ok(existsSync(log), run.stderr);
   const worker = JSON.parse(readFileSync(log, 'utf8'));
   assert.equal(worker.link, cli);
   assert.deepEqual(worker.argv, routed);

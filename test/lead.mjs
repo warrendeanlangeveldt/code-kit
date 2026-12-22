@@ -152,7 +152,17 @@ try {
     }) + '\n',
   );
 
-  const ask = ['ask', 'Keep the old title?', '--story', 'ST-1', '--blocks'];
+  const ask = [
+    'ask',
+    'Keep the old title?',
+    '--story',
+    'ST-1',
+    '--blocks',
+    '--option',
+    'Approve: Use it on all screens',
+    '--option',
+    'Hold',
+  ];
   assert.match(kit(A, ...ask), /Q-1/);
   recordRequest(
     root,
@@ -213,8 +223,16 @@ try {
   assert.equal(board.queuePaused.reason, 'Review first');
   assert.equal(board.queue[0].branch, 'web/st-1');
   assert.ok(board.lanes.some((l) => l.name === 'web' && l.active && l.story === 'ST-1'));
-  assert.ok(board.needs.some((d) => d.id === 'Q-1'));
-  assert.match(kit(B, 'board'), /Needs you[\s\S]*Keep the old title/);
+  assert.deepEqual(board.needs.find((d) => d.id === 'Q-1')?.options, [
+    { label: 'Approve', effect: 'Use it on all screens' },
+    { label: 'Hold', effect: null },
+  ]);
+  const screen = kit(B, 'board');
+  assert.doesNotMatch(screen, /\[object Object\]/);
+  assert.match(
+    screen,
+    /Needs you[\s\S]*Keep the old title\?  Approve \(Use it on all screens\)  Hold$/m,
+  );
   proof.pass(
     'board',
     'BOARD-1 BOARD-2 shared live board includes the paused queue, claims and decisions',
