@@ -1,7 +1,7 @@
 // All hooks enter through one adapter and check the record before any side effect.
 import { codeKitCalls, commandsOf } from './shell.mjs';
 import { loadConfig } from './config.mjs';
-import { seeSession } from './sessions.mjs';
+import { seeSession, terminalHere } from './sessions.mjs';
 import { appendEvent } from './events.mjs';
 import { maintain, recordStatus } from './record.mjs';
 import { capabilities, projectOf } from './adapters/claude.mjs';
@@ -108,6 +108,7 @@ export function start({ first = null, event = 'before', hint } = {}) {
       working: !!input.managed,
       leadStream: input.leadStream,
       checkout: input.cwd,
+      terminal: terminalHere(),
     }));
   } catch {
     /* read-only checkout */

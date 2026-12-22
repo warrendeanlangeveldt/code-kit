@@ -376,10 +376,16 @@ try {
     ],
     ['message', 'Review the remaining file.'],
   );
+  // An app launching Codex names its terminal; Codex's hooks inherit it and code-kit records it (CONT-6).
   const lead = spawn(
     'codex',
     ['exec', '--sandbox', 'workspace-write', '--cd', cwd, 'code-kit lead'],
-    { cwd, env, timeout: 60000, stdio: ['ignore', 'ignore', 'pipe'] },
+    {
+      cwd,
+      env: { ...env, CODE_KIT_TERMINAL: 'studio-terminal-1' },
+      timeout: 60000,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    },
   );
   let diagnostic = '';
   lead.stderr.on('data', (b) => (diagnostic += b));
@@ -402,6 +408,7 @@ try {
   );
   const current = sessions(cwd).find((s) => s.handover?.from === 'previous');
   assert.equal(current.tool, 'codex');
+  assert.equal(current.terminal, 'studio-terminal-1');
   assert.equal(current.progress.text, 'Resume from the preserved file');
   assert.equal(readSession(cwd, 'previous').role, 'working');
   makeLead(cwd, 'previous');

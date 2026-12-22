@@ -408,6 +408,43 @@ try {
   assert.deepEqual(snapshots, [true, false]);
   assert.equal(audit(), log);
   proof.pass('watch', 'BOARD-2 scoped decisions, shared lanes and watch read live changes');
+
+  // An app names the terminal it launched a tool in (CODE_KIT_TERMINAL); the tool's hooks inherit it.
+  const inTerminal = (id, kind, terminal, data = {}) => {
+    const [args, payload] = invocation(id, kind, data);
+    const r = spawnSync(process.execPath, args, {
+      cwd: root,
+      env: terminal === undefined ? me(id) : { ...me(id), CODE_KIT_TERMINAL: terminal },
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+  };
+  const T = 'codex-terminal';
+  inTerminal(T, 'SessionStart', 'studio-6f1c2a');
+  assert.equal(readSession(root, T).terminal, 'studio-6f1c2a');
+  assert.equal(readSession(root, T).tool, 'codex');
+  // Hooks without it leave the launch's terminal; a later act in another named terminal moves it at once.
+  inTerminal(T, 'UserPromptSubmit', undefined, { prompt: 'Explain the plan' });
+  assert.equal(readSession(root, T).terminal, 'studio-6f1c2a');
+  inTerminal(T, 'UserPromptSubmit', 'studio-9b2e', { prompt: 'Explain the plan' });
+  assert.equal(readSession(root, T).terminal, 'studio-9b2e');
+  const listed = JSON.parse(kit(null, 'sessions', '--json')).find((s) => s.id === T);
+  assert.equal(listed.terminal, 'studio-9b2e');
+  assert.equal(listed.tool, 'codex');
+  const read = JSON.parse(kit(null, 'read', '--json')).sessions;
+  assert.deepEqual(
+    [read.find((s) => s.id === T)?.tool, read.find((s) => s.id === T)?.terminal],
+    ['codex', 'studio-9b2e'],
+  );
+  assert.equal(read.find((s) => s.id === A)?.tool, 'claude');
+  // A value that isn't id-shaped names no terminal; a new launch without one keeps none.
+  event(T, 'SessionEnd');
+  inTerminal(T, 'SessionStart', '../etc; rm');
+  assert.equal(readSession(root, T).terminal, null);
+  inTerminal('claude-t', 'SessionStart', 'studio-claude');
+  assert.equal(readSession(root, 'claude-t').terminal, 'studio-claude');
+  proof.pass('terminal', 'CONT-6 a session records the app terminal it was launched in');
   proof.finish();
 } finally {
   rmSync(root, { recursive: true, force: true });

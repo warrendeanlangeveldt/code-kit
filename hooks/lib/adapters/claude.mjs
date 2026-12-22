@@ -287,6 +287,7 @@ export function launch(cwd, { model } = {}) {
     'CLAUDE_PLUGIN_ROOT',
     'CODEX_THREAD_ID',
     'CLAUDECODE',
+    'CODE_KIT_TERMINAL',
   ])
     delete env[key];
   const hooks = Object.fromEntries(

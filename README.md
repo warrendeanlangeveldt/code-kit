@@ -27,7 +27,7 @@ It has two parts. The core is the rules and their checks: who may write where, l
 
 Use Git, Node 22 or later and either Claude Code or Codex. For this release candidate, use the same reviewed checkout for the CLI and any Claude Code plugin you install. An unpinned marketplace install follows the default branch. Check the version before relying on a registry install.
 
-**Trying 1.0.0-rc.3 from a checkout.** In the Code-Kit checkout, confirm `package.json` says `1.0.0-rc.3`. Run `npm pack`, then `npm install --global ./warren-dean-code-kit-1.0.0-rc.3.tgz`. Keep `code-kit` on your PATH. Run the remaining commands in the project you want to work on.
+**Trying 1.0.0-rc.4 from a checkout.** In the Code-Kit checkout, confirm `package.json` says `1.0.0-rc.4`. Run `npm pack`, then `npm install --global ./warren-dean-code-kit-1.0.0-rc.4.tgz`. Keep `code-kit` on your PATH. Run the remaining commands in the project you want to work on.
 
 **Codex.** Ask Codex to read `code-kit skill next --tool codex` and follow the returned instructions. In a new project, review the proposed configuration before activation. In an existing Code-Kit project, see [Moving an existing project](#moving-an-existing-project). After setup, review the generated project hooks in `/hooks` and the installed skills under `.agents/skills/`.
 
@@ -328,6 +328,8 @@ The next lead receives the latest checkpoint, the previous turn's short excerpt 
 Both tools are instructed to record the goal and next action at the start of work and at milestones. A lead can run `code-kit lead checkpoint --story ST-12 -- "Layout verified. Check keyboard navigation next."` Use at most 300 characters and omit secrets. The local record keeps a masked excerpt of the last assistant reply, without copying either chat history. If work stopped before an intention was recorded, the next lead can recover files and actions but may need the missing instruction.
 
 This works across linked worktrees of one checkout. It does not synchronise separate clones, sign into another provider or launch a model when quota runs out.
+
+An app that launches Claude Code or Codex for you, such as code-kit Studio, sets `CODE_KIT_TERMINAL` to the id of the terminal it opened. Each session records it as `terminal`, and `code-kit read --json` and `code-kit sessions --json` give it with the session's `tool`, so the app can find the thread Codex chose for itself and resume it with `codex resume <id>` (CONT-6). Lanes never inherit it.
 
 ### Following the plan
 
@@ -808,7 +810,7 @@ code-kit cloud stop                                            # end the lead's 
 code-kit cloud down [--discard]                                # bring the project home and remove the machine; refuses while work there isn't on the remote (--discard is yours alone)
 code-kit cloud workflow [--write] [--platform <key>]            # the workflow a repository commits so its machine is made, started, stopped and removed with nobody at a computer (CLOUD-15); it runs up, open, stop and down with --unattended, and passes who asked to up as --provider <name>=<address> (CLOUD-16)
 code-kit decisions [--json] [--all]                          # what waits on you in this session, and a count in each other one; --all lists every session's
-code-kit read --json [--stream <name>]                       # one read of the project for a tool beside your sessions: next step, personal decisions and delegated leadRequests from all sessions, sessions with their turn (working, idle or ended), specs, stories, lanes, designs, reviews (spec 34), and previews: each register screen's entries and each lane building screens in its worktree (spec 35)
+code-kit read --json [--stream <name>]                       # one read of the project for a tool beside your sessions: next step, personal decisions and delegated leadRequests from all sessions, sessions with their turn (working, idle or ended), tool and app terminal (CONT-6), specs, stories, lanes, designs, reviews (spec 34), and previews: each register screen's entries and each lane building screens in its worktree (spec 35)
 code-kit who                                                 # which session this is, whether it leads the project, and its task
 code-kit sessions [--json]                                   # the sessions working the project, which one leads, and each one's task
 code-kit sessions lead [stream]                              # make this session the lead, or its stream's lead (the person's own act: /code-kit:lead runs it as they send it)

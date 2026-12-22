@@ -12,7 +12,14 @@ import { elsewhere, elsewhereWords } from './lib/cloud.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { releaseSession } from './lib/laneclaims.mjs';
 
-import { readSession, endSession, noteTurn, startSession, turnOf } from './lib/sessions.mjs';
+import {
+  readSession,
+  endSession,
+  noteTurn,
+  startSession,
+  terminalHere,
+  turnOf,
+} from './lib/sessions.mjs';
 import { hasStreams } from './lib/streams.mjs';
 
 const input = hookAct('session-' + process.argv[2] + '');
@@ -34,6 +41,7 @@ if (config && session && process.argv[2] === 'start') {
     leadStream: input.leadStream,
     checkout: input.cwd,
     migrationTold: !!input.migration,
+    terminal: terminalHere(),
   });
   if (input.source !== 'compact')
     for (const note of capabilityNotes(input.capabilities, member.role)) answer('notice', note);

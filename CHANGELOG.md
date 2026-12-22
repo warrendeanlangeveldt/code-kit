@@ -2,8 +2,9 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
-## 1.0.0-rc.4 (unreleased)
+## 1.0.0-rc.4 (2026-12-22)
 
+- **A session started in an app's terminal names that terminal in its record** (CONT-6). When `CODE_KIT_TERMINAL` is set, the session record keeps it as `terminal`, and `code-kit read --json` now gives each session's `tool` and `terminal`. An app such as Studio uses it to find the session Claude Code or Codex chose, so it can resume a Codex thread or hand the lead over. Lanes never inherit it.
 - **code-kit starts no new lane while the computer is under strain** (from 0.48.0). Strain is a load of 1.5 a core over both the last minute and the last five, memory pressure at warning or critical, or swap up 512 MB within 10 minutes. While it lasts, `next` and the lead's brief wait instead of dispatching, and say which stories could start and why they don't; the lanes already running and the lead's own work carry on. The band shows it, and each prompt in a project session, Claude's or Codex's, is told in one line.
 - **`code-kit health` shows what's using the computer, and `--clean` ends code-kit's own leftovers** (from 0.48.0). It gives the load against the cores, memory and its pressure, and swap, groups every process with its CPU and memory, and names what's left running. `--clean` ends a hub link whose project, code or session is gone and removes code-kit's temporary folders a day old or more; what something else left is only named.
 - **Prompt hooks no longer time out in projects with many worktrees** (from 0.47.1). The hooks find the main checkout with one Git call instead of listing every worktree.

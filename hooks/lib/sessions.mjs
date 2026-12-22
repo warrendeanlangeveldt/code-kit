@@ -272,6 +272,17 @@ export function rememberLead(root, id, fields, expected = null, expectedCycle = 
 }
 
 /**
+ * The terminal an app started this session in, when it named one: `CODE_KIT_TERMINAL`, which an app such as
+ * code-kit Studio sets on the tool it launches, and every hook the tool runs inherits. It lets the app tie a
+ * session whose id the tool chooses itself (Codex's thread) to its own terminal. Only an id-shaped value
+ * counts; anything else is no terminal.
+ */
+export function terminalHere(env = process.env) {
+  const value = env.CODE_KIT_TERMINAL;
+  return typeof value === 'string' && /^[A-Za-z0-9][\w.-]{0,127}$/.test(value) ? value : null;
+}
+
+/**
  * SESS-2: a session starting (or resumed). It's the lead when no other live session is; otherwise a
  * working session. A resumed session keeps the role it had, unless it was the lead and another session
  * has led since. `model` is the model it runs on, when Claude Code says (SessionStart's `model`); the
@@ -291,6 +302,7 @@ function startSessionLocked(
     working = false,
     leadStream = null,
     checkout = null,
+    terminal = null,
   } = {},
 ) {
   const at = new Date(now).toISOString();
@@ -325,6 +337,8 @@ function startSessionLocked(
       model: model ?? had?.model ?? null,
       codeKit: KIT_VERSION,
       editing: had?.editing ?? null,
+      // Each launch names its own terminal, or none: a resume outside the app keeps no earlier one.
+      terminal,
     },
     now,
     had?.role === 'lead',
@@ -345,7 +359,10 @@ function seeSessionLocked(root, id, now = Date.now(), facts = () => ({})) {
   // A lead that went quiet past SESSION_LIVE_MS, while another session took its stream's lead, works now.
   const lead = had.role === 'lead' ? ownLead(root, now, had.stream ?? null) : null;
   const demoted = lead && lead.id !== id;
-  if (!demoted && now - Date.parse(had.seen) < SEEN_EVERY_MS) return had;
+  // A terminal named now that the record doesn't have yet is written at once, so the app can tie it.
+  const named = terminalHere();
+  const retied = named !== null && had.terminal !== named;
+  if (!demoted && !retied && now - Date.parse(had.seen) < SEEN_EVERY_MS) return had;
   const { model, tool } = facts();
   return write(root, {
     ...had,
@@ -353,6 +370,7 @@ function seeSessionLocked(root, id, now = Date.now(), facts = () => ({})) {
     ...(demoted ? { role: 'working', leadSince: null } : {}),
     ...(model ? { model } : {}),
     ...(tool ? { tool } : {}),
+    ...(retied ? { terminal: named } : {}),
   });
 }
 

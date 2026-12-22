@@ -131,6 +131,7 @@ export function launch(cwd, { model } = {}) {
   delete env.CLAUDE_PROJECT_DIR;
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.CODEX_THREAD_ID;
+  delete env.CODE_KIT_TERMINAL;
   return {
     env,
     command: 'codex',
