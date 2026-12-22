@@ -56,6 +56,16 @@ When a session ends or its 15-minute liveness window expires, the next eligible 
 
 Use the existing offline wire test to check a trusted project with the installed Codex CLI. Verify that the first outgoing request actually includes the previous lead's checkpoint, that the command uses the same thread as the hooks and that the returning lead reads the new checkpoint and last reply.
 
+### CONT-6 Name the app terminal a session runs in
+
+An app that launches a tool for the person, such as code-kit Studio, sets `CODE_KIT_TERMINAL` to the id of the terminal it started. The tool's hooks inherit it, and the session's record keeps it as `terminal`, so an app can tie a session whose id the tool chooses itself (Codex's thread) to its own terminal, then resume or hand over that session by its real id.
+
+**Acceptance**
+
+- A session started with an id-shaped `CODE_KIT_TERMINAL` records it; `code-kit sessions --json` includes it with the session's `tool`.
+- A later act from another named terminal records the new one at once. A new launch without one, or with a value that isn't id-shaped, records none.
+- Lane processes never inherit the launching session's terminal. The installed Codex CLI passes it to its hooks (CONT-5's run).
+
 ### ENGINE-1 Select one action from the shared plan
 
 `code-kit lead step --json` reads the current lead and runs the same scheduler, in-flight filtering and step selection used by the Claude mod. Return the step, explanation, prompt when available and whether the autonomy setting allows action. Read the selected worker tool separately from the lead's tool.

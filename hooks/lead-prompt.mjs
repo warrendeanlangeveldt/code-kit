@@ -23,6 +23,7 @@ import {
   rememberLead,
   resumeLead,
   seeSession,
+  terminalHere,
 } from './lib/sessions.mjs';
 import { hasStreams } from './lib/streams.mjs';
 
@@ -84,7 +85,12 @@ const continuing = /^(?:continue|resume|keep going|ok continue)[.!]?$/i.test(
   String(input.prompt).trim(),
 );
 if (shared) {
-  const facts = { tool: input.tool, model: input.model, checkout: input.cwd };
+  const facts = {
+    tool: input.tool,
+    model: input.model,
+    checkout: input.cwd,
+    terminal: terminalHere(),
+  };
   const me = seeSession(project, session, Date.now(), () => facts);
   if (me?.managed) process.exit(0);
   if (me?.cycle) rememberLead(project, session, { cycle: null }, null, me.cycle.token);

@@ -2292,6 +2292,9 @@ function readCommand(forBoard = false) {
         started: x.started ?? null,
         // READ-5: `{ state: working | idle | ended, since }` from the session's own hooks, or null before they've noted it.
         turn: turnOf(root, x.id),
+        // CONT-6: the tool it runs in, and the app terminal it was launched in, so an app resumes it in that tool.
+        tool: x.tool ?? 'claude',
+        terminal: x.terminal ?? null,
       })),
       specs: specs ? readSpecs(root, specs, plan) : [],
       requirements: status.requirements,

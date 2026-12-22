@@ -79,7 +79,7 @@
     "owner": "lead",
     "status": "proposed",
     "outcome": "Continue the same work when a different session takes the lead.",
-    "requirements": ["CONT-1", "CONT-2", "CONT-3", "CONT-4", "ENGINE-2"],
+    "requirements": ["CONT-1", "CONT-2", "CONT-3", "CONT-4", "CONT-6", "ENGINE-2"],
     "through": ["lead.advance"],
     "files": ["test/lead.mjs", "docs/specs/42-*.md"],
     "scenarios": [
@@ -102,6 +102,11 @@
         "id": "budget",
         "expect": "A handover brief too slow for the prompt hook is replaced by a note, delivered once, and an automatic loop starts when the turn ends.",
         "proof": ["lead.budget"]
+      },
+      {
+        "id": "terminal",
+        "expect": "A session started in an app terminal names it, so the app finds the session Claude Code or Codex chose, while lanes never inherit it.",
+        "proof": ["lead.terminal"]
       }
     ]
   },
