@@ -1,5 +1,6 @@
-// The computer's health (docs/specs/39-the-computers-health.md, HLTH-1 to HLTH-6): its load, memory
-// pressure and swap, whether it's under strain, where the load comes from, and code-kit's own leftovers.
+// The computer's health (docs/specs/39-the-computers-health.md, HLTH-1 to HLTH-7): its load, memory
+// pressure and swap, the app holding the most memory and how full macOS's memory compressor is, whether
+// it's under strain, where the load comes from, and code-kit's own leftovers.
 // Every lane brings its own browsers, dev servers and test runs, so code-kit starts no new lane while the
 // computer is under strain, and says why. Reading is cheap enough for every prompt: the load is free, and
 // swap and memory pressure are sampled at most once a minute, into one file every project shares.
@@ -24,6 +25,12 @@ export const STRAIN = {
   // swap that grew this much within `swapWindowMs`: the computer is short of memory now, not before
   swapGrowth: 512 * MIB,
   swapWindowMs: 10 * 60_000,
+  // HLTH-7: one app holding this share of the memory: the next thing it or anything else asks for
+  // goes to swap, and a second one like it makes the computer stop answering
+  appShare: 0.5,
+  // HLTH-7: macOS's memory compressor this full of the segments it may use: at 100% the kernel spends
+  // every core compressing, and the computer stops answering until the watchdog restarts it
+  compressorShare: 0.8,
 };
 const SAMPLE_MS = 60_000;
 const HISTORY_MS = 15 * 60_000;
@@ -51,16 +58,73 @@ function run(cmd, args, timeout = 2000) {
 }
 
 const PRESSURE = { 1: 'normal', 2: 'warn', 4: 'critical' };
-/** Swap { total, used } in bytes, and memory pressure, from the operating system; null where it can't say. */
+
+// HLTH-7: the virtual machine Docker Desktop, the iOS Simulator's devices and VM apps run in
+const NAMED = {
+  'com.apple.Virtualization.VirtualMachine': 'a virtual machine (Docker or a VM app)',
+};
+/**
+ * HLTH-7, pure: the app a process belongs to, from its program's path (ps's `comm`, which may hold
+ * spaces): the iOS Simulator, the outermost `.app`, or the program.
+ */
+export function appName(command) {
+  const path = String(command).trim();
+  if (/\/CoreSimulator\//.test(path)) return 'the iOS Simulator';
+  const name = path.match(/\/([^/]+)\.app(?:\/|$)/)?.[1] ?? path.split('/').pop();
+  return NAMED[name] ?? name;
+}
+
+/**
+ * HLTH-7, pure: the app holding the most memory, { name, memory (bytes), count }, its processes added
+ * up (each Blender window, each browser tab is a process of its own); null when there are none.
+ */
+export function biggestApp(processes) {
+  const apps = new Map();
+  for (const p of processes) {
+    if (!p.pid || !p.memory) continue;
+    const name = appName(p.command);
+    const a = apps.get(name) ?? { name, memory: 0, count: 0 };
+    a.memory += p.memory;
+    a.count++;
+    apps.set(name, a);
+  }
+  return [...apps.values()].sort((a, b) => b.memory - a.memory)[0] ?? null;
+}
+
+/** HLTH-7: each process's resident memory and program, cheaply enough for a prompt's sample. */
+function memoryByProcess() {
+  if (platform() === 'win32') return [];
+  const out = run('ps', ['-axo', 'pid=,rss=,comm='], 5000);
+  if (!out) return [];
+  return out
+    .split('\n')
+    .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
+    .filter(Boolean)
+    .map((m) => ({ pid: Number(m[1]), memory: Number(m[2]) * 1024, command: m[3] }));
+}
+
+/**
+ * Swap { total, used } in bytes, memory pressure, how full macOS's memory compressor is (0 to 1) and the
+ * app holding the most memory, from the operating system; null where it can't say.
+ */
 export function sampleSystem() {
+  const top = biggestApp(memoryByProcess());
   if (platform() === 'darwin') {
     const swap = (run('sysctl', ['-n', 'vm.swapusage']) ?? '').match(
       /total = ([\d.]+)M\s+used = ([\d.]+)M/,
     );
     const level = Number(run('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']));
+    const [segments, limit] = (
+      run('sysctl', ['-n', 'vm.compressor.segment.total', 'vm.compressor.segment.limit']) ?? ''
+    )
+      .trim()
+      .split(/\s+/)
+      .map(Number);
     return {
       swap: swap ? { total: Number(swap[1]) * MIB, used: Number(swap[2]) * MIB } : null,
       pressure: PRESSURE[level] ?? null,
+      compressor: limit > 0 && Number.isFinite(segments) ? segments / limit : null,
+      top,
     };
   }
   if (platform() === 'linux') {
@@ -87,16 +151,28 @@ export function sampleSystem() {
           : avg('some') >= 20
             ? 'warn'
             : 'normal',
+      compressor: null,
+      top,
     };
   }
-  return { swap: null, pressure: null };
+  return { swap: null, pressure: null, compressor: null, top };
 }
 
 /**
- * HLTH-2, pure: whether the computer is under strain, and each reason in words. `samples` are the
- * swap readings, oldest first, { at, swapUsed }.
+ * HLTH-2 and HLTH-7, pure: whether the computer is under strain, and each reason in words. `samples` are
+ * the swap readings, oldest first, { at, swapUsed }; `top` the app holding the most memory, `compressor`
+ * how full macOS's memory compressor is.
  */
-export function strainOf({ cores, load, pressure, samples = [], now = Date.now() }) {
+export function strainOf({
+  cores,
+  load,
+  pressure,
+  memory = null,
+  top = null,
+  compressor = null,
+  samples = [],
+  now = Date.now(),
+}) {
   const reasons = [];
   const limit = STRAIN.loadPerCore * cores;
   if (load[0] >= limit && load[1] >= limit)
@@ -112,6 +188,16 @@ export function strainOf({ cores, load, pressure, samples = [], now = Date.now()
     reasons.push({
       kind: 'swap',
       text: `swap up ${gb(growth)} in ${Math.round((recent.at(-1).at - recent[0].at) / 60_000)} minutes`,
+    });
+  if (top && memory?.total > 0 && top.memory >= STRAIN.appShare * memory.total)
+    reasons.push({
+      kind: 'app',
+      text: `${top.name} holds ${gb(top.memory)} of ${gb(memory.total)} memory`,
+    });
+  if (compressor != null && compressor >= STRAIN.compressorShare)
+    reasons.push({
+      kind: 'compressor',
+      text: `memory compressor ${Math.round(compressor * 100)}% full`,
     });
   return { strained: reasons.length > 0, reasons, swapGrowth: growth };
 }
@@ -141,6 +227,8 @@ export function readHealth({ now = Date.now(), file = healthFile(), sample = sam
       memory: r.memory ?? { total: 16 * 1024 ** 3, free: 8 * 1024 ** 3 },
       swap: r.swap ?? null,
       pressure: r.pressure ?? 'normal',
+      compressor: r.compressor ?? null,
+      top: r.top ?? null,
     };
     const samples = (r.samples ?? []).map((s) => ({ ...s, at: now - (s.ago ?? 0) }));
     return { at: now, ...reading, ...strainOf({ ...reading, samples, now }) };
@@ -157,6 +245,8 @@ export function readHealth({ now = Date.now(), file = healthFile(), sample = sam
       swapUsed: s.swap?.used ?? null,
       swapTotal: s.swap?.total ?? null,
       pressure: s.pressure,
+      compressor: s.compressor ?? null,
+      top: s.top ?? null,
     };
     samples = [...samples.filter((x) => x.at < now), last];
     try {
@@ -173,6 +263,8 @@ export function readHealth({ now = Date.now(), file = healthFile(), sample = sam
     memory: { total: totalmem(), free: freemem() },
     swap: last.swapTotal != null ? { total: last.swapTotal, used: last.swapUsed } : null,
     pressure: last.pressure ?? null,
+    compressor: last.compressor ?? null,
+    top: last.top ?? null,
   };
   return { at: now, ...reading, ...strainOf({ ...reading, samples, now }) };
 }

@@ -22,6 +22,8 @@ import {
   leftovers,
   oldTempFolders,
   strainOf,
+  appName,
+  biggestApp,
 } from '../hooks/lib/health.mjs';
 import { loadConfig, validate, withDefaults } from '../hooks/lib/config.mjs';
 import { active } from '../hooks/lib/record.mjs';
@@ -6234,6 +6236,66 @@ test('HLTH-2 strain needs both load averages high, memory pressure, or swap grow
   assert.match(growing.reasons[0].text, /^swap up 0\.6 GB in 8 minutes$/);
   const old = strainOf({ cores: 8, load: [0, 0, 0], samples: [swap(14, 0), swap(0, 600)], now });
   assert.equal(old.strained, false, 'growth older than 10 minutes is not counted');
+});
+
+test('HLTH-7 one app holding half the memory, or the compressor 80% full, is strain', () => {
+  const now = 1_000_000_000;
+  const GB = 1024 ** 3;
+  const memory = { total: 96 * GB, free: 2 * GB };
+  const calm = { cores: 28, load: [0, 0, 0], pressure: 'normal', memory, now };
+  const blender = { name: 'Blender', memory: 52 * GB, count: 2 };
+  const held = strainOf({ ...calm, top: blender });
+  assert.deepEqual(
+    held.reasons.map((r) => r.text),
+    ['Blender holds 52.0 GB of 96.0 GB memory'],
+  );
+  assert.equal(strainOf({ ...calm, top: { ...blender, memory: 40 * GB } }).strained, false);
+  assert.deepEqual(
+    strainOf({ ...calm, compressor: 0.85 }).reasons.map((r) => r.text),
+    ['memory compressor 85% full'],
+  );
+  assert.equal(strainOf({ ...calm, compressor: 0.5 }).strained, false);
+  assert.equal(
+    strainOf({ ...calm, top: blender, memory: null }).strained,
+    false,
+    'no total, no share',
+  );
+});
+
+test('HLTH-7 an app is named by its outermost .app, the Simulator and the virtual machine by name', () => {
+  assert.equal(appName('/Applications/Blender.app/Contents/MacOS/Blender'), 'Blender');
+  assert.equal(
+    appName(
+      '/Applications/Microsoft Teams.app/Contents/Helpers/Microsoft Teams WebView.app/Contents/MacOS/Helper',
+    ),
+    'Microsoft Teams',
+  );
+  assert.equal(
+    appName(
+      '/Library/Developer/CoreSimulator/Volumes/iOS_23F77/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/CoreServices/SpringBoard.app/SpringBoard',
+    ),
+    'the iOS Simulator',
+  );
+  assert.equal(
+    appName(
+      '/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine',
+    ),
+    'a virtual machine (Docker or a VM app)',
+  );
+  assert.equal(appName('/usr/local/bin/node'), 'node');
+  const GB = 1024 ** 3;
+  const p = (pid, command, gbs) => ({ pid, command, memory: gbs * GB });
+  assert.deepEqual(
+    biggestApp([
+      p(1, '/Applications/Blender.app/Contents/MacOS/Blender', 30),
+      p(2, '/Applications/Blender.app/Contents/MacOS/Blender', 30),
+      p(3, '/usr/local/bin/node', 40),
+      p(0, 'kernel_task', 90),
+    ]),
+    { name: 'Blender', memory: 60 * GB, count: 2 },
+    'two windows of one app add up; the kernel is not an app',
+  );
+  assert.equal(biggestApp([]), null);
 });
 
 test('HLTH-3 processes are grouped: sessions, their helpers, code-kit, browsers, the rest', () => {
