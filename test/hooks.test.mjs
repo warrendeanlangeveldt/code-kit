@@ -19190,6 +19190,44 @@ sys.exit(os.WEXITSTATUS(status))
       0,
     );
 
+    // HLTH-7: an app holding half the memory, or the memory compressor filling, is strain on its own,
+    // with the load low and macOS's pressure still normal: what came before the computer stopped answering.
+    const GB = 1024 ** 3;
+    const hogged = join(readings, 'hogged.json');
+    writeFileSync(
+      hogged,
+      JSON.stringify({
+        cores: 28,
+        memory: { total: 96 * GB, free: 1 * GB },
+        top: { name: 'Blender', memory: 60 * GB, count: 2 },
+        compressor: 0.9,
+      }),
+    );
+    const hogHeld = hNext(hogged);
+    expect(
+      'HLTH-7 one app holding half the memory, or the compressor 80% full, holds the next lane',
+      truth(
+        hogHeld.step === 'wait' &&
+          hogHeld.health === 'Blender holds 60.0 GB of 96.0 GB memory, memory compressor 90% full',
+        JSON.stringify(hogHeld),
+      ),
+      0,
+    );
+    const hogReport = spawnSync('node', [kitCli, 'health'], {
+      cwd: h.dir,
+      env: withHealth(hogged),
+      encoding: 'utf8',
+    }).stdout;
+    expect(
+      'HLTH-7 code-kit health names the app holding the most memory and how full the compressor is',
+      truth(
+        hogReport.includes('compressor 90% full') &&
+          hogReport.includes('Holding the most memory: Blender, 60.0 GB in 2 processes.'),
+        hogReport,
+      ),
+      0,
+    );
+
     // HLTH-4, HLTH-5: --clean ends a hub link whose project is gone and removes code-kit's old temporary
     // folders; a process something else left keeps running.
     const fakeKit = mkdtempSync(join(tmpdir(), 'code-kit-fakehub-'));

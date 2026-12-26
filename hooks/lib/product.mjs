@@ -355,3 +355,11 @@ export function impact(
     })),
   };
 }
+
+/** MODEL-4: each story's requirements that no feature contract names, { story, requirements }. */
+export function uncontracted(model, stories) {
+  const named = new Set(model.features.flatMap((f) => f.requirements));
+  return stories
+    .map((s) => ({ story: s.id, requirements: s.requirements.filter((r) => !named.has(r)) }))
+    .filter((g) => g.requirements.length);
+}

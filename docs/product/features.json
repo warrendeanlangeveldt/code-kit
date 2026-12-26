@@ -145,7 +145,7 @@
     "owner": "lead",
     "status": "proposed",
     "outcome": "Discover which behaviour a change must preserve before scheduling it.",
-    "requirements": ["MODEL-1", "MODEL-2", "MODEL-3"],
+    "requirements": ["MODEL-1", "MODEL-2", "MODEL-3", "MODEL-4"],
     "through": ["product.scope@1"],
     "files": ["docs/specs/45-*.md", "test/product.mjs"],
     "scenarios": [
@@ -158,6 +158,11 @@
         "id": "binding",
         "expect": "A missing binding prevents landing even when other checks pass.",
         "proof": ["product.binding"]
+      },
+      {
+        "id": "contract-first",
+        "expect": "Under enforcement a ready story whose requirement no feature names waits for contract design; under preview it is only named.",
+        "proof": ["product.contract-first"]
       }
     ]
   },

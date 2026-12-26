@@ -129,6 +129,54 @@ try {
     );
     assert.deepEqual(json('impact', '--for', 'other.rs').unmapped, ['other.rs']);
   });
+  await repository('contract-first', ({ model, put, save, commit, json, run, story, config }) => {
+    put(
+      'spec/lookup.md',
+      '### LOOKUP-1 Retrieve a value\n### LOOKUP-2 List values\n### LOOKUP-3 Count values\n',
+    );
+    put(
+      'spec/plan.md',
+      '## Lookup\n' +
+        story(1, 'tools') +
+        '### ST-2 Count the keys\n**Lane:** data\n**Requirements:** LOOKUP-3\n**Status:** todo\n\n',
+    );
+    save();
+    commit('Plan a count');
+    const held = json('next');
+    assert.equal(held.step, 'contract-design', JSON.stringify(held));
+    assert.equal(held.args, 'LOOKUP-3');
+    assert.match(held.why, /ST-2 delivers LOOKUP-3, which no feature contract names/);
+    assert.deepEqual(held.then, [{ step: 'dispatch', args: 'ST-1' }]);
+    assert.match(run(['next']), /^Next: \/code-kit:contract-design LOOKUP-3$/m);
+    config.product.mode = 'preview';
+    save();
+    const previewed = json('next');
+    assert.equal(previewed.step, 'dispatch');
+    assert.equal(previewed.args, 'ST-1 ST-2');
+    assert(previewed.attention.some((a) => /contract-design LOOKUP-3/.test(a)));
+    config.product.mode = 'enforce';
+    model[1].requirements = ['LOOKUP-9'];
+    save();
+    const broken = json('next');
+    assert.equal(broken.step, 'contract-design');
+    assert.match(broken.why, /don't load .*LOOKUP-9/);
+    assert.equal(broken.args, 'LOOKUP-1 LOOKUP-3');
+    model[1].requirements = ['LOOKUP-1'];
+    model.push({
+      ...model[2],
+      id: 'count',
+      owner: 'data',
+      requirements: ['LOOKUP-3'],
+      files: ['lib/count.mjs'],
+      scenarios: [{ id: 'total', expect: 'The count matches the keys.', proof: ['count'] }],
+    });
+    save();
+    commit('Contract the count');
+    const contracted = json('next');
+    assert.equal(contracted.step, 'dispatch', JSON.stringify(contracted));
+    assert.equal(contracted.args, 'ST-1 ST-2');
+    assert.doesNotMatch(run(['next']), /no feature contract names/);
+  });
   await repository('landing', (ctx) => {
     const { git, run, json, count } = ctx;
     initJourney(ctx, () => {

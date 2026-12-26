@@ -2580,10 +2580,14 @@ function healthCommand() {
         2,
       ),
     );
-  const { cores, load, memory, swap, pressure } = health;
+  const { cores, load, memory, swap, pressure, compressor, top } = health;
   out(
-    `This computer: load ${load[0].toFixed(1)} on ${cores} cores (${(load[0] / cores).toFixed(1)} a core); memory ${gb(memory.total - memory.free)} of ${gb(memory.total)} in use${pressure ? `, pressure ${pressure}` : ''}${swap ? `; swap ${gb(swap.used)} of ${gb(swap.total)}${health.swapGrowth > 0 ? `, up ${gb(health.swapGrowth)} in the last 10 minutes` : ''}` : ''}.`,
+    `This computer: load ${load[0].toFixed(1)} on ${cores} cores (${(load[0] / cores).toFixed(1)} a core); memory ${gb(memory.total - memory.free)} of ${gb(memory.total)} in use${pressure ? `, pressure ${pressure}` : ''}${compressor != null ? `, compressor ${Math.round(compressor * 100)}% full` : ''}${swap ? `; swap ${gb(swap.used)} of ${gb(swap.total)}${health.swapGrowth > 0 ? `, up ${gb(health.swapGrowth)} in the last 10 minutes` : ''}` : ''}.`,
   );
+  if (top)
+    out(
+      `Holding the most memory: ${top.name}, ${gb(top.memory)} in ${top.count} process${top.count === 1 ? '' : 'es'}.`,
+    );
   out(
     health.strained
       ? `Under strain: ${strainWords(health)}. code-kit starts no new lane until it eases.`

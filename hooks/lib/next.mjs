@@ -5,6 +5,7 @@ import { active, recordRoot, LAYOUTS } from './record.mjs';
 import { epicDecisions } from './epicproof.mjs';
 import { epicScope } from './epics.mjs';
 import { enforcing } from './productconfig.mjs';
+import { productModel, uncontracted } from './product.mjs';
 import { remembered } from './readcache.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -553,6 +554,25 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
     attention.push(
       `${unbuildable.join(', ')} can't be dispatched until the plan's gaps are fixed.`,
     );
+  // MODEL-4: a ready story whose requirements no feature contract names gets its contract first.
+  const contract = contractGaps(
+    root,
+    config,
+    status.stories.filter((s) => [...ready, ...forLead].includes(s.id) && !s.noRequirements),
+  );
+  const contractArgs = [...new Set(contract.gaps.flatMap((g) => g.requirements))].join(' ');
+  const contractStories = contract.gaps.map((g) => g.story);
+  const contractWhy = contract.error
+    ? `The product contracts don't load (${contract.error.replace(/\.$/, '')}), so ${contractStories.join(', ')} can't be traced to a feature: contract-design fixes the records.`
+    : `${contractStories.join(', ')} ${contractStories.length === 1 ? 'delivers' : 'deliver'} ${contractArgs}, which no feature contract names yet: contract-design records the behaviour, its owner and its proof before the code is written.`;
+  const holdForContract = enforcing(config) && contractStories.length > 0;
+  if (holdForContract)
+    for (const list of [ready, forLead])
+      list.splice(0, list.length, ...list.filter((id) => !contractStories.includes(id)));
+  else if (contractStories.length)
+    attention.push(
+      `${contractWhy} Product contracts are in preview, so nothing waits for it; run /code-kit:contract-design ${contractArgs} to record them.`,
+    );
   // ONB-8: code-kit's own instructions to the lead and the lanes, brought up to date before the next step:
   // a newer code-kit's rules reach the agents only through them.
   // CIC-2: what in the project's workflows runs per story, or with no time limit.
@@ -754,6 +774,8 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
     status.stories.filter((s) => modelled.includes(s.id)),
   );
   models = modelled.filter((id) => chosen[id]).map((id) => ({ story: id, ...chosen[id] }));
+  const contractStep = { step: 'contract-design', args: contractArgs };
+  if (review.length && holdForContract) then.push(contractStep);
   if (review.length && forDesign.length) then.push({ step: 'design', args: forDesign.join(' ') });
   const handOverStep = { step: 'design', args: handOver.join(' '), handOver: true };
   if (review.length && handOver.length) then.push(handOverStep);
@@ -764,6 +786,16 @@ export function nextStep(root, base, { stream = null, projectWide = true } = {})
     return result('review', `${review.join(', ')} finished and wait for review.`, {
       args: review.join(' '),
       then,
+    });
+  if (holdForContract)
+    return result('contract-design', contractWhy, {
+      args: contractArgs,
+      then: [
+        ...(forDesign.length ? [{ step: 'design', args: forDesign.join(' ') }] : []),
+        ...(handOver.length ? [handOverStep] : []),
+        ...(toDispatch.length ? [{ step: 'dispatch', args: toDispatch.join(' ') }] : []),
+        ...(forLead.length ? [{ step: 'lead', args: forLead.join(' ') }] : []),
+      ],
     });
   if (forDesign.length)
     return result(
@@ -921,6 +953,25 @@ export function setupGaps(config, stories, files = []) {
       `a security reviewer (${SECURITY_AGENT_FILE}) that checks each change touching sign-in, permissions, personal data, payments, secrets or dependencies as an attacker would`,
     );
   return gaps;
+}
+
+/**
+ * MODEL-4: the ready stories whose requirements no feature contract names, { gaps: [{ story,
+ * requirements }], error }. Only a project with product contracts is asked. A project mapper is a
+ * command of the project's, run here only when the contracts are enforced (the epics run it anyway).
+ * Records that don't load leave every story untraced, with the reason.
+ */
+function contractGaps(root, config, stories) {
+  if (!config.product || !stories.length || (config.product.map && !enforcing(config)))
+    return { gaps: [] };
+  try {
+    return { gaps: uncontracted(productModel(root, config), stories) };
+  } catch (e) {
+    return {
+      error: e.message,
+      gaps: stories.map((s) => ({ story: s.id, requirements: s.requirements })),
+    };
+  }
 }
 
 /** ONB-6: the gaps of a setup whose lanes own screens: the design gate, design stories, a QA lane. */
