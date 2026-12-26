@@ -81,6 +81,7 @@
       "files": ["hooks/lib/product*.mjs", "hooks/lib/epic*.mjs", "test/product.mjs"],
       "proofs": [
         "product.model",
+        "product.contract-first",
         "product.landing",
         "product.recovery",
         "product.interruption",

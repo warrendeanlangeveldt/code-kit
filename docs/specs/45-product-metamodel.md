@@ -64,6 +64,10 @@ Combine planned scope with changed paths, typed links and transitive dependencie
 
 Use preview mode to inspect a mapping without changing existing gates. In enforcement mode the protected base sets policy, scope and approval authority. Record an explicit person decision for changes to approved definitions. Missing criteria, missing bindings and withdrawn approvals cannot be resolved by a green unrelated suite. A removed or changed guarantee still brings its consumers into the review. Bind results to the actual candidate, independently of how many agents have worked on it.
 
+### MODEL-4 Route uncontracted work to contract design
+
+`code-kit next` compares each ready story's requirements with the requirements the feature records name. In enforcement mode a story delivering a requirement no feature names waits, and the next step is `contract-design` with those requirement IDs; stories already under contract are dispatched after it. Records that fail to load hold every ready story with the reason. Preview mode holds nothing and names the stories and requirements in the step's attention. A project mapper runs here only in enforcement mode.
+
 ## Evidence
 
 Run the disposable repositories in `test/product.mjs` through the CLI, including a native model and a project-owned mapping.

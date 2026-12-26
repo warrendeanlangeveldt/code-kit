@@ -17,29 +17,30 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/code-kit.mjs" next --json
 
 It returns `step`, `why`, `args`, `then` (steps that can follow straight after) and `attention` (things the person should know). The order it applies:
 
-| State                                                        | Step                                                      |
-| ------------------------------------------------------------ | --------------------------------------------------------- |
-| This is a working session (another session leads)            | working: the step is the lead's, not this session's       |
-| Invalid config                                               | `check`, then fix the config                              |
-| The project's work is on its cloud machine                   | wait: the work goes on there, not on this computer        |
-| No config, a draft waiting                                   | `init`, to show it for approval                           |
-| No config, a spec still being shaped (brief not `ready`)     | `spec-design`, resuming                                   |
-| No config, a ready spec                                      | `init <docs folder>`                                      |
-| No config, existing code or docs                             | `init`                                                    |
-| Nothing at all                                               | `spec-design`                                             |
-| Config, but no specs, plan or stories                        | `spec-design`                                             |
-| A companion the config wants, not set up yet                 | `setup`: run that tool's init skill (`args`), before code |
-| An older setup missing what init now adds, nothing in flight | `update`: re-run init, before any new story               |
-| code-kit's instructions behind this code-kit                 | `instructions`: bring CLAUDE.md and the agents up to date |
-| A lane waits on a request you decide                         | `decide`: approve it, or answer with an alternative       |
-| Stories finished on their branches                           | `review`, then `dispatch` what's ready                    |
-| Design stories ready (`**Lane:** design`)                    | `design`, then `dispatch` what needs no design            |
-| Ready stories whose screens' designs are only in the tool    | `design` with `handOver: true`: `--hand-over` first       |
-| Stories ready                                                | `dispatch`                                                |
-| The lead's own stories ready (`**Lane:** lead`)              | `lead`: the lead engineer builds them from your brief     |
-| Stories being built, nothing else can start                  | wait                                                      |
-| Ready stories with gaps in the plan, or a dependency cycle   | `spec-design`, to fix the plan                            |
-| Every story done                                             | done: `status`, then `spec-design` for the next milestone |
+| State                                                                                        | Step                                                                   |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| This is a working session (another session leads)                                            | working: the step is the lead's, not this session's                    |
+| Invalid config                                                                               | `check`, then fix the config                                           |
+| The project's work is on its cloud machine                                                   | wait: the work goes on there, not on this computer                     |
+| No config, a draft waiting                                                                   | `init`, to show it for approval                                        |
+| No config, a spec still being shaped (brief not `ready`)                                     | `spec-design`, resuming                                                |
+| No config, a ready spec                                                                      | `init <docs folder>`                                                   |
+| No config, existing code or docs                                                             | `init`                                                                 |
+| Nothing at all                                                                               | `spec-design`                                                          |
+| Config, but no specs, plan or stories                                                        | `spec-design`                                                          |
+| A companion the config wants, not set up yet                                                 | `setup`: run that tool's init skill (`args`), before code              |
+| An older setup missing what init now adds, nothing in flight                                 | `update`: re-run init, before any new story                            |
+| code-kit's instructions behind this code-kit                                                 | `instructions`: bring CLAUDE.md and the agents up to date              |
+| A lane waits on a request you decide                                                         | `decide`: approve it, or answer with an alternative                    |
+| Stories finished on their branches                                                           | `review`, then `dispatch` what's ready                                 |
+| Ready stories delivering requirements no feature contract names (product contracts enforced) | `contract-design` with those requirement IDs, then `dispatch` the rest |
+| Design stories ready (`**Lane:** design`)                                                    | `design`, then `dispatch` what needs no design                         |
+| Ready stories whose screens' designs are only in the tool                                    | `design` with `handOver: true`: `--hand-over` first                    |
+| Stories ready                                                                                | `dispatch`                                                             |
+| The lead's own stories ready (`**Lane:** lead`)                                              | `lead`: the lead engineer builds them from your brief                  |
+| Stories being built, nothing else can start                                                  | wait                                                                   |
+| Ready stories with gaps in the plan, or a dependency cycle                                   | `spec-design`, to fix the plan                                         |
+| Every story done                                                                             | done: `status`, then `spec-design` for the next milestone              |
 
 Tell the person in one or two lines what you found and what you're about to run, with anything under `attention`. If `attention` says the folder isn't a git repository, run `git init` before init (spec-design doesn't need one).
 
