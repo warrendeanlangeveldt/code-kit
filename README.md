@@ -27,7 +27,7 @@ It has two parts. The core is the rules and their checks: who may write where, l
 
 Use Git, Node 22 or later and either Claude Code or Codex. For this release candidate, use the same reviewed checkout for the CLI and any Claude Code plugin you install. An unpinned marketplace install follows the default branch. Check the version before relying on a registry install.
 
-**Trying 1.0.0-rc.4 from a checkout.** In the Code-Kit checkout, confirm `package.json` says `1.0.0-rc.4`. Run `npm pack`, then `npm install --global ./warren-dean-code-kit-1.0.0-rc.4.tgz`. Keep `code-kit` on your PATH. Run the remaining commands in the project you want to work on.
+**Trying 1.0.0-rc.5 from a checkout.** In the Code-Kit checkout, confirm `package.json` says `1.0.0-rc.5`. Run `npm pack`, then `npm install --global ./warren-dean-code-kit-1.0.0-rc.5.tgz`. Keep `code-kit` on your PATH. Run the remaining commands in the project you want to work on.
 
 **Codex.** Ask Codex to read `code-kit skill next --tool codex` and follow the returned instructions. In a new project, review the proposed configuration before activation. In an existing Code-Kit project, see [Moving an existing project](#moving-an-existing-project). After setup, review the generated project hooks in `/hooks` and the installed skills under `.agents/skills/`.
 

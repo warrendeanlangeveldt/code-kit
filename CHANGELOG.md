@@ -2,7 +2,7 @@
 
 What changed in each release of code-kit, newest first. Versions follow the plugin manifest and the npm package `@warren-dean/code-kit`. Each release is also on [GitHub Releases](https://github.com/warrendeanlangeveldt/code-kit/releases).
 
-## 1.0.0-rc.5 (unreleased)
+## 1.0.0-rc.5 (2026-12-26)
 
 - **One app holding half the memory, or the memory compressor filling, counts as strain** (HLTH-7). Before, code-kit waited for macOS's own pressure level, which stayed normal while the compressor ran full and the computer stopped answering. Now an app holding half the memory or more (every Blender window, the iOS Simulator's devices or Docker's virtual machine, added up) or a compressor at 80% of its segments holds new lanes too. `code-kit health` names the app holding the most memory and shows how full the compressor is.
 - **`code-kit next` sends uncontracted work to contract design** (MODEL-4). With product contracts enforced, a ready story delivering a requirement no feature names waits, and the next step is `/code-kit:contract-design` with those requirement IDs; stories already under contract are dispatched after it. Records that don't load hold every ready story with the reason. In preview nothing waits: the stories and requirements are named under attention.
